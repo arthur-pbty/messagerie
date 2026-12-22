@@ -26,8 +26,8 @@ use crate::{
     expiring::Expiring,
     limits::Limits,
     routes::{
-        login::{self, Login},
-        register,
+        login::{self, Login, Ticket},
+        recover, register,
     },
 };
 
@@ -41,6 +41,8 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/login/start", post(login::start))
         .route("/v1/login/finish", post(login::finish))
         .route("/v1/devices", post(login::add_device))
+        .route("/v1/recover/start", post(recover::start))
+        .route("/v1/recover/finish", post(recover::finish))
         .fallback(|| async { ApiError::from(ErrorCode::NotFound) })
         .layer(DefaultBodyLimit::max(LARGEST_BODY))
         .with_state(state)
@@ -55,8 +57,8 @@ pub struct Shared {
     pub(crate) opaque: ServerSetup<Suite>,
     pub(crate) registrations: Expiring<AccountId, ()>,
     pub(crate) logins: Expiring<Fixed<16>, Login>,
-    /// Comptes dont le mot de passe vient d'être vérifié.
-    pub(crate) tickets: Expiring<Fixed<32>, AccountId>,
+    pub(crate) tickets: Expiring<Fixed<32>, Ticket>,
+    pub(crate) recoveries: Expiring<Fixed<32>, AccountId>,
     clock: Arc<dyn Clock>,
     trust_proxy: bool,
 }
@@ -72,6 +74,7 @@ impl AppState {
             registrations: Expiring::new(STEP_SECONDS),
             logins: Expiring::new(STEP_SECONDS),
             tickets: Expiring::new(STEP_SECONDS),
+            recoveries: Expiring::new(STEP_SECONDS),
             clock,
             trust_proxy: config.trust_proxy,
         })))

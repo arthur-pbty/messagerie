@@ -4,7 +4,8 @@ use messagerie_proto::{
     AccountId, Bytes, Fixed,
     api::{
         AddDevice, DeviceAdded, LoginFinish, LoginFinished, LoginStart, LoginStarted, NewDevice,
-        RegisterFinish, RegisterStart, RegisterStarted,
+        RecoverFinish, RecoverStart, RecoverStarted, RegisterFinish, RegisterStart,
+        RegisterStarted,
     },
 };
 
@@ -57,7 +58,7 @@ pub async fn login(
     password: &str,
     device_name: &str,
 ) -> Result<DeviceState, Error> {
-    let account_id: AccountId = account_id.parse().map_err(|_| Error::InvalidAccountId)?;
+    let account_id = parse_id(account_id)?;
     let (logging_in, request) = LoggingIn::start(password)?;
     let request = LoginStart { account_id, opaque: Bytes(request) };
     let started: LoginStarted = post(transport, "/v1/login/start", &request).await?;
@@ -73,6 +74,44 @@ pub async fn login(
     let request = AddDevice { ticket, device: new_device };
     let added = post(transport, "/v1/devices", &request).await?;
     Ok(connected(account_id, name, &vault, device, added))
+}
+
+/// Choisit un nouveau mot de passe grâce au code de secours, et connecte cet
+/// appareil. Le code reste valable, et les autres appareils restent connectés.
+pub async fn recover(
+    transport: &dyn Transport,
+    account_id: &str,
+    code: &str,
+    new_password: &str,
+    device_name: &str,
+) -> Result<DeviceState, Error> {
+    let account_id = parse_id(account_id)?;
+    let code = RecoveryCode::parse(code)?;
+    password::check(new_password, "")?;
+
+    let (registering, request) = Registering::start(new_password)?;
+    let request =
+        RecoverStart { account_id, recovery_proof: Fixed(code.proof()), opaque: Bytes(request) };
+    let started: RecoverStarted = post(transport, "/v1/recover/start", &request).await?;
+    let RecoverStarted { ticket, opaque, vault, key_by_recovery, profile } = started;
+    let vault = Vault::open_with_recovery(&account_id, &vault.0, &key_by_recovery.0, &code)?;
+    let name = open_text(vault.account_key(), PROFILE, &account_id, &profile.0)?;
+    password::check(new_password, &name)?;
+
+    let (upload, export_key) = registering.finish(&account_id, &opaque.0)?;
+    let (device, new_device) = new_device(&vault, &account_id, device_name);
+    let request = RecoverFinish {
+        ticket,
+        opaque: Bytes(upload),
+        vault: vault.seal(&account_id, &export_key, &code),
+        device: new_device,
+    };
+    let added = post(transport, "/v1/recover/finish", &request).await?;
+    Ok(connected(account_id, name, &vault, device, added))
+}
+
+fn parse_id(text: &str) -> Result<AccountId, Error> {
+    text.parse().map_err(|_| Error::InvalidAccountId)
 }
 
 /// La clé d'identité n'est pas gardée : seule sa partie publique l'est.

@@ -5,11 +5,14 @@
 mod support;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use messagerie_core::{DeviceState, Error, Method, Request, Transport, login, register};
+use messagerie_core::{
+    DeviceState, Error, Method, RecoveryCode, Request, Transport, login, recover, register,
+};
 use serde_json::{Value, json};
-use support::{InProcess, Recording, Tampers, TestServer, Waits};
+use support::{Cut, InProcess, Recording, Tampers, TestServer, Waits};
 
 const PASSWORD: &str = "trois chats dorment";
+const NEW_PASSWORD: &str = "quatre chiens courent";
 const LINUX: &str = "Chrome sur Linux";
 const IPHONE: &str = "Safari sur iPhone";
 
@@ -122,7 +125,7 @@ async fn registration_cannot_be_replayed() {
     register(&home, "Léa", PASSWORD, LINUX).await.unwrap();
     let (finish, _) = home.exchange("/v1/register/finish");
     let replayed = home.send(finish).await.unwrap();
-    assert_eq!((replayed.status, code(&replayed.body)), (410, "expired".into()));
+    assert_eq!((replayed.status, support::code(&replayed.body)), (410, "expired".into()));
 }
 
 #[tokio::test]
@@ -157,10 +160,10 @@ async fn nonsense_gets_a_clear_refusal() {
     let huge = serde_json::to_vec(&json!({ "opaque": "A".repeat(65 * 1024) })).unwrap();
     for body in [b"{}".to_vec(), b"pas du json".to_vec(), br#"{"opaque":"AAAA"}"#.to_vec(), huge] {
         let refused = home.send(post("/v1/register/start", body)).await.unwrap();
-        assert_eq!((refused.status, code(&refused.body)), (400, "invalid_request".into()));
+        assert_eq!((refused.status, support::code(&refused.body)), (400, "invalid_request".into()));
     }
     let lost = home.send(post("/v1/nulle-part", b"{}".to_vec())).await.unwrap();
-    assert_eq!((lost.status, code(&lost.body)), (404, "not_found".into()));
+    assert_eq!((lost.status, support::code(&lost.body)), (404, "not_found".into()));
 }
 
 #[tokio::test]
@@ -273,7 +276,11 @@ async fn login_answers_work_once() {
     login(&home, &id, PASSWORD, IPHONE).await.unwrap();
     for path in ["/v1/login/finish", "/v1/devices"] {
         let replayed = home.send(home.exchange(path).0).await.unwrap();
-        assert_eq!((replayed.status, code(&replayed.body)), (410, "expired".into()), "{path}");
+        assert_eq!(
+            (replayed.status, support::code(&replayed.body)),
+            (410, "expired".into()),
+            "{path}"
+        );
     }
 }
 
@@ -313,6 +320,141 @@ async fn one_attacker_cannot_lock_someone_out() {
     assert!(login(&home, &id, PASSWORD, IPHONE).await.is_ok());
 }
 
+#[tokio::test]
+async fn recovery_sets_a_new_password() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let before = register(&home, "Léa", PASSWORD, LINUX).await.unwrap();
+    let (id, code) = id_and_code(&before);
+
+    let after = recover(&home, &id, &code, NEW_PASSWORD, IPHONE).await.unwrap();
+    assert_eq!(after.account_id, before.account_id);
+    assert_eq!(after.name, "Léa");
+    assert_eq!(after.identity_key, before.identity_key);
+    assert_eq!(after.unconfirmed_code, None);
+
+    let refused = login(&home, &id, PASSWORD, IPHONE).await.unwrap_err();
+    assert_eq!(refused, Error::InvalidCredentials);
+    assert!(login(&home, &id, NEW_PASSWORD, IPHONE).await.is_ok());
+    assert!(recover(&home, &id, &code, PASSWORD, IPHONE).await.is_ok(), "le code reste valable");
+}
+
+#[tokio::test]
+async fn code_can_be_typed_loosely() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let state = register(&home, "Léa", PASSWORD, LINUX).await.unwrap();
+    let (id, code) = id_and_code(&state);
+    let typed = format!(" {} ", code.to_lowercase().replace('-', " "));
+    assert!(recover(&home, &id.to_lowercase(), &typed, NEW_PASSWORD, IPHONE).await.is_ok());
+
+    let incomplete = recover(&home, &id, &code[..20], NEW_PASSWORD, IPHONE).await.unwrap_err();
+    assert_eq!(incomplete, Error::InvalidRecoveryCode);
+}
+
+#[tokio::test]
+async fn wrong_code_and_unknown_id_look_the_same() {
+    let server = TestServer::start();
+    let state = register(&server.visitor("203.0.113.1"), "Léa", PASSWORD, LINUX).await.unwrap();
+    let (id, code) = id_and_code(&state);
+    let wrong_code = RecoveryCode::generate().reveal();
+
+    let mut answers = Vec::new();
+    for (id, code) in [(id.as_str(), &wrong_code), ("2345-6789", &code)] {
+        let home = Recording::new(server.visitor("203.0.113.2"));
+        let refused = recover(&home, id, code, NEW_PASSWORD, IPHONE).await.unwrap_err();
+        assert_eq!(refused, Error::InvalidCredentials);
+        let (_, answer) = home.exchange("/v1/recover/start");
+        answers.push((answer.status, String::from_utf8(answer.body).unwrap()));
+    }
+    assert_eq!(answers[0], answers[1]);
+}
+
+#[tokio::test]
+async fn same_code_works_after_a_lost_answer() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let state = register(&home, "Léa", PASSWORD, LINUX).await.unwrap();
+    let (id, code) = id_and_code(&state);
+
+    let train = Cut::new(home.clone(), "/v1/recover/finish", true);
+    let lost = recover(&train, &id, &code, NEW_PASSWORD, IPHONE).await.unwrap_err();
+    assert_eq!(lost, Error::Network);
+    assert!(recover(&home, &id, &code, NEW_PASSWORD, IPHONE).await.is_ok());
+    assert!(login(&home, &id, NEW_PASSWORD, IPHONE).await.is_ok());
+}
+
+#[tokio::test]
+async fn weak_new_password_changes_nothing() {
+    let server = TestServer::start();
+    let home = Recording::new(server.visitor("203.0.113.1"));
+    let state = register(&home, "Margaux", PASSWORD, LINUX).await.unwrap();
+    let (id, code) = id_and_code(&state);
+
+    let sent = home.exchanges().len();
+    let refused = recover(&home, &id, &code, "azerty12345", IPHONE).await.unwrap_err();
+    assert_eq!(refused.code(), "password_too_common");
+    assert_eq!(home.exchanges().len(), sent, "refusé avant toute demande");
+
+    // Le nom n'est connu qu'une fois le coffre ouvert.
+    let refused = recover(&home, &id, &code, "Margaux2010!", IPHONE).await.unwrap_err();
+    assert_eq!(refused.code(), "password_only_name");
+    assert!(login(&home, &id, PASSWORD, IPHONE).await.is_ok(), "l'ancien marche toujours");
+}
+
+#[tokio::test]
+async fn recovery_works_once_and_cannot_be_guessed() {
+    let server = TestServer::start();
+    let home = Recording::new(server.visitor("203.0.113.1"));
+    let state = register(&home, "Léa", PASSWORD, LINUX).await.unwrap();
+    let (id, code) = id_and_code(&state);
+    recover(&home, &id, &code, NEW_PASSWORD, IPHONE).await.unwrap();
+    let replayed = home.send(home.exchange("/v1/recover/finish").0).await.unwrap();
+    assert_eq!((replayed.status, support::code(&replayed.body)), (410, "expired".into()));
+
+    let attacker = server.visitor("198.51.100.1");
+    let guesses = Recording::new(attacker.clone());
+    let wrong_code = RecoveryCode::generate().reveal();
+    recover(&guesses, &id, &wrong_code, NEW_PASSWORD, IPHONE).await.unwrap_err();
+    let (guess, _) = guesses.exchange("/v1/recover/start");
+    let mut statuses = Vec::new();
+    for _ in 0..20 {
+        statuses.push(attacker.send(guess.clone()).await.unwrap().status);
+    }
+    assert_eq!((statuses[18], statuses[19]), (401, 429));
+}
+
+// Quelqu'un connaît l'ancien mot de passe, et s'est arrêté juste avant
+// d'ajouter son appareil. Il ne doit plus pouvoir finir.
+#[tokio::test]
+async fn changing_the_password_cancels_older_logins() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let state = register(&home, "Léa", PASSWORD, LINUX).await.unwrap();
+    let (id, code) = id_and_code(&state);
+
+    let mut pending = Vec::new();
+    for path in ["/v1/login/finish", "/v1/devices"] {
+        let intruder = Cut::new(server.visitor("198.51.100.1"), path, false);
+        login(&intruder, &id, PASSWORD, LINUX).await.unwrap_err();
+        pending.push(intruder.lost.lock().unwrap().take().unwrap());
+    }
+    recover(&home, &id, &code, NEW_PASSWORD, LINUX).await.unwrap();
+    for request in pending {
+        let path = request.path.clone();
+        let refused = home.send(request).await.unwrap();
+        assert_eq!(
+            (refused.status, support::code(&refused.body)),
+            (410, "expired".into()),
+            "{path}"
+        );
+    }
+}
+
+fn id_and_code(state: &DeviceState) -> (String, String) {
+    (state.account_id.to_string(), state.unconfirmed_code.as_ref().unwrap().reveal())
+}
+
 /// Commence vingt inscriptions depuis la même adresse, sans les finir.
 async fn use_up_registrations(connection: &InProcess) {
     let recording = Recording::new(connection.clone());
@@ -344,11 +486,6 @@ async fn accepted(connection: &InProcess, request: &Request, count: usize) -> us
 fn shape(body: &[u8]) -> Vec<(String, usize)> {
     let body: serde_json::Map<String, Value> = serde_json::from_slice(body).unwrap();
     body.into_iter().map(|(field, value)| (field, value.to_string().len())).collect()
-}
-
-fn code(body: &[u8]) -> String {
-    let body: Value = serde_json::from_slice(body).unwrap();
-    body["code"].as_str().unwrap().to_owned()
 }
 
 /// Ajoute chaque texte codé en base64url, une fois décodé.

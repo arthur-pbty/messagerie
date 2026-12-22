@@ -10,7 +10,7 @@ use messagerie_proto::{
 };
 use opaque_ke::{CredentialFinalization, CredentialRequest, ServerLogin, ServerRegistration};
 use rand::rngs::OsRng;
-use rusqlite::OptionalExtension;
+use rusqlite::{OptionalExtension, params};
 
 use crate::{
     app::{AppState, ClientIp, Json},
@@ -22,7 +22,15 @@ use crate::{
 /// Connexion commencée, en attente de la preuve du mot de passe.
 pub struct Login {
     account_id: AccountId,
+    opaque_record: Option<Vec<u8>>,
     state: ServerLogin<Suite>,
+}
+
+/// Mot de passe vérifié. Le ticket ne vaut que pour ce mot de passe : si
+/// quelqu'un en choisit un nouveau entre-temps, il n'ajoute plus d'appareil.
+pub struct Ticket {
+    account_id: AccountId,
+    opaque_record: Vec<u8>,
 }
 
 pub async fn start(
@@ -35,12 +43,10 @@ pub async fn start(
     let request = CredentialRequest::deserialize(&opaque.0)?;
     let record = app.db.call(move |db| {
         let sql = "SELECT opaque_record FROM accounts WHERE id = ?1";
-        let id = account_id.to_string();
-        let record: Option<Vec<u8>> = db.query_row(sql, [id], |row| row.get(0)).optional()?;
-        Ok(record)
+        Ok(db.query_row(sql, [account_id.to_string()], |row| row.get(0)).optional()?)
     });
-    let record = record.await?;
-    let record = record.map(|record| ServerRegistration::deserialize(&record)).transpose();
+    let opaque_record: Option<Vec<u8>> = record.await?;
+    let record = opaque_record.as_deref().map(ServerRegistration::deserialize).transpose();
     let record = record.map_err(|_| ErrorCode::Internal)?;
 
     // Sans `record`, OPAQUE invente une réponse que rien ne distingue d'une vraie.
@@ -53,7 +59,7 @@ pub async fn start(
         login_parameters(&account_id),
     )?;
     let login_id = Fixed::random();
-    app.logins.insert(login_id, Login { account_id, state: started.state }, now);
+    app.logins.insert(login_id, Login { account_id, opaque_record, state: started.state }, now);
     Ok(Json(LoginStarted { login_id, opaque: Bytes(started.message.serialize().to_vec()) }))
 }
 
@@ -62,28 +68,33 @@ pub async fn finish(
     Json(LoginFinish { login_id, opaque }): Json<LoginFinish>,
 ) -> Result<Json<LoginFinished>, ApiError> {
     let now = app.now();
-    let Login { account_id, state } = app.logins.take(&login_id, now).ok_or(ErrorCode::Expired)?;
+    let Login { account_id, opaque_record, state } =
+        app.logins.take(&login_id, now).ok_or(ErrorCode::Expired)?;
     let proof = CredentialFinalization::deserialize(&opaque.0)?;
-    state
-        .finish(proof, login_parameters(&account_id))
-        .map_err(|_| ErrorCode::InvalidCredentials)?;
+    let verified = state.finish(proof, login_parameters(&account_id)).is_ok();
+    let Some(opaque_record) = opaque_record.filter(|_| verified) else {
+        return Err(ErrorCode::InvalidCredentials.into());
+    };
 
     let ticket = Fixed::random();
+    app.tickets.insert(ticket, Ticket { account_id, opaque_record: opaque_record.clone() }, now);
     let finished = app.db.call(move |db| {
-        let sql = "SELECT vault, key_by_password, profile FROM accounts WHERE id = ?1";
-        let account = db.query_row(sql, [account_id.to_string()], |row| {
-            Ok(LoginFinished {
-                ticket,
-                vault: Bytes(row.get(0)?),
-                key_by_password: Bytes(row.get(1)?),
-                profile: Bytes(row.get(2)?),
-            })
-        });
-        Ok(account?)
+        let account = db.query_row(
+            "SELECT vault, key_by_password, profile FROM accounts
+             WHERE id = ?1 AND opaque_record = ?2",
+            params![account_id.to_string(), opaque_record],
+            |row| {
+                Ok(LoginFinished {
+                    ticket,
+                    vault: Bytes(row.get(0)?),
+                    key_by_password: Bytes(row.get(1)?),
+                    profile: Bytes(row.get(2)?),
+                })
+            },
+        );
+        Ok(account.optional()?.ok_or(ErrorCode::Expired)?)
     });
-    let finished = finished.await?;
-    app.tickets.insert(ticket, account_id, now);
-    Ok(Json(finished))
+    Ok(Json(finished.await?))
 }
 
 pub async fn add_device(
@@ -91,10 +102,13 @@ pub async fn add_device(
     Json(AddDevice { ticket, device }): Json<AddDevice>,
 ) -> Result<Json<DeviceAdded>, ApiError> {
     let now = app.now();
-    let account_id = app.tickets.take(&ticket, now).ok_or(ErrorCode::Expired)?;
+    let Ticket { account_id, opaque_record } =
+        app.tickets.take(&ticket, now).ok_or(ErrorCode::Expired)?;
     let added = app.db.call(move |db| {
-        let sql = "SELECT identity_key FROM accounts WHERE id = ?1";
-        let identity_key = db.query_row(sql, [account_id.to_string()], |row| row.get(0))?;
+        let sql = "SELECT identity_key FROM accounts WHERE id = ?1 AND opaque_record = ?2";
+        let account = params![account_id.to_string(), opaque_record];
+        let identity_key = db.query_row(sql, account, |row| row.get(0)).optional()?;
+        let identity_key = identity_key.ok_or(ErrorCode::Expired)?;
         auth::add_device(db, &account_id, &identity_key, &device, now)
     });
     Ok(Json(added.await?))

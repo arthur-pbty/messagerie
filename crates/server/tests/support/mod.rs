@@ -171,6 +171,35 @@ impl Transport for Waits {
     }
 }
 
+/// Le réseau coupe sur une demande précise : `delivered` dit si le serveur l'a
+/// quand même reçue.
+pub struct Cut {
+    pub inner: InProcess,
+    pub path: &'static str,
+    pub delivered: bool,
+    pub lost: Mutex<Option<Request>>,
+}
+
+impl Cut {
+    pub fn new(inner: InProcess, path: &'static str, delivered: bool) -> Self {
+        Self { inner, path, delivered, lost: Mutex::default() }
+    }
+}
+
+#[async_trait]
+impl Transport for Cut {
+    async fn send(&self, request: Request) -> Result<Response, NetworkError> {
+        if request.path != self.path {
+            return self.inner.send(request).await;
+        }
+        if self.delivered {
+            self.inner.send(request.clone()).await?;
+        }
+        *self.lost.lock().unwrap() = Some(request);
+        Err(NetworkError)
+    }
+}
+
 /// Une app trafiquée : modifie une demande avant de l'envoyer.
 pub struct Tampers<F> {
     pub inner: InProcess,
@@ -188,4 +217,10 @@ impl<F: Fn(&mut Value) + Send + Sync> Transport for Tampers<F> {
         }
         self.inner.send(request).await
     }
+}
+
+/// Le code d'une réponse d'erreur.
+pub fn code(body: &[u8]) -> String {
+    let body: Value = serde_json::from_slice(body).unwrap();
+    body["code"].as_str().unwrap().to_owned()
 }

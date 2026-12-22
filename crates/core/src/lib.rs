@@ -13,7 +13,7 @@ mod state;
 mod transport;
 mod vault;
 
-pub use account::{login, register};
+pub use account::{login, recover, register};
 pub use device::DeviceKeys;
 pub use error::Error;
 pub use password::{WeakPassword, check as check_password};

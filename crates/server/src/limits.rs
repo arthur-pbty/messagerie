@@ -16,7 +16,6 @@ const CLEANUP_SECONDS: i64 = 60;
 pub enum Action {
     Register,
     Login,
-    #[cfg_attr(not(test), expect(dead_code, reason = "la récupération arrive ensuite"))]
     Recover,
 }
 

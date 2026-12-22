@@ -78,6 +78,31 @@ pub struct AddDevice {
     pub device: NewDevice,
 }
 
+/// Le nouveau mot de passe est préparé dès cette demande, avec `opaque`.
+#[derive(Serialize, Deserialize)]
+pub struct RecoverStart {
+    pub account_id: AccountId,
+    pub recovery_proof: Fixed<32>,
+    pub opaque: Bytes,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct RecoverStarted {
+    pub ticket: Fixed<32>,
+    pub opaque: Bytes,
+    pub vault: Bytes,
+    pub key_by_recovery: Bytes,
+    pub profile: Bytes,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct RecoverFinish {
+    pub ticket: Fixed<32>,
+    pub opaque: Bytes,
+    pub vault: SealedVault,
+    pub device: NewDevice,
+}
+
 /// Appareil à ajouter au compte. Son nom est chiffré par la clé de compte.
 #[derive(Serialize, Deserialize)]
 pub struct NewDevice {
