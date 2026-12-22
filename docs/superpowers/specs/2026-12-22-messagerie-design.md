@@ -50,7 +50,8 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 
 ## Contraintes
 
-- Le PC de développement est sous Linux. L'app iPhone exige un Mac, à soi ou loué en ligne, et l'app Windows exige un Windows, même loué.
+- Le PC de développement est sous Linux. L'app Windows exige un Windows, même loué.
+- L'app iPhone se compile sous Linux avec [xtool](https://github.com/xtool-org/xtool), trouvé par Arthur, et s'essaie sur un vrai iPhone branché en USB : sous Linux, il n'y a pas de simulateur. À vérifier au début de l'étape iPhone : la version de Swift et de Xcode demandée, si xtool sait aussi préparer l'app pour l'installer chez les autres, et la licence de Xcode, qui le réserve aux ordinateurs Apple. Si l'un de ces points bloque, il faudra un Mac, même loué.
 - L'hébergement est chez Arthur. Serveur éteint, messagerie éteinte.
 - Personne n'a fait auditer ce code. Les briques de chiffrement sont publiques et éprouvées, mais leur assemblage est le nôtre.
 
