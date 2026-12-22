@@ -3,6 +3,7 @@
 use std::fmt;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use rand::{RngCore, rngs::OsRng};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
 /// Octets de longueur libre.
@@ -10,8 +11,16 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 pub struct Bytes(pub Vec<u8>);
 
 /// Exactement `N` octets : toute autre longueur est refusée à la lecture.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Fixed<const N: usize>(pub [u8; N]);
+
+impl<const N: usize> Fixed<N> {
+    pub fn random() -> Self {
+        let mut bytes = [0; N];
+        OsRng.fill_bytes(&mut bytes);
+        Self(bytes)
+    }
+}
 
 impl Serialize for Bytes {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {

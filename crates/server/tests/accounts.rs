@@ -5,12 +5,13 @@
 mod support;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use messagerie_core::{DeviceState, Error, Method, Request, Transport, register};
+use messagerie_core::{DeviceState, Error, Method, Request, Transport, login, register};
 use serde_json::{Value, json};
 use support::{InProcess, Recording, Tampers, TestServer, Waits};
 
 const PASSWORD: &str = "trois chats dorment";
 const LINUX: &str = "Chrome sur Linux";
+const IPHONE: &str = "Safari sur iPhone";
 
 #[tokio::test]
 async fn register_gives_an_id_and_a_recovery_code() {
@@ -211,14 +212,138 @@ async fn behind_a_proxy_only_the_last_address_counts() {
     assert!(register(&neighbour, "Léa", PASSWORD, LINUX).await.is_ok());
 }
 
+#[tokio::test]
+async fn second_device_gets_the_same_account() {
+    let server = TestServer::start();
+    let computer = register(&server.visitor("203.0.113.1"), "Léa", PASSWORD, LINUX).await.unwrap();
+
+    let id = computer.account_id.to_string();
+    let phone = login(&server.visitor("203.0.113.2"), &id, PASSWORD, IPHONE).await.unwrap();
+    assert_eq!(phone.account_id, computer.account_id);
+    assert_eq!(phone.name, "Léa");
+    assert_eq!(phone.identity_key, computer.identity_key);
+    assert_eq!(phone.unconfirmed_code, None);
+}
+
+#[tokio::test]
+async fn login_survives_a_server_restart() {
+    let mut server = TestServer::start();
+    let state = register(&server.visitor("203.0.113.1"), "Léa", PASSWORD, LINUX).await.unwrap();
+    server.restart();
+    let id = state.account_id.to_string();
+    assert!(login(&server.visitor("203.0.113.1"), &id, PASSWORD, IPHONE).await.is_ok());
+}
+
+#[tokio::test]
+async fn wrong_password_and_unknown_id_look_the_same() {
+    let server = TestServer::start();
+    let state = register(&server.visitor("203.0.113.1"), "Léa", PASSWORD, LINUX).await.unwrap();
+
+    let mut answers = Vec::new();
+    for (id, password) in [
+        (state.account_id.to_string().as_str(), "trois chats dormaient"),
+        (state.account_id.to_string().as_str(), ""),
+        ("2345-6789", PASSWORD),
+    ] {
+        let home = Recording::new(server.visitor("203.0.113.2"));
+        let refused = login(&home, id, password, IPHONE).await.unwrap_err();
+        assert_eq!(refused, Error::InvalidCredentials);
+        let exchanges = home.exchanges();
+        assert_eq!(exchanges.len(), 1, "l'app comprend seule que le mot de passe est faux");
+        answers.push((exchanges[0].1.status, shape(&exchanges[0].1.body)));
+    }
+    assert_eq!(answers[0].0, 200);
+    assert!(answers.iter().all(|answer| *answer == answers[0]), "{answers:?}");
+}
+
+#[tokio::test]
+async fn a_name_instead_of_an_id_is_explained() {
+    let server = TestServer::start();
+    let home = Recording::new(server.visitor("203.0.113.1"));
+    let refused = login(&home, "Caroline", PASSWORD, IPHONE).await.unwrap_err();
+    assert_eq!(refused, Error::InvalidAccountId);
+    assert!(home.exchanges().is_empty());
+}
+
+#[tokio::test]
+async fn login_answers_work_once() {
+    let server = TestServer::start();
+    let home = Recording::new(server.visitor("203.0.113.1"));
+    let id = register(&home, "Léa", PASSWORD, LINUX).await.unwrap().account_id.to_string();
+    login(&home, &id, PASSWORD, IPHONE).await.unwrap();
+    for path in ["/v1/login/finish", "/v1/devices"] {
+        let replayed = home.send(home.exchange(path).0).await.unwrap();
+        assert_eq!((replayed.status, code(&replayed.body)), (410, "expired".into()), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_device_the_account_did_not_sign_is_refused() {
+    let server = TestServer::start();
+    let inner = server.visitor("203.0.113.1");
+    let id = register(&inner, "Léa", PASSWORD, LINUX).await.unwrap().account_id.to_string();
+    let edit = |body: &mut Value| {
+        body["device"]["certificate"]["device_key"] = json!(URL_SAFE_NO_PAD.encode([9; 32]));
+    };
+    let tampered = Tampers { inner, path: "/v1/devices", edit };
+    let refused = login(&tampered, &id, PASSWORD, IPHONE).await.unwrap_err();
+    assert_eq!(refused, Error::Server);
+}
+
+#[tokio::test]
+async fn guessing_is_slowed_down() {
+    let server = TestServer::start();
+    let attacker = server.visitor("198.51.100.1");
+    let id = register(&attacker, "Léa", PASSWORD, LINUX).await.unwrap().account_id.to_string();
+    let guess = login_attempt(&attacker, &id).await;
+    assert_eq!(accepted(&attacker, &guess, 100).await, 19);
+    let refused = login(&attacker, &id, PASSWORD, IPHONE).await.unwrap_err();
+    assert_eq!(refused, Error::RateLimited);
+}
+
+#[tokio::test]
+async fn one_attacker_cannot_lock_someone_out() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let id = register(&home, "Léa", PASSWORD, LINUX).await.unwrap().account_id.to_string();
+
+    let attacker = server.visitor("198.51.100.1");
+    let guess = login_attempt(&attacker, &id).await;
+    accepted(&attacker, &guess, 500).await;
+    assert!(login(&home, &id, PASSWORD, IPHONE).await.is_ok());
+}
+
 /// Commence vingt inscriptions depuis la même adresse, sans les finir.
 async fn use_up_registrations(connection: &InProcess) {
     let recording = Recording::new(connection.clone());
     register(&recording, "Léa", PASSWORD, LINUX).await.unwrap();
     let (start, _) = recording.exchange("/v1/register/start");
-    for _ in 1..20 {
-        assert_eq!(connection.send(start.clone()).await.unwrap().status, 200);
+    assert_eq!(accepted(connection, &start, 19).await, 19);
+}
+
+/// Un premier essai raté, à renvoyer ensuite tel quel : c'est bien plus rapide
+/// que de refaire le calcul du mot de passe à chaque fois.
+async fn login_attempt(connection: &InProcess, id: &str) -> Request {
+    let recording = Recording::new(connection.clone());
+    login(&recording, id, "un mauvais mot de passe", IPHONE).await.unwrap_err();
+    recording.exchange("/v1/login/start").0
+}
+
+/// Envoie `count` fois la même demande, et compte celles que le serveur accepte.
+async fn accepted(connection: &InProcess, request: &Request, count: usize) -> usize {
+    let mut accepted = 0;
+    for _ in 0..count {
+        let status = connection.send(request.clone()).await.unwrap().status;
+        assert!(matches!(status, 200 | 429), "{status}");
+        accepted += usize::from(status == 200);
     }
+    accepted
+}
+
+/// Les champs d'une réponse et leur taille, sans leur contenu.
+fn shape(body: &[u8]) -> Vec<(String, usize)> {
+    let body: serde_json::Map<String, Value> = serde_json::from_slice(body).unwrap();
+    body.into_iter().map(|(field, value)| (field, value.to_string().len())).collect()
 }
 
 fn code(body: &[u8]) -> String {

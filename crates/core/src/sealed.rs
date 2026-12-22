@@ -46,6 +46,17 @@ pub(crate) fn seal_text(key: &[u8], context: &str, account: &AccountId, text: &s
     seal(key, context, account, &padded)
 }
 
+pub(crate) fn open_text(
+    key: &[u8],
+    context: &str,
+    account: &AccountId,
+    sealed: &[u8],
+) -> Result<String, Error> {
+    let padded = open(key, context, account, sealed)?;
+    let text = std::str::from_utf8(&padded).map_err(|_| Error::Server)?;
+    Ok(text.trim_end_matches('\0').to_owned())
+}
+
 /// Écrit des secrets en CBOR, dans une mémoire effacée après usage.
 pub(crate) fn encode(secrets: &impl Serialize) -> Zeroizing<Vec<u8>> {
     let mut bytes = Zeroizing::new(Vec::with_capacity(1024));

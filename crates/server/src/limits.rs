@@ -15,7 +15,6 @@ const CLEANUP_SECONDS: i64 = 60;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
     Register,
-    #[cfg_attr(not(test), expect(dead_code, reason = "la connexion arrive ensuite"))]
     Login,
     #[cfg_attr(not(test), expect(dead_code, reason = "la récupération arrive ensuite"))]
     Recover,

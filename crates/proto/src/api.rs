@@ -44,6 +44,40 @@ pub struct RegisterFinish {
     pub device: NewDevice,
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct LoginStart {
+    pub account_id: AccountId,
+    pub opaque: Bytes,
+}
+
+/// Même réponse pour un compte inconnu, pour ne pas révéler quels ID existent.
+#[derive(Serialize, Deserialize)]
+pub struct LoginStarted {
+    pub login_id: Fixed<16>,
+    pub opaque: Bytes,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct LoginFinish {
+    pub login_id: Fixed<16>,
+    pub opaque: Bytes,
+}
+
+/// Le mot de passe est bon : `ticket` permet d'ajouter un appareil.
+#[derive(Serialize, Deserialize)]
+pub struct LoginFinished {
+    pub ticket: Fixed<32>,
+    pub vault: Bytes,
+    pub key_by_password: Bytes,
+    pub profile: Bytes,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct AddDevice {
+    pub ticket: Fixed<32>,
+    pub device: NewDevice,
+}
+
 /// Appareil à ajouter au compte. Son nom est chiffré par la clé de compte.
 #[derive(Serialize, Deserialize)]
 pub struct NewDevice {

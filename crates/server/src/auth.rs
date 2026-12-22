@@ -2,10 +2,9 @@
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use messagerie_proto::{
-    AccountId,
+    AccountId, Fixed,
     api::{DeviceAdded, ErrorCode, NewDevice},
 };
-use rand::{RngCore, rngs::OsRng};
 use rusqlite::{Connection, params};
 use sha2::{Digest, Sha256};
 
@@ -23,7 +22,7 @@ pub fn add_device(
     if certificate.account_id != *account || !certificate.verify(identity_key) {
         return Err(ErrorCode::InvalidRequest.into());
     }
-    let token = new_token();
+    let token = URL_SAFE_NO_PAD.encode(Fixed::<32>::random().0);
     db.execute(
         "INSERT INTO devices
             (id, account_id, certificate, name, token_hash, created_at, last_seen_at)
@@ -38,12 +37,6 @@ pub fn add_device(
         ],
     )?;
     Ok(DeviceAdded { token })
-}
-
-fn new_token() -> String {
-    let mut token = [0; 32];
-    OsRng.fill_bytes(&mut token);
-    URL_SAFE_NO_PAD.encode(token)
 }
 
 /// Seule cette empreinte est gardée : voler la base ne donne aucun jeton.

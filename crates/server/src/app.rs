@@ -13,7 +13,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use messagerie_proto::{AccountId, api::ErrorCode, opaque::Suite};
+use messagerie_proto::{AccountId, Fixed, api::ErrorCode, opaque::Suite};
 use opaque_ke::ServerSetup;
 use rand::rngs::OsRng;
 use rusqlite::{Connection, OptionalExtension};
@@ -25,7 +25,10 @@ use crate::{
     error::{ApiError, StartError},
     expiring::Expiring,
     limits::Limits,
-    routes::register,
+    routes::{
+        login::{self, Login},
+        register,
+    },
 };
 
 const LARGEST_BODY: usize = 64 * 1024;
@@ -35,6 +38,9 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/v1/register/start", post(register::start))
         .route("/v1/register/finish", post(register::finish))
+        .route("/v1/login/start", post(login::start))
+        .route("/v1/login/finish", post(login::finish))
+        .route("/v1/devices", post(login::add_device))
         .fallback(|| async { ApiError::from(ErrorCode::NotFound) })
         .layer(DefaultBodyLimit::max(LARGEST_BODY))
         .with_state(state)
@@ -48,6 +54,9 @@ pub struct Shared {
     pub(crate) limits: Limits,
     pub(crate) opaque: ServerSetup<Suite>,
     pub(crate) registrations: Expiring<AccountId, ()>,
+    pub(crate) logins: Expiring<Fixed<16>, Login>,
+    /// Comptes dont le mot de passe vient d'être vérifié.
+    pub(crate) tickets: Expiring<Fixed<32>, AccountId>,
     clock: Arc<dyn Clock>,
     trust_proxy: bool,
 }
@@ -61,6 +70,8 @@ impl AppState {
             limits: Limits::default(),
             opaque,
             registrations: Expiring::new(STEP_SECONDS),
+            logins: Expiring::new(STEP_SECONDS),
+            tickets: Expiring::new(STEP_SECONDS),
             clock,
             trust_proxy: config.trust_proxy,
         })))
