@@ -1,6 +1,6 @@
 WASM_BINDGEN := 0.2.130
 
-.PHONY: dev help setup test wasm
+.PHONY: build dev help setup test wasm
 
 help: ## Affiche cette aide
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -26,6 +26,10 @@ web/node_modules: web/package.json web/pnpm-lock.yaml
 dev: wasm web/node_modules ## Lance le serveur et le site, qui se recharge à chaque modification
 	cargo build --package messagerie-server
 	MESSAGERIE_DATA=data target/debug/messagerie-server & trap "kill $$!" EXIT; mise exec -- pnpm --dir web dev
+
+build: wasm web/node_modules ## Construit le serveur et le site, prêts à être installés
+	cargo build --release --package messagerie-server
+	mise exec -- pnpm --dir web build
 
 test: wasm web/node_modules ## Vérifie la mise en forme, le code et tous les tests
 	cargo fmt --all --check

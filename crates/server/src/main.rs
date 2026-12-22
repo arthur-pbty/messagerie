@@ -2,7 +2,7 @@
 
 use std::{io::IsTerminal, net::SocketAddr, process::ExitCode, sync::Arc};
 
-use messagerie_server::{AppState, Config, SystemClock, app};
+use messagerie_server::{Config, SystemClock, app};
 use tokio::{
     net::TcpListener,
     signal::unix::{SignalKind, signal},
@@ -22,7 +22,7 @@ async fn main() -> ExitCode {
 
 async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let config = Config::from_env()?;
-    let service = app(AppState::new(&config, Arc::new(SystemClock))?);
+    let service = app(&config, Arc::new(SystemClock))?;
     let listener = TcpListener::bind(config.listen).await?;
     tracing::info!("prêt sur http://{}", listener.local_addr()?);
 

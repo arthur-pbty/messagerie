@@ -10,8 +10,9 @@ use axum::{
     Router,
     extract::{ConnectInfo, DefaultBodyLimit, FromRequest, FromRequestParts},
     http::{HeaderMap, request::Parts},
+    middleware::map_response,
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{any, delete, get, post},
 };
 use messagerie_proto::{AccountId, Fixed, api::ErrorCode, opaque::Suite};
 use opaque_ke::ServerSetup;
@@ -30,13 +31,15 @@ use crate::{
         login::{self, Login, Ticket},
         recover, register,
     },
+    web,
 };
 
 const LARGEST_BODY: usize = 64 * 1024;
 const STEP_SECONDS: i64 = 5 * 60;
 
-pub fn app(state: AppState) -> Router {
-    Router::new()
+pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<Router, StartError> {
+    let state = AppState::new(config, clock)?;
+    let api = Router::new()
         .route("/v1/register/start", post(register::start))
         .route("/v1/register/finish", post(register::finish))
         .route("/v1/login/start", post(login::start))
@@ -45,9 +48,25 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/devices/{id}", delete(devices::disconnect))
         .route("/v1/recover/start", post(recover::start))
         .route("/v1/recover/finish", post(recover::finish))
-        .fallback(|| async { ApiError::from(ErrorCode::NotFound) })
+        .route("/v1", any(not_found))
+        .route("/v1/", any(not_found))
+        .route("/v1/{*unknown}", any(not_found))
         .layer(DefaultBodyLimit::max(LARGEST_BODY))
-        .with_state(state)
+        .layer(map_response(web::never_stored))
+        .with_state(state);
+    let app = match &config.web_dir {
+        Some(dir) if !dir.join("index.html").is_file() => {
+            let dir = dir.display();
+            return Err(format!("MESSAGERIE_WEB_DIR : le site n'est pas dans {dir}").into());
+        }
+        Some(dir) => api.merge(web::site(dir)),
+        None => api.fallback(not_found),
+    };
+    Ok(app.layer(map_response(web::secured)))
+}
+
+async fn not_found() -> ApiError {
+    ErrorCode::NotFound.into()
 }
 
 #[derive(Clone)]
@@ -66,7 +85,7 @@ pub struct Shared {
 }
 
 impl AppState {
-    pub fn new(config: &Config, clock: Arc<dyn Clock>) -> Result<Self, StartError> {
+    fn new(config: &Config, clock: Arc<dyn Clock>) -> Result<Self, StartError> {
         let db = Db::open(&config.data_dir)?;
         let opaque = opaque_keys(&db.lock())?;
         Ok(Self(Arc::new(Shared {

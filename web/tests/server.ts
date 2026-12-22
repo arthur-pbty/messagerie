@@ -18,10 +18,13 @@ export async function freeAddress(): Promise<string> {
 }
 
 /** Rend de quoi l'arrêter. */
-export async function startServer(address: string): Promise<() => Promise<void>> {
+export async function startServer(
+  address: string,
+  settings: Record<string, string> = {},
+): Promise<() => Promise<void>> {
   const data = await mkdtemp(join(tmpdir(), 'messagerie-'));
   const server = spawn('cargo', ['run', '--quiet', '--package', 'messagerie-server'], {
-    env: { ...process.env, MESSAGERIE_DATA: data, MESSAGERIE_LISTEN: address },
+    env: { ...process.env, ...settings, MESSAGERIE_DATA: data, MESSAGERIE_LISTEN: address },
     stdio: 'inherit',
   });
   const stopped = once(server, 'exit');

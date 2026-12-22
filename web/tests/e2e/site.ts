@@ -1,22 +1,19 @@
-//! Le site construit et son serveur, avec des données jetables.
+//! Le site construit et livré par le serveur, avec des données jetables.
 
 import { test as base, type Page } from '@playwright/test';
-import { preview } from 'vite';
+import { fileURLToPath } from 'node:url';
 import { freeAddress, startServer } from '../server.ts';
 
 export { expect, type Locator, type Page } from '@playwright/test';
+
+const MESSAGERIE_WEB_DIR = fileURLToPath(new URL('../../dist', import.meta.url));
 
 export const test = base.extend<{ otherPage: Page }, { site: string }>({
   site: [
     async ({}, use) => {
       const address = await freeAddress();
-      const stop = await startServer(address);
-      const site = await preview({
-        preview: { port: 0, proxy: { '/v1': `http://${address}` } },
-        logLevel: 'warn',
-      });
-      await use(site.resolvedUrls!.local[0]!);
-      await site.close();
+      const stop = await startServer(address, { MESSAGERIE_WEB_DIR });
+      await use(`http://${address}`);
       await stop();
     },
     { scope: 'worker' },

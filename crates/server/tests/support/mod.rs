@@ -2,9 +2,9 @@
 #![allow(dead_code, reason = "chaque fichier de tests n'en utilise qu'une partie")]
 
 use std::{
-    io,
+    fs, io,
     net::SocketAddr,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicI64, Ordering},
@@ -19,7 +19,7 @@ use axum::{
     http::{self, header},
 };
 use messagerie_core::{Method, NetworkError, Request, Response, Transport};
-use messagerie_server::{AppState, Clock, Config, app};
+use messagerie_server::{Clock, Config, app};
 use serde_json::Value;
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -43,18 +43,35 @@ impl TestServer {
     fn with(trust_proxy: bool) -> Self {
         let clock = Arc::new(ManualClock(AtomicI64::new(1_800_000_000)));
         let data_dir = tempfile::tempdir().unwrap();
-        let router = router(data_dir.path(), trust_proxy, clock.clone());
+        let router = router(data_dir.path(), None, trust_proxy, clock.clone());
         Self { clock, data_dir, trust_proxy, router }
+    }
+
+    /// Le site est dans le dossier des données, à un `..` de la base.
+    pub fn with_site(files: &[(&str, &str)]) -> Self {
+        let mut server = Self::start();
+        let site = server.data_dir.path().join("site");
+        for (name, content) in files {
+            let file = site.join(name);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, content).unwrap();
+        }
+        server.router = router(server.data_dir.path(), Some(site), false, server.clock.clone());
+        server
     }
 
     /// Comme après une mise à jour : la mémoire est perdue, la base reste.
     pub fn restart(&mut self) {
-        self.router = router(self.data_dir.path(), self.trust_proxy, self.clock.clone());
+        self.router = router(self.data_dir.path(), None, self.trust_proxy, self.clock.clone());
     }
 
     pub fn visitor(&self, ip: &str) -> InProcess {
+        InProcess { router: self.seen_from(ip), forwarded_for: None }
+    }
+
+    pub fn seen_from(&self, ip: &str) -> Router {
         let peer = SocketAddr::new(ip.parse().unwrap(), 50_000);
-        InProcess { router: self.router.clone().layer(MockConnectInfo(peer)), forwarded_for: None }
+        self.router.clone().layer(MockConnectInfo(peer))
     }
 
     pub fn database(&self) -> rusqlite::Connection {
@@ -62,14 +79,14 @@ impl TestServer {
     }
 }
 
-fn router(data_dir: &Path, trust_proxy: bool, clock: Arc<ManualClock>) -> Router {
-    let config = Config {
-        data_dir: data_dir.to_owned(),
-        listen: "127.0.0.1:0".parse().unwrap(),
-        web_dir: None,
-        trust_proxy,
-    };
-    app(AppState::new(&config, clock).unwrap())
+fn router(
+    data_dir: &Path,
+    web_dir: Option<PathBuf>,
+    trust_proxy: bool,
+    clock: Arc<ManualClock>,
+) -> Router {
+    let listen = "127.0.0.1:0".parse().unwrap();
+    app(&Config { data_dir: data_dir.to_owned(), listen, web_dir, trust_proxy }, clock).unwrap()
 }
 
 pub struct ManualClock(AtomicI64);

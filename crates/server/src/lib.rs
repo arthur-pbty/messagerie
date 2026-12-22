@@ -10,7 +10,8 @@ mod error;
 mod expiring;
 mod limits;
 mod routes;
+mod web;
 
-pub use app::{AppState, app};
+pub use app::app;
 pub use clock::{Clock, SystemClock};
 pub use config::Config;
