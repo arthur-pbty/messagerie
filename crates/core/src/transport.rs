@@ -45,12 +45,11 @@ pub(crate) async fn post<T: DeserializeOwned>(
 ) -> Result<T, Error> {
     let body = serde_json::to_vec(body).expect("nos messages s'écrivent toujours en JSON");
     let request = Request { method: Method::Post, path: path.to_owned(), token: None, body };
-    read(&send(transport, request).await?)
+    read(&accept(transport.send(request).await?)?)
 }
 
-/// Envoie une demande et rend le corps de la réponse, si le serveur l'accepte.
-pub(crate) async fn send(transport: &dyn Transport, request: Request) -> Result<Vec<u8>, Error> {
-    let response = transport.send(request).await?;
+/// Le corps de la réponse, si le serveur a accepté la demande.
+pub(crate) fn accept(response: Response) -> Result<Vec<u8>, Error> {
     if (200..300).contains(&response.status) {
         Ok(response.body)
     } else {

@@ -11,8 +11,11 @@ use crate::{
     DeviceState, Error, Method, Request, Transport,
     key::Key,
     sealed::open_text,
-    transport::{read, send},
+    transport::{accept, read},
 };
+
+/// Déconnecté depuis un autre appareil : c'est bien ce qui était demandé.
+const ALREADY_GONE: u16 = 404;
 
 /// Appareil connecté au compte.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,8 +33,8 @@ pub struct Device {
 
 /// Les appareils connectés : celui-ci d'abord, puis du plus récent au plus ancien.
 pub async fn devices(transport: &dyn Transport, state: &DeviceState) -> Result<Vec<Device>, Error> {
-    let body = send(transport, request(state, Method::Get, "/v1/devices".to_owned())).await?;
-    let connected: Vec<ConnectedDevice> = read(&body)?;
+    let request = request(state, Method::Get, "/v1/devices".to_owned());
+    let connected: Vec<ConnectedDevice> = read(&accept(transport.send(request).await?)?)?;
     let mut devices: Vec<_> = connected.iter().map(|device| check(state, device)).collect();
     devices.sort_by_key(|device| (!device.current, Reverse(device.last_seen_at)));
     Ok(devices)
@@ -42,13 +45,12 @@ pub async fn disconnect(
     state: &DeviceState,
     id: &DeviceId,
 ) -> Result<(), Error> {
-    send(transport, request(state, Method::Delete, format!("/v1/devices/{id}"))).await?;
-    Ok(())
-}
-
-/// Déconnecte cet appareil. L'app doit ensuite effacer son état.
-pub async fn logout(transport: &dyn Transport, state: &DeviceState) -> Result<(), Error> {
-    disconnect(transport, state, &state.device.id).await
+    let request = request(state, Method::Delete, format!("/v1/devices/{id}"));
+    let response = transport.send(request).await?;
+    if response.status == ALREADY_GONE {
+        return Ok(());
+    }
+    accept(response).map(drop)
 }
 
 fn request(state: &DeviceState, method: Method, path: String) -> Request {

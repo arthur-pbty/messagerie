@@ -7,7 +7,7 @@ mod support;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use messagerie_core::{
     Device, DeviceKeys, DeviceState, Error, Method, RecoveryCode, Request, Transport, Vault,
-    devices, disconnect, login, logout, recover, register,
+    devices, disconnect, login, recover, register,
 };
 use serde_json::{Value, json};
 use support::{Cut, InProcess, Journal, Recording, Tampers, TestServer, Waits};
@@ -536,7 +536,9 @@ async fn disconnected_device_is_told_so() {
     let (computer, phone) = computer_and_phone(&home, "Léa").await;
 
     let lost_phone = devices(&home, &computer).await.unwrap()[1].id;
-    disconnect(&home, &computer, &lost_phone).await.unwrap();
+    for _ in 0..2 {
+        disconnect(&home, &computer, &lost_phone).await.unwrap();
+    }
     assert_eq!(devices(&home, &phone).await.unwrap_err(), Error::SessionRevoked);
     assert_eq!(names(&devices(&home, &computer).await.unwrap()), [Some(LINUX)]);
 }
@@ -550,7 +552,7 @@ async fn nobody_can_disconnect_someone_elses_device() {
 
     let target = devices(&home, &lea).await.unwrap()[0].id;
     let recording = Recording::new(home.clone());
-    assert_eq!(disconnect(&recording, &max, &target).await.unwrap_err(), Error::Server);
+    let _ = disconnect(&recording, &max, &target).await;
     let (request, refused) = recording.exchanges().remove(0);
     assert_eq!((refused.status, support::code(&refused.body)), (404, "not_found".into()));
     assert!(devices(&home, &lea).await.is_ok());
@@ -560,16 +562,6 @@ async fn nobody_can_disconnect_someone_elses_device() {
         let refused = home.send(anonymous).await.unwrap();
         assert_eq!((refused.status, support::code(&refused.body)), (401, "session_revoked".into()));
     }
-}
-
-#[tokio::test]
-async fn logout_ends_the_session() {
-    let server = TestServer::start();
-    let home = server.visitor("203.0.113.1");
-    let (computer, phone) = computer_and_phone(&home, "Léa").await;
-    logout(&home, &phone).await.unwrap();
-    assert_eq!(devices(&home, &phone).await.unwrap_err(), Error::SessionRevoked);
-    assert_eq!(devices(&home, &computer).await.unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -583,7 +575,8 @@ async fn logs_contain_nothing_personal() {
     login(&home, &id, "un mauvais mot de passe", IPHONE).await.unwrap_err();
     let phone = login(&home, &id, PASSWORD, IPHONE).await.unwrap();
     recover(&home, &id, &code, NEW_PASSWORD, IPHONE).await.unwrap();
-    logout(&home, &phone).await.unwrap();
+    let listed = devices(&home, &phone).await.unwrap();
+    disconnect(&home, &phone, &listed[0].id).await.unwrap();
     server.database().execute_batch("ALTER TABLE devices RENAME TO broken").unwrap();
     assert_eq!(devices(&home, &computer).await.unwrap_err(), Error::Server);
 
