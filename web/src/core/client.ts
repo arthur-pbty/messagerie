@@ -1,0 +1,98 @@
+//! Le noyau vu de la page : chaque demande part au Worker, qui y répond.
+
+import { deviceName } from '../lib/device-name.ts';
+import { CoreError, type Client, type Opened } from './types.ts';
+import type { Answer, Call, Methods } from './worker.ts';
+
+/** Rejette avec `unavailable` si l'app ne peut pas démarrer dans ce navigateur. */
+export async function openClient(): Promise<Opened> {
+  const connection = new Connection();
+  if (await connection.open(false)) return { status: 'ready', client: client(connection) };
+  return {
+    status: 'elsewhere',
+    async takeOver() {
+      await connection.open(true);
+      return client(connection);
+    },
+  };
+}
+
+function client(connection: Connection): Client {
+  const device = deviceName(navigator.userAgent, navigator.maxTouchPoints);
+  return {
+    account: () => connection.call('account'),
+    register: (name, password) => connection.call('register', name, password, device),
+    confirmCode: () => connection.call('confirmCode'),
+    login: (id, password) => connection.call('login', id, password, device),
+    recover: (id, code, password) => connection.call('recover', id, code, password, device),
+    devices: () => connection.call('devices'),
+    disconnect: (id) => connection.call('disconnect', id),
+    logout: () => connection.call('logout'),
+    onStopped: (callback) => connection.onStopped(callback),
+  };
+}
+
+type Result<M extends keyof Methods> = Awaited<ReturnType<Methods[M]>>;
+type Pending = { resolve(result: unknown): void; reject(error: CoreError): void };
+
+class Connection {
+  private readonly worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  private readonly pending = new Map<number, Pending>();
+  private calls = 0;
+  /** Pourquoi le Worker ne répondra plus. */
+  private ended: 'stopped' | 'unavailable' | undefined;
+  private whenStopped = () => {};
+
+  constructor() {
+    this.worker.onmessage = ({ data }: MessageEvent<Answer>) => this.receive(data);
+    // Sans cela, une demande en cours pendant une panne attendrait pour toujours.
+    this.worker.onerror = () => this.end('unavailable');
+  }
+
+  async open(takeOver: boolean): Promise<boolean> {
+    try {
+      return await this.call('open', takeOver);
+    } catch (error) {
+      // Libère la place : l'app peut être rouverte ici, ou dans un autre onglet.
+      this.end('unavailable');
+      throw error;
+    }
+  }
+
+  call<M extends keyof Methods>(method: M, ...args: Parameters<Methods[M]>): Promise<Result<M>> {
+    return new Promise((resolve, reject) => {
+      if (this.ended) {
+        reject(new CoreError(this.ended));
+        return;
+      }
+      const id = this.calls++;
+      this.pending.set(id, { resolve: resolve as Pending['resolve'], reject });
+      const call: Call = { id, method, args };
+      this.worker.postMessage(call);
+    });
+  }
+
+  onStopped(callback: () => void): void {
+    this.whenStopped = callback;
+    if (this.ended === 'stopped') callback();
+  }
+
+  private receive(answer: Answer): void {
+    if (answer === 'stopped') {
+      this.end('stopped');
+      this.whenStopped();
+      return;
+    }
+    const pending = this.pending.get(answer.id);
+    this.pending.delete(answer.id);
+    if (answer.error) pending?.reject(new CoreError(answer.error));
+    else pending?.resolve(answer.result);
+  }
+
+  private end(reason: 'stopped' | 'unavailable'): void {
+    this.ended ??= reason;
+    this.worker.terminate();
+    for (const { reject } of this.pending.values()) reject(new CoreError(this.ended));
+    this.pending.clear();
+  }
+}

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/proto", "crates/core", "crates/server"]
+members = ["crates/proto", "crates/core", "crates/server", "crates/wasm"]
 
 [workspace.package]
 edition = "2024"
@@ -50,3 +50,17 @@ unwrap_used = "warn"
 [profile.dev.package."*"]
 opt-level = 3
 debug = false
+
+# Le site télécharge ce code : la taille compte plus que la vitesse, sauf pour
+# le calcul volontairement lent du mot de passe.
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+
+[profile.wasm.package.argon2]
+opt-level = 3
+
+[profile.wasm.package.blake2]
+opt-level = 3
