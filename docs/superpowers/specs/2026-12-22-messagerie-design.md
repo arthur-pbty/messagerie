@@ -78,7 +78,9 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 
 **Ajout d'ami vérifié. [mon choix]** Le lien contient un secret, placé dans la partie de l'adresse que le navigateur n'envoie jamais au serveur. Les deux appareils s'en servent pour vérifier leurs identités. Même un serveur piraté ne peut donc pas se glisser entre deux amis au moment de l'ajout. Un code de vérification reste consultable dans la fiche de l'ami.
 
-**Appels.** WebRTC, directement entre les deux appareils quand c'est possible, sinon via un relais hébergé chez Arthur qui ne transporte que du chiffré. La mise en relation passe par les messages chiffrés. Aucun service extérieur n'est utilisé.
+**Appels.** WebRTC, directement entre les deux appareils quand c'est possible, sinon via un relais hébergé chez Arthur qui ne transporte que du chiffré. La mise en relation passe par les messages chiffrés.
+
+**Notifications.** Pour réveiller une app fermée ou un téléphone verrouillé, Apple, Google et les navigateurs imposent de passer par leurs serveurs. On ne leur confie qu'un signal « il y a du nouveau », sans nom ni contenu. C'est le seul service extérieur utilisé.
 
 **Version web.** Elle reste le maillon le plus faible, car le navigateur recharge le code depuis le serveur à chaque visite.
 
