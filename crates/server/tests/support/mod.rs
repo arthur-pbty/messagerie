@@ -1,0 +1,191 @@
+//! Un vrai serveur, sans réseau, et des connexions qui se comportent mal.
+#![allow(dead_code, reason = "chaque fichier de tests n'en utilise qu'une partie")]
+
+use std::{
+    net::SocketAddr,
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicI64, Ordering},
+    },
+};
+
+use async_trait::async_trait;
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    extract::connect_info::MockConnectInfo,
+    http::{self, header},
+};
+use messagerie_core::{Method, NetworkError, Request, Response, Transport};
+use messagerie_server::{AppState, Clock, Config, app};
+use serde_json::Value;
+use tempfile::TempDir;
+use tower::ServiceExt;
+
+pub struct TestServer {
+    pub clock: Arc<ManualClock>,
+    pub data_dir: TempDir,
+    trust_proxy: bool,
+    router: Router,
+}
+
+impl TestServer {
+    pub fn start() -> Self {
+        Self::with(false)
+    }
+
+    pub fn behind_a_proxy() -> Self {
+        Self::with(true)
+    }
+
+    fn with(trust_proxy: bool) -> Self {
+        let clock = Arc::new(ManualClock(AtomicI64::new(1_800_000_000)));
+        let data_dir = tempfile::tempdir().unwrap();
+        let router = router(data_dir.path(), trust_proxy, clock.clone());
+        Self { clock, data_dir, trust_proxy, router }
+    }
+
+    /// Comme après une mise à jour : la mémoire est perdue, la base reste.
+    pub fn restart(&mut self) {
+        self.router = router(self.data_dir.path(), self.trust_proxy, self.clock.clone());
+    }
+
+    pub fn visitor(&self, ip: &str) -> InProcess {
+        let peer = SocketAddr::new(ip.parse().unwrap(), 50_000);
+        InProcess { router: self.router.clone().layer(MockConnectInfo(peer)), forwarded_for: None }
+    }
+
+    pub fn database(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.data_dir.path().join("messagerie.db")).unwrap()
+    }
+}
+
+fn router(data_dir: &Path, trust_proxy: bool, clock: Arc<ManualClock>) -> Router {
+    let config = Config {
+        data_dir: data_dir.to_owned(),
+        listen: "127.0.0.1:0".parse().unwrap(),
+        web_dir: None,
+        trust_proxy,
+    };
+    app(AppState::new(&config, clock).unwrap())
+}
+
+pub struct ManualClock(AtomicI64);
+
+impl ManualClock {
+    pub fn advance(&self, seconds: i64) {
+        self.0.fetch_add(seconds, Ordering::Relaxed);
+    }
+}
+
+impl Clock for ManualClock {
+    fn now(&self) -> i64 {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+#[derive(Clone)]
+pub struct InProcess {
+    router: Router,
+    forwarded_for: Option<String>,
+}
+
+impl InProcess {
+    /// La même connexion, qui annonce cet en-tête `X-Forwarded-For`.
+    pub fn forwarded_for(&self, value: &str) -> Self {
+        Self { forwarded_for: Some(value.to_owned()), ..self.clone() }
+    }
+}
+
+#[async_trait]
+impl Transport for InProcess {
+    async fn send(&self, request: Request) -> Result<Response, NetworkError> {
+        let method = match request.method {
+            Method::Get => http::Method::GET,
+            Method::Post => http::Method::POST,
+            Method::Delete => http::Method::DELETE,
+        };
+        let mut builder = http::Request::builder()
+            .method(method)
+            .uri(request.path)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(token) = request.token {
+            builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        if let Some(value) = &self.forwarded_for {
+            builder = builder.header("x-forwarded-for", value);
+        }
+        let request = builder.body(Body::from(request.body)).unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status().as_u16();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec();
+        Ok(Response { status, body })
+    }
+}
+
+/// Garde tout ce qui passe.
+pub struct Recording {
+    inner: InProcess,
+    exchanges: Mutex<Vec<(Request, Response)>>,
+}
+
+impl Recording {
+    pub fn new(inner: InProcess) -> Self {
+        Self { inner, exchanges: Mutex::default() }
+    }
+
+    pub fn exchanges(&self) -> Vec<(Request, Response)> {
+        self.exchanges.lock().unwrap().clone()
+    }
+
+    pub fn exchange(&self, path: &str) -> (Request, Response) {
+        self.exchanges().into_iter().find(|(request, _)| request.path == path).expect(path)
+    }
+}
+
+#[async_trait]
+impl Transport for Recording {
+    async fn send(&self, request: Request) -> Result<Response, NetworkError> {
+        let response = self.inner.send(request.clone()).await?;
+        self.exchanges.lock().unwrap().push((request, response.clone()));
+        Ok(response)
+    }
+}
+
+/// Laisse passer du temps juste avant d'envoyer une demande.
+pub struct Waits {
+    pub inner: InProcess,
+    pub clock: Arc<ManualClock>,
+    pub before: &'static str,
+    pub seconds: i64,
+}
+
+#[async_trait]
+impl Transport for Waits {
+    async fn send(&self, request: Request) -> Result<Response, NetworkError> {
+        if request.path == self.before {
+            self.clock.advance(self.seconds);
+        }
+        self.inner.send(request).await
+    }
+}
+
+/// Une app trafiquée : modifie une demande avant de l'envoyer.
+pub struct Tampers<F> {
+    pub inner: InProcess,
+    pub path: &'static str,
+    pub edit: F,
+}
+
+#[async_trait]
+impl<F: Fn(&mut Value) + Send + Sync> Transport for Tampers<F> {
+    async fn send(&self, mut request: Request) -> Result<Response, NetworkError> {
+        if request.path == self.path {
+            let mut body = serde_json::from_slice(&request.body).unwrap();
+            (self.edit)(&mut body);
+            request.body = serde_json::to_vec(&body).unwrap();
+        }
+        self.inner.send(request).await
+    }
+}

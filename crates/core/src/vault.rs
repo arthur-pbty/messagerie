@@ -4,13 +4,13 @@ use std::fmt;
 
 use ed25519_dalek::{Signer, SigningKey};
 use messagerie_proto::{AccountId, Bytes, DeviceCertificate, Fixed, SealedVault};
-use rand::{RngCore, rngs::OsRng};
 use serde::{Deserialize, Serialize};
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::{
     DeviceKeys, Error, RecoveryCode,
-    sealed::{open, seal},
+    key::Key,
+    sealed::{encode, open, seal},
 };
 
 const VAULT: &str = "messagerie/v1/vault";
@@ -24,13 +24,13 @@ const BY_RECOVERY: &str = "messagerie/v1/vault/recovery";
 /// elles, restent sur chaque appareil.
 #[derive(Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct Vault {
-    identity_seed: [u8; 32],
-    account_keys: Vec<[u8; 32]>,
+    identity_seed: Key,
+    account_keys: Vec<Key>,
 }
 
 impl Vault {
     pub fn generate() -> Self {
-        Self { identity_seed: *random_key(), account_keys: vec![*random_key()] }
+        Self { identity_seed: Key::random(), account_keys: vec![Key::random()] }
     }
 
     /// Partie publique de la clé d'identité.
@@ -38,20 +38,24 @@ impl Vault {
         self.identity().verifying_key().to_bytes()
     }
 
-    pub fn account_keys(&self) -> &[[u8; 32]] {
+    pub(crate) fn account_keys(&self) -> &[Key] {
         &self.account_keys
+    }
+
+    /// La clé de compte à utiliser pour chiffrer. Les autres ne font que déchiffrer.
+    pub(crate) fn account_key(&self) -> &[u8] {
+        let newest = self.account_keys.last();
+        newest.expect("un coffre contient toujours une clé de compte").as_bytes()
     }
 
     /// Ferme le coffre avec une clé neuve, elle-même chiffrée deux fois : par le
     /// mot de passe et par le code de secours.
     pub fn seal(&self, account: &AccountId, export_key: &[u8], code: &RecoveryCode) -> SealedVault {
-        let mut content = Zeroizing::new(Vec::new());
-        ciborium::into_writer(self, &mut *content).expect("écrire en mémoire ne peut pas échouer");
-        let key = random_key();
+        let key = Key::random();
         SealedVault {
-            vault: Bytes(seal(&*key, VAULT, account, &content)),
-            key_by_password: Bytes(seal(export_key, BY_PASSWORD, account, &*key)),
-            key_by_recovery: Bytes(seal(code.as_bytes(), BY_RECOVERY, account, &*key)),
+            vault: Bytes(seal(key.as_bytes(), VAULT, account, &encode(self))),
+            key_by_password: Bytes(seal(export_key, BY_PASSWORD, account, key.as_bytes())),
+            key_by_recovery: Bytes(seal(code.as_bytes(), BY_RECOVERY, account, key.as_bytes())),
         }
     }
 
@@ -93,7 +97,7 @@ impl Vault {
     }
 
     fn identity(&self) -> SigningKey {
-        SigningKey::from_bytes(&self.identity_seed)
+        SigningKey::from_bytes(self.identity_seed.as_bytes())
     }
 }
 
@@ -101,12 +105,6 @@ impl fmt::Debug for Vault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Vault(…)")
     }
-}
-
-fn random_key() -> Zeroizing<[u8; 32]> {
-    let mut key = Zeroizing::new([0; 32]);
-    OsRng.fill_bytes(key.as_mut());
-    key
 }
 
 #[cfg(test)]
@@ -196,6 +194,15 @@ mod tests {
         let mixed = SealedVault { vault: after.vault, ..before };
         assert!(open(&mixed, EXPORT_KEY).is_err());
         assert!(recover(&mixed, &code).is_err());
+    }
+
+    #[test]
+    fn sealed_size_says_nothing_about_the_keys() {
+        let code = RecoveryCode::generate();
+        let sizes: std::collections::HashSet<_> = (0..50)
+            .map(|_| Vault::generate().seal(&account(), EXPORT_KEY, &code).vault.0.len())
+            .collect();
+        assert_eq!(sizes.len(), 1, "{sizes:?}");
     }
 
     #[test]

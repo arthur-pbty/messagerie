@@ -4,27 +4,26 @@ use std::fmt;
 
 use ed25519_dalek::SigningKey;
 use messagerie_proto::DeviceId;
-use rand::{RngCore, rngs::OsRng};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
+
+use crate::key::Key;
 
 /// L'identité d'un appareil. La partie privée n'en sort jamais.
 #[derive(Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct DeviceKeys {
     #[zeroize(skip)]
     pub id: DeviceId,
-    seed: [u8; 32],
+    seed: Key,
 }
 
 impl DeviceKeys {
     pub fn generate() -> Self {
-        let mut seed = [0; 32];
-        OsRng.fill_bytes(&mut seed);
-        Self { id: DeviceId::random(), seed }
+        Self { id: DeviceId::random(), seed: Key::random() }
     }
 
     pub fn public_key(&self) -> [u8; 32] {
-        SigningKey::from_bytes(&self.seed).verifying_key().to_bytes()
+        SigningKey::from_bytes(self.seed.as_bytes()).verifying_key().to_bytes()
     }
 }
 

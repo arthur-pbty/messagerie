@@ -7,23 +7,15 @@ use chacha20poly1305::{
     AeadCore, KeyInit, XChaCha20Poly1305, XNonce,
     aead::{Aead, OsRng, Payload},
 };
-use hkdf::Hkdf;
 use messagerie_proto::AccountId;
-use sha2::Sha256;
+use serde::Serialize;
 use zeroize::Zeroizing;
 
-use crate::Error;
+use crate::{Error, key::Key};
 
 const NONCE_LENGTH: usize = 24;
-
-/// Dérive une clé réservée à un usage.
-pub(crate) fn derive(secret: &[u8], context: &str) -> Zeroizing<[u8; 32]> {
-    let mut key = Zeroizing::new([0; 32]);
-    Hkdf::<Sha256>::new(None, secret)
-        .expand(context.as_bytes(), key.as_mut())
-        .expect("HKDF-SHA256 accepte 32 octets");
-    key
-}
+/// 40 caractères de 4 octets : un nom, même le plus long, occupe cette taille.
+const TEXT_LENGTH: usize = 160;
 
 pub(crate) fn seal(key: &[u8], context: &str, account: &AccountId, plain: &[u8]) -> Vec<u8> {
     let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
@@ -47,8 +39,22 @@ pub(crate) fn open(
         .map_err(|_| Error::Server)
 }
 
+/// Chiffre un texte court, complété pour que sa longueur ne se devine pas.
+pub(crate) fn seal_text(key: &[u8], context: &str, account: &AccountId, text: &str) -> Vec<u8> {
+    let mut padded = Zeroizing::new(text.as_bytes().to_vec());
+    padded.resize(text.len().max(TEXT_LENGTH), 0);
+    seal(key, context, account, &padded)
+}
+
+/// Écrit des secrets en CBOR, dans une mémoire effacée après usage.
+pub(crate) fn encode(secrets: &impl Serialize) -> Zeroizing<Vec<u8>> {
+    let mut bytes = Zeroizing::new(Vec::with_capacity(1024));
+    ciborium::into_writer(secrets, &mut *bytes).expect("écrire en mémoire ne peut pas échouer");
+    bytes
+}
+
 fn cipher(key: &[u8], context: &str) -> XChaCha20Poly1305 {
-    XChaCha20Poly1305::new(derive(key, context).as_ref().into())
+    XChaCha20Poly1305::new(Key::derive(key, context).as_bytes().into())
 }
 
 fn associated_data(context: &str, account: &AccountId) -> Vec<u8> {

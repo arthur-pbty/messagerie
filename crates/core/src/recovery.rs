@@ -6,7 +6,7 @@ use messagerie_proto::code;
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-use crate::{Error, sealed::derive};
+use crate::{Error, key::Key};
 
 const PROOF: &str = "messagerie/v1/recovery/proof";
 
@@ -32,7 +32,7 @@ impl RecoveryCode {
     /// Preuve envoyée au serveur. Elle ne permet pas de retrouver le code, ni
     /// d'ouvrir le coffre.
     pub fn proof(&self) -> [u8; 32] {
-        *derive(&self.0, PROOF)
+        *Key::derive(&self.0, PROOF).as_bytes()
     }
 
     pub(crate) fn as_bytes(&self) -> &[u8] {

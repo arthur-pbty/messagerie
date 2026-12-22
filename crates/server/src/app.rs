@@ -1,0 +1,128 @@
+//! Assemblage du serveur.
+
+use std::{
+    net::{IpAddr, SocketAddr},
+    ops::Deref,
+    sync::Arc,
+};
+
+use axum::{
+    Router,
+    extract::{ConnectInfo, DefaultBodyLimit, FromRequest, FromRequestParts},
+    http::{HeaderMap, request::Parts},
+    response::{IntoResponse, Response},
+    routing::post,
+};
+use messagerie_proto::{AccountId, api::ErrorCode, opaque::Suite};
+use opaque_ke::ServerSetup;
+use rand::rngs::OsRng;
+use rusqlite::{Connection, OptionalExtension};
+use serde::Serialize;
+
+use crate::{
+    Clock, Config,
+    db::Db,
+    error::{ApiError, StartError},
+    expiring::Expiring,
+    limits::Limits,
+    routes::register,
+};
+
+const LARGEST_BODY: usize = 64 * 1024;
+const STEP_SECONDS: i64 = 5 * 60;
+
+pub fn app(state: AppState) -> Router {
+    Router::new()
+        .route("/v1/register/start", post(register::start))
+        .route("/v1/register/finish", post(register::finish))
+        .fallback(|| async { ApiError::from(ErrorCode::NotFound) })
+        .layer(DefaultBodyLimit::max(LARGEST_BODY))
+        .with_state(state)
+}
+
+#[derive(Clone)]
+pub struct AppState(Arc<Shared>);
+
+pub struct Shared {
+    pub(crate) db: Db,
+    pub(crate) limits: Limits,
+    pub(crate) opaque: ServerSetup<Suite>,
+    pub(crate) registrations: Expiring<AccountId, ()>,
+    clock: Arc<dyn Clock>,
+    trust_proxy: bool,
+}
+
+impl AppState {
+    pub fn new(config: &Config, clock: Arc<dyn Clock>) -> Result<Self, StartError> {
+        let db = Db::open(&config.data_dir)?;
+        let opaque = opaque_keys(&db.lock())?;
+        Ok(Self(Arc::new(Shared {
+            db,
+            limits: Limits::default(),
+            opaque,
+            registrations: Expiring::new(STEP_SECONDS),
+            clock,
+            trust_proxy: config.trust_proxy,
+        })))
+    }
+}
+
+impl Deref for AppState {
+    type Target = Shared;
+
+    fn deref(&self) -> &Shared {
+        &self.0
+    }
+}
+
+impl Shared {
+    pub(crate) fn now(&self) -> i64 {
+        self.clock.now()
+    }
+}
+
+/// Clés d'OPAQUE, créées au premier démarrage puis toujours les mêmes.
+fn opaque_keys(db: &Connection) -> Result<ServerSetup<Suite>, StartError> {
+    let saved: Option<Vec<u8>> = db
+        .query_row("SELECT value FROM secrets WHERE name = 'opaque'", [], |row| row.get(0))
+        .optional()?;
+    if let Some(saved) = saved {
+        return Ok(ServerSetup::deserialize(&saved)?);
+    }
+    let keys = ServerSetup::new(&mut OsRng);
+    db.execute("INSERT INTO secrets VALUES ('opaque', ?1)", [keys.serialize().as_slice()])?;
+    Ok(keys)
+}
+
+/// JSON, avec nos erreurs au lieu de celles d'axum.
+#[derive(FromRequest)]
+#[from_request(via(axum::Json), rejection(ApiError))]
+pub struct Json<T>(pub T);
+
+impl<T: Serialize> IntoResponse for Json<T> {
+    fn into_response(self) -> Response {
+        axum::Json(self.0).into_response()
+    }
+}
+
+/// Adresse du visiteur. Elle ne sert qu'à compter les essais, en mémoire.
+pub struct ClientIp(pub IpAddr);
+
+impl FromRequestParts<AppState> for ClientIp {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
+        let peer = ConnectInfo::<SocketAddr>::from_request_parts(parts, app)
+            .await
+            .map_err(|_| ErrorCode::Internal)?;
+        let forwarded = if app.trust_proxy { last_forwarded(&parts.headers) } else { None };
+        Ok(Self(forwarded.unwrap_or(peer.ip())))
+    }
+}
+
+/// La dernière adresse est celle qu'a vue le proxy. Les précédentes ont pu être
+/// inventées par le visiteur.
+fn last_forwarded(headers: &HeaderMap) -> Option<IpAddr> {
+    let value = headers.get_all("x-forwarded-for").iter().next_back()?.to_str().ok()?;
+    value.rsplit(',').next()?.trim().parse().ok()
+}

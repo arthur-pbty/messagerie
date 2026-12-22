@@ -1,6 +1,7 @@
 //! Types partagés entre les apps et le serveur.
 #![forbid(unsafe_code)]
 
+pub mod api;
 mod bytes;
 pub mod code;
 mod device;

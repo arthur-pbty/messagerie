@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/proto", "crates/core"]
+members = ["crates/proto", "crates/core", "crates/server"]
 
 [workspace.package]
 edition = "2024"
@@ -19,11 +19,20 @@ opaque-ke = { version = "=4.0.1", features = ["argon2"] }
 rand = "0.8"
 sha2 = "0.10"
 
+async-trait = "0.1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "macros", "tokio"] }
 base64 = "0.22"
 ciborium = "0.2"
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
+serde_bytes = "0.11"
 serde_json = "1"
+tempfile = "3"
 thiserror = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
+tower = { version = "0.5", features = ["util"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
 unicode-normalization = "0.1"
 zeroize = { version = "1", features = ["derive"] }
 
