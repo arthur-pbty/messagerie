@@ -1,0 +1,9 @@
+/target
+/.tools
+/data
+/web/dist
+/web/node_modules
+/web/src/core/pkg
+/web/test-results
+/web/playwright-report
+.vite
