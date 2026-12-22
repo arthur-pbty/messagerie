@@ -1,0 +1,58 @@
+import { expect, test } from 'vitest';
+import { draw, tiles } from '../../src/lib/lining.ts';
+import { lastSeen, messageFor } from '../../src/lib/messages.ts';
+
+/** Les valeurs de `Error::code` en Rust, et les deux que le navigateur ajoute. */
+const CODES = [
+  'invalid_name',
+  'password_too_short',
+  'password_too_long',
+  'password_too_common',
+  'password_only_name',
+  'invalid_account_id',
+  'invalid_recovery_code',
+  'invalid_credentials',
+  'session_revoked',
+  'expired',
+  'rate_limited',
+  'network',
+  'server',
+  'unavailable',
+  'stopped',
+];
+
+test('every error has its own sentence', () => {
+  const sentences = CODES.map((code) => messageFor(code, 'login'));
+  expect(new Set(sentences).size).toBe(CODES.length);
+  expect(sentences).not.toContain(messageFor('un code inconnu', 'login'));
+  for (const sentence of sentences) expect(sentence).toMatch(/^[\p{Lu}].+\.$/u);
+});
+
+test('wrong credentials are explained differently on each screen', () => {
+  expect(messageFor('invalid_credentials', 'login')).toBe(
+    "ID ou mot de passe incorrect. L'ID n'est pas ton nom : il ressemble à K7Q4-9MTX.",
+  );
+  expect(messageFor('invalid_credentials', 'recover')).toBe('ID ou code de secours incorrect.');
+});
+
+test.each([
+  [0, "Utilisé à l'instant"],
+  [-30, "Utilisé à l'instant"],
+  [4 * 60, "Utilisé à l'instant"],
+  [12 * 60, 'Utilisé il y a 12 minutes'],
+  [3 * 3600, 'Utilisé il y a 3 heures'],
+  [26 * 3600, 'Utilisé hier'],
+  [9 * 86_400, 'Utilisé il y a 9 jours'],
+  [70 * 86_400, 'Utilisé il y a 2 mois'],
+  [800 * 86_400, 'Utilisé il y a 2 ans'],
+])('last use is easy to read: %i seconds ago', (seconds, sentence) => {
+  expect(lastSeen(1_800_000_000 - seconds, 1_800_000_000)).toBe(sentence);
+});
+
+test('each ID draws its own lining', () => {
+  const ids = ['K7Q4-9MTX', 'K7Q4-9MTY', '7KQ4-9MTX', '2222-2222', 'ZZZZ-ZZZZ'];
+  const drawings = ids.map((id) => draw(tiles(id)));
+  expect(new Set(drawings).size).toBe(ids.length);
+  expect(draw(tiles('K7Q4-9MTX'))).toBe(drawings[0]);
+  expect(tiles('K7Q4-9MTX')).toHaveLength(40);
+});

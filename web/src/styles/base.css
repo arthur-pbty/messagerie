@@ -1,0 +1,146 @@
+/* Du papier, de l'encre bleue, un surligneur et un stylo rouge. */
+@import '@fontsource-variable/atkinson-hyperlegible-next';
+
+:root {
+  color-scheme: light dark;
+  --paper: #ffffff;
+  --ink: #161e5c;
+  --ink-soft: #505991;
+  --line: #7b85b8;
+  --action: #2236a8;
+  --on-action: #ffffff;
+  --lining: #2236a8;
+  --lining-lines: #8fa0ee;
+  --gum: #dde4fb;
+  --marker: #fff07a;
+  --on-marker: #161e5c;
+  --red: #b4231a;
+  --corner: 4px;
+  /* Dessinée pour que les caractères ne se confondent pas : on recopie des codes. */
+  font: 400 1.0625rem/1.5 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #10174a;
+    --ink: #e8ecff;
+    --ink-soft: #b0b9ec;
+    --line: #7480c4;
+    --action: #dbe2ff;
+    --on-action: #10174a;
+    --lining: #3449cc;
+    --lining-lines: #93a4f4;
+    --gum: #263074;
+    --marker: #f5e465;
+    --red: #ffa79d;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  margin: 0.75rem 0 1rem;
+  font-size: clamp(1.9rem, 1.6rem + 1.4vw, 2.5rem);
+  font-weight: 750;
+  line-height: 1.12;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+h1:focus {
+  outline: none;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+strong {
+  font-weight: 650;
+}
+
+a {
+  color: var(--action);
+}
+
+:focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 3px;
+}
+
+.soft {
+  color: var(--ink-soft);
+  font-size: 1rem;
+}
+
+.error {
+  color: var(--red);
+  font-weight: 600;
+}
+
+.button {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.75rem 1.25rem;
+  border: 2px solid var(--action);
+  border-radius: var(--corner);
+  background: none;
+  color: var(--action);
+  font: inherit;
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button.primary {
+  background: var(--action);
+  color: var(--on-action);
+}
+
+.button.small {
+  display: inline-block;
+  width: auto;
+  padding: 0.35rem 0.8rem;
+  border-width: 1.5px;
+}
+
+.button.danger {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.button[aria-disabled='true'] {
+  opacity: 0.75;
+  cursor: progress;
+}
+
+.actions {
+  display: grid;
+  gap: 0.75rem;
+  margin: 2rem 0 0;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

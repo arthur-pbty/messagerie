@@ -3,18 +3,29 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-export default async function start(): Promise<() => Promise<void>> {
+/** Une adresse libre, pour ne jamais tomber sur un autre programme. */
+export async function freeAddress(): Promise<string> {
+  const probe = createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address() as AddressInfo;
+  probe.close();
+  return `127.0.0.1:${port}`;
+}
+
+/** Rend de quoi l'arrêter. */
+export async function startServer(address: string): Promise<() => Promise<void>> {
   const data = await mkdtemp(join(tmpdir(), 'messagerie-'));
   const server = spawn('cargo', ['run', '--quiet', '--package', 'messagerie-server'], {
-    env: { ...process.env, MESSAGERIE_DATA: data },
+    env: { ...process.env, MESSAGERIE_DATA: data, MESSAGERIE_LISTEN: address },
     stdio: 'inherit',
   });
   const stopped = once(server, 'exit');
-  await answering(`http://${process.env.MESSAGERIE_LISTEN}/v1`, stopped);
+  await answering(`http://${address}/v1`, stopped);
   return async () => {
     server.kill();
     await stopped;
@@ -31,7 +42,7 @@ async function answering(address: string, stopped: Promise<unknown>): Promise<vo
       await fetch(address);
       return;
     } catch {
-      await sleep(100);
+      await sleep(50);
     }
   }
   throw new Error("le serveur de test n'a pas démarré");
