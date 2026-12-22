@@ -6,10 +6,11 @@ mod support;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use messagerie_core::{
-    DeviceState, Error, Method, RecoveryCode, Request, Transport, login, recover, register,
+    Device, DeviceKeys, DeviceState, Error, Method, RecoveryCode, Request, Transport, Vault,
+    devices, disconnect, login, logout, recover, register,
 };
 use serde_json::{Value, json};
-use support::{Cut, InProcess, Recording, Tampers, TestServer, Waits};
+use support::{Cut, InProcess, Journal, Recording, Tampers, TestServer, Waits};
 
 const PASSWORD: &str = "trois chats dorment";
 const NEW_PASSWORD: &str = "quatre chiens courent";
@@ -448,6 +449,150 @@ async fn changing_the_password_cancels_older_logins() {
             (410, "expired".into()),
             "{path}"
         );
+    }
+}
+
+/// Un compte connecté sur un ordinateur, puis sur un téléphone.
+async fn computer_and_phone(connection: &InProcess, name: &str) -> (DeviceState, DeviceState) {
+    let computer = register(connection, name, PASSWORD, LINUX).await.unwrap();
+    let id = computer.account_id.to_string();
+    let phone = login(connection, &id, PASSWORD, IPHONE).await.unwrap();
+    (computer, phone)
+}
+
+fn names(devices: &[Device]) -> Vec<Option<&str>> {
+    devices.iter().map(|device| device.name.as_deref()).collect()
+}
+
+#[tokio::test]
+async fn devices_are_listed_with_their_names() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let (computer, phone) = computer_and_phone(&home, "Léa").await;
+
+    let seen_from_phone = devices(&home, &phone).await.unwrap();
+    assert_eq!(names(&seen_from_phone), [Some(IPHONE), Some(LINUX)], "celui-ci d'abord");
+    assert_eq!(seen_from_phone.iter().map(|d| d.current).collect::<Vec<_>>(), [true, false]);
+    assert!(seen_from_phone.iter().all(|device| device.verified));
+
+    let seen_from_computer = devices(&home, &computer).await.unwrap();
+    assert_eq!(names(&seen_from_computer), [Some(LINUX), Some(IPHONE)]);
+}
+
+#[tokio::test]
+async fn last_use_is_known_within_a_minute() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let (computer, phone) = computer_and_phone(&home, "Léa").await;
+    let start = devices(&home, &phone).await.unwrap()[0].last_seen_at;
+
+    let mut seen = Vec::new();
+    for seconds in [59, 1, 3_600] {
+        server.clock.advance(seconds);
+        let listed = devices(&home, &phone).await.unwrap();
+        seen.push((listed[0].last_seen_at - start, listed[1].last_seen_at - start));
+    }
+    assert_eq!(seen, [(0, 0), (60, 0), (3_660, 0)], "le téléphone sert, pas l'ordinateur");
+    assert_eq!(devices(&home, &computer).await.unwrap()[0].last_seen_at - start, 3_660);
+}
+
+#[tokio::test]
+async fn a_device_added_by_the_server_is_not_verified() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let state = register(&home, "Léa", PASSWORD, LINUX).await.unwrap();
+
+    let certificate = Vault::generate().certify(&state.account_id, &DeviceKeys::generate());
+    let row = (
+        certificate.device_id.as_bytes(),
+        state.account_id.to_string(),
+        serde_json::to_vec(&certificate).unwrap(),
+        [7; 200],
+    );
+    let sql = "INSERT INTO devices VALUES (?1, ?2, ?3, ?4, randomblob(32), 0, 0)";
+    server.database().execute(sql, row).unwrap();
+
+    let listed = devices(&home, &state).await.unwrap();
+    assert_eq!(names(&listed), [Some(LINUX), None]);
+    assert_eq!(listed.iter().map(|d| d.verified).collect::<Vec<_>>(), [true, false]);
+}
+
+#[tokio::test]
+async fn swapped_names_are_noticed() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let (_, phone) = computer_and_phone(&home, "Léa").await;
+    let swap = "CREATE TEMP TABLE names AS SELECT id, name FROM devices;
+         UPDATE devices SET name = (SELECT name FROM names WHERE names.id != devices.id)";
+    server.database().execute_batch(swap).unwrap();
+    let listed = devices(&home, &phone).await.unwrap();
+    assert!(listed.iter().all(|device| !device.verified && device.name.is_none()), "{listed:?}");
+}
+
+#[tokio::test]
+async fn disconnected_device_is_told_so() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let (computer, phone) = computer_and_phone(&home, "Léa").await;
+
+    let lost_phone = devices(&home, &computer).await.unwrap()[1].id;
+    disconnect(&home, &computer, &lost_phone).await.unwrap();
+    assert_eq!(devices(&home, &phone).await.unwrap_err(), Error::SessionRevoked);
+    assert_eq!(names(&devices(&home, &computer).await.unwrap()), [Some(LINUX)]);
+}
+
+#[tokio::test]
+async fn nobody_can_disconnect_someone_elses_device() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let lea = register(&home, "Léa", PASSWORD, LINUX).await.unwrap();
+    let max = register(&home, "Max", PASSWORD, LINUX).await.unwrap();
+
+    let target = devices(&home, &lea).await.unwrap()[0].id;
+    let recording = Recording::new(home.clone());
+    assert_eq!(disconnect(&recording, &max, &target).await.unwrap_err(), Error::Server);
+    let (request, refused) = recording.exchanges().remove(0);
+    assert_eq!((refused.status, support::code(&refused.body)), (404, "not_found".into()));
+    assert!(devices(&home, &lea).await.is_ok());
+
+    for path in ["/v1/devices/pas-un-id", &request.path] {
+        let anonymous = Request { path: path.to_owned(), token: None, ..request.clone() };
+        let refused = home.send(anonymous).await.unwrap();
+        assert_eq!((refused.status, support::code(&refused.body)), (401, "session_revoked".into()));
+    }
+}
+
+#[tokio::test]
+async fn logout_ends_the_session() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let (computer, phone) = computer_and_phone(&home, "Léa").await;
+    logout(&home, &phone).await.unwrap();
+    assert_eq!(devices(&home, &phone).await.unwrap_err(), Error::SessionRevoked);
+    assert_eq!(devices(&home, &computer).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn logs_contain_nothing_personal() {
+    let journal = Journal::start();
+    let server = TestServer::start();
+    let home = Recording::new(server.visitor("192.0.2.77"));
+    let name = "Théophile-Gustave";
+    let computer = register(&home, name, PASSWORD, LINUX).await.unwrap();
+    let (id, code) = id_and_code(&computer);
+    login(&home, &id, "un mauvais mot de passe", IPHONE).await.unwrap_err();
+    let phone = login(&home, &id, PASSWORD, IPHONE).await.unwrap();
+    recover(&home, &id, &code, NEW_PASSWORD, IPHONE).await.unwrap();
+    logout(&home, &phone).await.unwrap();
+    server.database().execute_batch("ALTER TABLE devices RENAME TO broken").unwrap();
+    assert_eq!(devices(&home, &computer).await.unwrap_err(), Error::Server);
+
+    let text = journal.text();
+    assert!(text.contains("erreur de la base"), "le journal doit contenir la panne : {text}");
+    let (request, _) = home.exchanges().pop().unwrap();
+    let token = request.token.unwrap();
+    for personal in ["192.0.2.77", &id, &id.replace('-', ""), name, &code, &token] {
+        assert!(!text.contains(personal), "{personal} dans : {text}");
     }
 }
 

@@ -1,13 +1,81 @@
-//! Clés propres à un appareil.
+//! Appareils d'un compte.
 
-use std::fmt;
+use std::{cmp::Reverse, fmt};
 
 use ed25519_dalek::SigningKey;
-use messagerie_proto::DeviceId;
+use messagerie_proto::{DeviceId, api::ConnectedDevice};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-use crate::key::Key;
+use crate::{
+    DeviceState, Error, Method, Request, Transport,
+    key::Key,
+    sealed::open_text,
+    transport::{read, send},
+};
+
+/// Appareil connecté au compte.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Device {
+    pub id: DeviceId,
+    /// `None` si le nom est illisible.
+    pub name: Option<String>,
+    /// Secondes depuis 1970, à une minute près.
+    pub last_seen_at: i64,
+    /// C'est l'appareil qui pose la question.
+    pub current: bool,
+    /// `false` si rien ne prouve que le compte a lui-même ajouté cet appareil.
+    pub verified: bool,
+}
+
+/// Les appareils connectés : celui-ci d'abord, puis du plus récent au plus ancien.
+pub async fn devices(transport: &dyn Transport, state: &DeviceState) -> Result<Vec<Device>, Error> {
+    let body = send(transport, request(state, Method::Get, "/v1/devices".to_owned())).await?;
+    let connected: Vec<ConnectedDevice> = read(&body)?;
+    let mut devices: Vec<_> = connected.iter().map(|device| check(state, device)).collect();
+    devices.sort_by_key(|device| (!device.current, Reverse(device.last_seen_at)));
+    Ok(devices)
+}
+
+pub async fn disconnect(
+    transport: &dyn Transport,
+    state: &DeviceState,
+    id: &DeviceId,
+) -> Result<(), Error> {
+    send(transport, request(state, Method::Delete, format!("/v1/devices/{id}"))).await?;
+    Ok(())
+}
+
+/// Déconnecte cet appareil. L'app doit ensuite effacer son état.
+pub async fn logout(transport: &dyn Transport, state: &DeviceState) -> Result<(), Error> {
+    disconnect(transport, state, &state.device.id).await
+}
+
+fn request(state: &DeviceState, method: Method, path: String) -> Request {
+    Request { method, path, token: Some(state.token.clone()), body: Vec::new() }
+}
+
+/// Ne croit pas le serveur sur parole : il pourrait ajouter un appareil à lui.
+fn check(state: &DeviceState, device: &ConnectedDevice) -> Device {
+    let ConnectedDevice { certificate, name, last_seen_at } = device;
+    let id = certificate.device_id;
+    let account = &state.account_id;
+    let name = open_text(state.account_key(), &device_name(&id), account, &name.0).ok();
+    let certified = certificate.account_id == *account && certificate.verify(&state.identity_key);
+    Device {
+        id,
+        current: id == state.device.id,
+        verified: certified && name.is_some(),
+        name,
+        last_seen_at: *last_seen_at,
+    }
+}
+
+/// Le nom est lié à son appareil : le serveur ne peut pas échanger deux noms
+/// pour faire déconnecter le mauvais.
+pub(crate) fn device_name(id: &DeviceId) -> String {
+    format!("messagerie/v1/account/device-name/{id}")
+}
 
 /// L'identité d'un appareil. La partie privée n'en sort jamais.
 #[derive(Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]

@@ -10,7 +10,9 @@ use messagerie_proto::{
 };
 
 use crate::{
-    DeviceKeys, DeviceState, Error, RecoveryCode, Transport, Vault, name,
+    DeviceKeys, DeviceState, Error, RecoveryCode, Transport, Vault,
+    device::device_name,
+    name,
     password::{self, LoggingIn, Registering},
     sealed::{open_text, seal_text},
     transport::post,
@@ -135,13 +137,7 @@ fn connected(
 
 fn new_device(vault: &Vault, account: &AccountId, name: &str) -> (DeviceKeys, NewDevice) {
     let device = DeviceKeys::generate();
-    let name = seal_text(vault.account_key(), &device_name_context(&device), account, name);
+    let name = seal_text(vault.account_key(), &device_name(&device.id), account, name);
     let new_device = NewDevice { certificate: vault.certify(account, &device), name: Bytes(name) };
     (device, new_device)
-}
-
-/// Le nom est lié à son appareil : le serveur ne peut pas échanger deux noms
-/// pour faire déconnecter le mauvais.
-fn device_name_context(device: &DeviceKeys) -> String {
-    format!("messagerie/v1/account/device-name/{}", device.id)
 }

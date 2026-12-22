@@ -11,7 +11,7 @@ use axum::{
     extract::{ConnectInfo, DefaultBodyLimit, FromRequest, FromRequestParts},
     http::{HeaderMap, request::Parts},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{delete, get, post},
 };
 use messagerie_proto::{AccountId, Fixed, api::ErrorCode, opaque::Suite};
 use opaque_ke::ServerSetup;
@@ -26,6 +26,7 @@ use crate::{
     expiring::Expiring,
     limits::Limits,
     routes::{
+        devices,
         login::{self, Login, Ticket},
         recover, register,
     },
@@ -40,7 +41,8 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/register/finish", post(register::finish))
         .route("/v1/login/start", post(login::start))
         .route("/v1/login/finish", post(login::finish))
-        .route("/v1/devices", post(login::add_device))
+        .route("/v1/devices", get(devices::list).post(login::add_device))
+        .route("/v1/devices/{id}", delete(devices::disconnect))
         .route("/v1/recover/start", post(recover::start))
         .route("/v1/recover/finish", post(recover::finish))
         .fallback(|| async { ApiError::from(ErrorCode::NotFound) })

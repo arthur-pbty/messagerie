@@ -115,3 +115,12 @@ pub struct NewDevice {
 pub struct DeviceAdded {
     pub token: String,
 }
+
+/// Appareil connecté au compte, tel que le serveur le connaît.
+#[derive(Serialize, Deserialize)]
+pub struct ConnectedDevice {
+    pub certificate: DeviceCertificate,
+    pub name: Bytes,
+    /// Secondes depuis 1970.
+    pub last_seen_at: i64,
+}

@@ -2,6 +2,7 @@
 #![allow(dead_code, reason = "chaque fichier de tests n'en utilise qu'une partie")]
 
 use std::{
+    io,
     net::SocketAddr,
     path::Path,
     sync::{
@@ -121,6 +122,36 @@ impl Transport for InProcess {
         let status = response.status().as_u16();
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec();
         Ok(Response { status, body })
+    }
+}
+
+/// Tout le journal du serveur, jusqu'aux détails qu'il n'écrit pas d'habitude.
+#[derive(Clone, Default)]
+pub struct Journal(Arc<Mutex<Vec<u8>>>);
+
+impl Journal {
+    pub fn start() -> Self {
+        let journal = Self::default();
+        let writer = journal.clone();
+        tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(move || writer.clone())
+            .init();
+        journal
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+impl io::Write for Journal {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 

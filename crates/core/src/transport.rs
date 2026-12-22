@@ -45,11 +45,21 @@ pub(crate) async fn post<T: DeserializeOwned>(
 ) -> Result<T, Error> {
     let body = serde_json::to_vec(body).expect("nos messages s'écrivent toujours en JSON");
     let request = Request { method: Method::Post, path: path.to_owned(), token: None, body };
+    read(&send(transport, request).await?)
+}
+
+/// Envoie une demande et rend le corps de la réponse, si le serveur l'accepte.
+pub(crate) async fn send(transport: &dyn Transport, request: Request) -> Result<Vec<u8>, Error> {
     let response = transport.send(request).await?;
-    if !(200..300).contains(&response.status) {
-        return Err(refusal(&response.body));
+    if (200..300).contains(&response.status) {
+        Ok(response.body)
+    } else {
+        Err(refusal(&response.body))
     }
-    serde_json::from_slice(&response.body).map_err(|_| Error::Server)
+}
+
+pub(crate) fn read<T: DeserializeOwned>(body: &[u8]) -> Result<T, Error> {
+    serde_json::from_slice(body).map_err(|_| Error::Server)
 }
 
 /// Un proxy en panne répond n'importe quoi : c'est alors `Error::Server`.

@@ -9,7 +9,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::{
     DeviceKeys, Error, RecoveryCode,
-    key::Key,
+    key::{Key, newest},
     sealed::{encode, open, seal},
 };
 
@@ -42,10 +42,9 @@ impl Vault {
         &self.account_keys
     }
 
-    /// La clé de compte à utiliser pour chiffrer. Les autres ne font que déchiffrer.
+    /// La clé de compte à utiliser pour chiffrer.
     pub(crate) fn account_key(&self) -> &[u8] {
-        let newest = self.account_keys.last();
-        newest.expect("un coffre contient toujours une clé de compte").as_bytes()
+        newest(&self.account_keys)
     }
 
     /// Ferme le coffre avec une clé neuve, elle-même chiffrée deux fois : par le

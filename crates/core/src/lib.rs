@@ -14,7 +14,7 @@ mod transport;
 mod vault;
 
 pub use account::{login, recover, register};
-pub use device::DeviceKeys;
+pub use device::{Device, DeviceKeys, devices, disconnect, logout};
 pub use error::Error;
 pub use password::{WeakPassword, check as check_password};
 pub use recovery::RecoveryCode;

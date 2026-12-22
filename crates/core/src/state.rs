@@ -6,7 +6,11 @@ use messagerie_proto::AccountId;
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-use crate::{DeviceKeys, RecoveryCode, key::Key, sealed::encode};
+use crate::{
+    DeviceKeys, RecoveryCode,
+    key::{Key, newest},
+    sealed::encode,
+};
 
 /// Contient des clés : l'app doit l'enregistrer chiffré.
 #[derive(Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
@@ -25,6 +29,11 @@ pub struct DeviceState {
 impl DeviceState {
     pub fn to_bytes(&self) -> Zeroizing<Vec<u8>> {
         encode(self)
+    }
+
+    /// La clé de compte à utiliser pour chiffrer.
+    pub(crate) fn account_key(&self) -> &[u8] {
+        newest(&self.account_keys)
     }
 
     /// `None` si ces octets ne viennent pas de `to_bytes`.

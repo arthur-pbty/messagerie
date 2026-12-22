@@ -39,3 +39,8 @@ impl std::fmt::Debug for Key {
         f.write_str("Key(…)")
     }
 }
+
+/// Les clés de compte se suivent, la dernière étant celle en service.
+pub(crate) fn newest(account_keys: &[Key]) -> &[u8] {
+    account_keys.last().expect("un compte a toujours une clé").as_bytes()
+}

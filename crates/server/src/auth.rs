@@ -1,14 +1,52 @@
-//! Appareils connectés.
+//! Appareils connectés, reconnus à leur jeton.
 
+use axum::{
+    extract::FromRequestParts,
+    http::{HeaderMap, header::AUTHORIZATION, request::Parts},
+};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use messagerie_proto::{
     AccountId, Fixed,
     api::{DeviceAdded, ErrorCode, NewDevice},
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
-use crate::error::ApiError;
+use crate::{app::AppState, error::ApiError};
+
+/// Écrire la dernière utilisation à chaque demande userait le disque pour rien.
+const LAST_SEEN_PRECISION: i64 = 60;
+
+/// Preuve que la demande vient d'un appareil connecté à ce compte.
+pub struct Session {
+    pub account_id: AccountId,
+}
+
+impl FromRequestParts<AppState> for Session {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
+        let token = bearer(&parts.headers).ok_or(ErrorCode::SessionRevoked)?;
+        let (token_hash, now) = (token_hash(token), app.now());
+        let session = app.db.call(move |db| {
+            let sql = "SELECT account_id, last_seen_at FROM devices WHERE token_hash = ?1";
+            let found = db.query_row(sql, [token_hash], |row| Ok((row.get(0)?, row.get(1)?)));
+            let (account_id, last_seen_at): (String, i64) =
+                found.optional()?.ok_or(ErrorCode::SessionRevoked)?;
+            if now - last_seen_at >= LAST_SEEN_PRECISION {
+                let sql = "UPDATE devices SET last_seen_at = ?2 WHERE token_hash = ?1";
+                db.execute(sql, params![token_hash, now])?;
+            }
+            let account_id = account_id.parse().map_err(|_| ErrorCode::Internal)?;
+            Ok(Self { account_id })
+        });
+        session.await
+    }
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers.get(AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")
+}
 
 /// Ajoute un appareil, si la clé d'identité du compte s'en porte garante.
 pub fn add_device(
