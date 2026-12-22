@@ -34,6 +34,8 @@
       aria-invalid={Boolean(error)}
       aria-describedby={descriptions.join(' ') || undefined}
       spellcheck="false"
+      autocapitalize={secret ? 'none' : undefined}
+      autocorrect={secret ? 'off' : undefined}
       bind:value
       {...attributes}
     />

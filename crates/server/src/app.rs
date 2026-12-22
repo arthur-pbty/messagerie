@@ -140,7 +140,7 @@ impl<T: Serialize> IntoResponse for Json<T> {
     }
 }
 
-/// Adresse du visiteur. Elle ne sert qu'à compter les essais, en mémoire.
+/// Adresse du visiteur. Elle ne sert qu'à limiter les essais, et reste en mémoire.
 pub struct ClientIp(pub IpAddr);
 
 impl FromRequestParts<AppState> for ClientIp {

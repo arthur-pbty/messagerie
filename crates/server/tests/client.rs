@@ -108,10 +108,27 @@ async fn changing_the_password_does_not_list_this_device_twice() {
     phone.login(&id, PASSWORD, IPHONE).await.unwrap();
 
     computer.recover(&id, &code, NEW_PASSWORD, LINUX).await.unwrap();
+    computer.close_replaced().await;
     let listed = computer.devices().await.unwrap();
     let names: Vec<_> = listed.iter().map(|device| device.name.as_deref().unwrap()).collect();
     assert_eq!(names, [LINUX, IPHONE]);
     assert!(phone.devices().await.is_ok(), "les autres appareils restent connectés");
+}
+
+// L'app peut être fermée à tout moment : ce qui est sur le disque doit marcher.
+#[tokio::test]
+async fn the_old_session_works_until_the_new_one_is_saved() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let (mut client, id, code) = registered(&home).await;
+    let saved = client.saved().unwrap();
+    let reopened = || Client::open(home.clone(), Some(&saved));
+
+    client.recover(&id, &code, NEW_PASSWORD, LINUX).await.unwrap();
+    assert!(reopened().devices().await.is_ok());
+    client.close_replaced().await;
+    assert_eq!(reopened().devices().await.unwrap_err(), Error::SessionRevoked);
+    assert_eq!(client.devices().await.unwrap().len(), 1);
 }
 
 #[tokio::test]

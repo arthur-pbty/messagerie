@@ -8,12 +8,19 @@ pub struct Client<T> {
     transport: T,
     state: Option<DeviceState>,
     revision: u32,
+    /// La connexion que `recover` vient de remplacer sur cet appareil.
+    replaced: Option<DeviceState>,
 }
 
 impl<T: Transport> Client<T> {
     /// Reprend l'état enregistré. Un état illisible compte comme une app neuve.
     pub fn open(transport: T, saved: Option<&[u8]>) -> Self {
-        Self { transport, state: saved.and_then(DeviceState::from_bytes), revision: 0 }
+        Self {
+            transport,
+            state: saved.and_then(DeviceState::from_bytes),
+            revision: 0,
+            replaced: None,
+        }
     }
 
     pub fn account(&self) -> Option<&DeviceState> {
@@ -61,6 +68,7 @@ impl<T: Transport> Client<T> {
     }
 
     /// Sert aussi à changer de mot de passe depuis un appareil déjà connecté.
+    /// Une fois le nouvel état enregistré, appeler `close_replaced`.
     pub async fn recover(
         &mut self,
         account_id: &str,
@@ -72,11 +80,17 @@ impl<T: Transport> Client<T> {
             account::recover(&self.transport, account_id, code, new_password, device_name).await?;
         let account_id = state.account_id;
         let previous = self.replace(Some(state));
-        if let Some(previous) = previous.filter(|previous| previous.account_id == account_id) {
-            // Si ça échoue, cet appareil apparaît deux fois dans la liste, sans plus.
-            let _ = device::disconnect(&self.transport, &previous, &previous.device.id).await;
-        }
+        self.replaced = previous.filter(|previous| previous.account_id == account_id);
         Ok(())
+    }
+
+    /// Ferme l'ancienne connexion de cet appareil. Pas avant que la nouvelle soit
+    /// sur le disque : si l'app se fermait entre les deux, il ne resterait rien.
+    pub async fn close_replaced(&mut self) {
+        if let Some(replaced) = self.replaced.take() {
+            // Si ça échoue, cet appareil apparaît deux fois dans la liste, sans plus.
+            let _ = device::disconnect(&self.transport, &replaced, &replaced.device.id).await;
+        }
     }
 
     /// Les appareils connectés : celui-ci d'abord, puis du plus récent au plus ancien.

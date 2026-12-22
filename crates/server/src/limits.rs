@@ -11,6 +11,7 @@ use messagerie_proto::{AccountId, api::ErrorCode};
 use crate::error::ApiError;
 
 const CLEANUP_SECONDS: i64 = 60;
+const KNOWN_SECONDS: i64 = 7 * 24 * 3_600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
@@ -43,6 +44,8 @@ pub struct Limits(Mutex<Attempts>);
 struct Attempts {
     /// Le moment où chacun retrouvera tous ses essais.
     refilled_at: HashMap<(Action, Who), i64>,
+    /// Les adresses d'où chaque compte s'est servi d'un appareil.
+    known_until: HashMap<(IpAddr, AccountId), i64>,
     cleaned_at: i64,
 }
 
@@ -53,8 +56,15 @@ enum Who {
 }
 
 impl Limits {
+    /// Un appareil connecté à ce compte vient de se servir de cette adresse.
+    pub fn recognize(&self, ip: IpAddr, account: AccountId, now: i64) {
+        let mut attempts = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        attempts.known_until.insert((subscriber(ip), account), now + KNOWN_SECONDS);
+    }
+
     /// Compte un essai. L'adresse passe d'abord : une fois bloquée, elle ne peut
-    /// plus user les essais du compte visé, et donc pas bloquer son propriétaire.
+    /// plus user les essais du compte visé. Et là où ce compte a déjà un appareil,
+    /// les essais des autres ne comptent pas : personne ne peut le mettre dehors.
     pub fn check(
         &self,
         action: Action,
@@ -65,7 +75,7 @@ impl Limits {
         let mut attempts = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         attempts.clean(now);
         attempts.count((action, Who::Address(subscriber(ip))), &action.per_address(), now)?;
-        if let Some(account) = account {
+        if let Some(account) = account.filter(|account| !attempts.knows(ip, account, now)) {
             attempts.count((action, Who::Account(*account)), &PER_ACCOUNT, now)?;
         }
         Ok(())
@@ -83,9 +93,14 @@ impl Attempts {
         Ok(())
     }
 
+    fn knows(&self, ip: IpAddr, account: &AccountId, now: i64) -> bool {
+        self.known_until.get(&(subscriber(ip), *account)).is_some_and(|until| *until > now)
+    }
+
     fn clean(&mut self, now: i64) {
         if now - self.cleaned_at >= CLEANUP_SECONDS {
             self.refilled_at.retain(|_, refilled_at| *refilled_at > now);
+            self.known_until.retain(|_, until| *until > now);
             self.cleaned_at = now;
         }
     }
@@ -165,6 +180,29 @@ mod tests {
             let _ = limits.check(Action::Login, attacker, Some(&victim()), 0);
         }
         assert_eq!(accepted(&limits, Action::Login, HOME, Some(&victim()), 0), 20);
+    }
+
+    #[test]
+    fn a_known_address_does_not_depend_on_what_others_do() {
+        let limits = Limits::default();
+        let home: IpAddr = HOME.parse().unwrap();
+        let other: AccountId = "2345-6789".parse().unwrap();
+        limits.recognize(home, victim(), 0);
+        let attack = |account: &AccountId, now| {
+            for n in 0..200_u32 {
+                let ip = IpAddr::from((0xC633_6400 + n).to_be_bytes());
+                let _ = limits.check(Action::Login, ip, Some(account), now);
+            }
+        };
+        attack(&victim(), 0);
+        attack(&other, 0);
+        assert_eq!(accepted(&limits, Action::Login, "192.0.2.1", Some(&victim()), 0), 0);
+        assert_eq!(accepted(&limits, Action::Login, HOME, Some(&other), 0), 0, "pour ce compte-là");
+        assert_eq!(accepted(&limits, Action::Login, HOME, Some(&victim()), 0), 19);
+
+        let a_week_later = KNOWN_SECONDS + 1;
+        attack(&victim(), a_week_later);
+        assert_eq!(accepted(&limits, Action::Login, HOME, Some(&victim()), a_week_later), 0);
     }
 
     // Un abonné IPv6 dispose de milliards d'adresses, toutes dans le même bloc.

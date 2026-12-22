@@ -12,7 +12,10 @@ use messagerie_proto::{
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
-use crate::{app::AppState, error::ApiError};
+use crate::{
+    app::{AppState, ClientIp},
+    error::ApiError,
+};
 
 /// Écrire la dernière utilisation à chaque demande userait le disque pour rien.
 const LAST_SEEN_PRECISION: i64 = 60;
@@ -40,7 +43,10 @@ impl FromRequestParts<AppState> for Session {
             let account_id = account_id.parse().map_err(|_| ErrorCode::Internal)?;
             Ok(Self { account_id })
         });
-        session.await
+        let session: Self = session.await?;
+        let ClientIp(ip) = ClientIp::from_request_parts(parts, app).await?;
+        app.limits.recognize(ip, session.account_id, now);
+        Ok(session)
     }
 }
 

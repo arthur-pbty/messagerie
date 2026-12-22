@@ -55,6 +55,9 @@ const methods = {
     deviceName: string,
   ): Promise<Account> {
     await saving(core.recover(id, code, newPassword, deviceName));
+    // Si l'enregistrement a échoué, seule l'ancienne connexion marchera au
+    // prochain lancement : on la garde.
+    if (core.revision === savedRevision) await core.closeReplaced();
     return connected();
   },
 

@@ -321,6 +321,52 @@ async fn one_attacker_cannot_lock_someone_out() {
     assert!(login(&home, &id, PASSWORD, IPHONE).await.is_ok());
 }
 
+/// Un abonnement IPv6 donne souvent des dizaines de blocs, donc d'adresses.
+fn attackers(server: &TestServer) -> Vec<InProcess> {
+    (0..16).map(|block| server.visitor(&format!("2001:db8:1:{block:x}::1"))).collect()
+}
+
+#[tokio::test]
+async fn many_addresses_cannot_keep_someone_out_of_their_home() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let state = register(&home, "Léa", PASSWORD, LINUX).await.unwrap();
+    let id = state.account_id.to_string();
+    let attackers = attackers(&server);
+    let guess = login_attempt(&attackers[0], &id).await;
+    for hour in 0..3 {
+        // Un appareil déjà connecté, à la maison, donne de ses nouvelles.
+        devices(&home, &state).await.unwrap();
+        for attacker in &attackers {
+            accepted(attacker, &guess, 25).await;
+        }
+        let elsewhere = login(&server.visitor("192.0.2.1"), &id, PASSWORD, IPHONE).await;
+        assert_eq!(elsewhere.unwrap_err(), Error::RateLimited, "l'attaque est bien freinée");
+        assert!(login(&home, &id, PASSWORD, IPHONE).await.is_ok(), "heure {hour}");
+        server.clock.advance(3_600);
+    }
+}
+
+// Même loin de chez soi, il reste toujours une porte ouverte.
+#[tokio::test]
+async fn nobody_can_block_the_recovery_code() {
+    let server = TestServer::start();
+    let state = register(&server.visitor("203.0.113.1"), "Léa", PASSWORD, LINUX).await.unwrap();
+    let (id, code) = id_and_code(&state);
+    let attackers = attackers(&server);
+    let guesses = Recording::new(attackers[0].clone());
+    let wrong_code = RecoveryCode::generate().reveal();
+    recover(&guesses, &id, &wrong_code, NEW_PASSWORD, IPHONE).await.unwrap_err();
+    let (guess, _) = guesses.exchange("/v1/recover/start");
+    for attacker in &attackers {
+        for _ in 0..25 {
+            attacker.send(guess.clone()).await.unwrap();
+        }
+    }
+    let elsewhere = server.visitor("192.0.2.1");
+    assert!(recover(&elsewhere, &id, &code, NEW_PASSWORD, IPHONE).await.is_ok());
+}
+
 #[tokio::test]
 async fn recovery_sets_a_new_password() {
     let server = TestServer::start();

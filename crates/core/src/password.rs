@@ -169,16 +169,34 @@ fn is_too_long(password: &str) -> bool {
     password.chars().count() > LONGEST
 }
 
-/// Même texte, mêmes octets, quel que soit le clavier (profil OpaqueString, RFC 8265).
+/// Même texte, mêmes octets, quel que soit le clavier : le profil OpaqueString
+/// (RFC 8265), et ce que les téléphones changent sans le dire.
+///
+/// Y toucher plus tard rendrait faux des mots de passe déjà choisis.
 fn normalize(text: &str) -> Zeroizing<String> {
-    Zeroizing::new(text.chars().map(|c| if is_special_space(c) { ' ' } else { c }).nfc().collect())
+    let mut normalized = String::with_capacity(LARGEST_GROWTH * text.len());
+    normalized.extend(text.trim().chars().flat_map(as_typed).nfc());
+    Zeroizing::new(normalized)
 }
 
-fn is_special_space(character: char) -> bool {
-    matches!(
-        character,
-        '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
-    )
+/// NFC peut tripler la taille d'un texte. En réservant d'avance, il n'en reste
+/// pas de copie ailleurs dans la mémoire.
+const LARGEST_GROWTH: usize = 3;
+
+/// Les touches frappées, d'après ce que le clavier en a fait.
+fn as_typed(character: char) -> impl Iterator<Item = char> {
+    let (key, count) = match character {
+        '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}' => {
+            (' ', 1)
+        }
+        '‘' | '’' | '‚' | '‛' | 'ʼ' => ('\'', 1),
+        '“' | '”' | '„' | '‟' | '«' | '»' => ('"', 1),
+        '–' => ('-', 1),
+        '—' => ('-', 2),
+        '…' => ('.', 3),
+        unchanged => (unchanged, 1),
+    };
+    std::iter::repeat_n(key, count)
 }
 
 #[cfg(test)]
@@ -273,6 +291,24 @@ mod tests {
         assert!(server.login("crème brûlée").is_ok());
         assert!(server.login("crème\u{a0}brûlée").is_ok());
         assert_eq!(server.login("creme brulee").unwrap_err(), Error::InvalidCredentials);
+    }
+
+    // Selon le champ, un téléphone remplace les apostrophes, les guillemets et
+    // les tirets sans prévenir, et ajoute une espace après un mot suggéré.
+    #[test]
+    fn what_a_phone_changes_by_itself_still_works() {
+        let (server, _) = Server::register("j'aime \"mon chat\" -- roux...");
+        for typed in [
+            "j\u{2019}aime \u{201c}mon chat\u{201d} \u{2014} roux\u{2026}",
+            "j\u{2018}aime \u{ab}mon chat\u{bb} \u{2014} roux...",
+            " j'aime \"mon chat\" -- roux... ",
+        ] {
+            assert!(server.login(typed).is_ok(), "{typed}");
+        }
+        let (server, _) = Server::register("j\u{2019}aime mon chat ");
+        assert!(server.login("j'aime mon chat").is_ok());
+        assert_eq!(server.login("J'aime mon chat").unwrap_err(), Error::InvalidCredentials);
+        assert_eq!(check("  abcdefg   ", ""), Err(TooShort), "les espaces autour ne comptent pas");
     }
 
     #[test]

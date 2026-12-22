@@ -197,6 +197,15 @@ test('the back button returns to the previous screen', async ({ page }) => {
   await expect(link(page, 'Créer un compte')).toBeVisible();
 });
 
+test('a shown password is not changed by the keyboard', async ({ page }) => {
+  await page.goto('/#connexion');
+  await page.getByRole('button', { name: 'Afficher' }).click();
+  const password = field(page, 'Mot de passe');
+  await expect(password).toHaveAttribute('type', 'text');
+  await expect(password).toHaveAttribute('autocapitalize', 'none');
+  await expect(password).toHaveAttribute('autocorrect', 'off');
+});
+
 test('usable at 360 px and with keyboard only', async ({ page }) => {
   const longName = 'W'.repeat(40);
   await page.setViewportSize({ width: 360, height: 740 });

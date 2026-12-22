@@ -90,6 +90,12 @@ impl Core {
         self.0.recover(&id, &recovery_code, &new_password, &device_name).await.map_err(code)
     }
 
+    /// À appeler une fois l'état enregistré après `recover`.
+    #[wasm_bindgen(js_name = closeReplaced)]
+    pub async fn close_replaced(&mut self) {
+        self.0.close_replaced().await;
+    }
+
     /// Les appareils en JSON.
     pub async fn devices(&mut self) -> Result<String, JsValue> {
         let devices = self.0.devices().await.map_err(code)?;

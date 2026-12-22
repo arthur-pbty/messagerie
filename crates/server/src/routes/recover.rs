@@ -24,7 +24,9 @@ pub async fn start(
     Json(RecoverStart { account_id, recovery_proof, opaque }): Json<RecoverStart>,
 ) -> Result<Json<RecoverStarted>, ApiError> {
     let now = app.now();
-    app.limits.check(Action::Recover, ip, Some(&account_id), now)?;
+    // Le code ne se devine pas. Limiter les essais par compte ne protégerait donc
+    // de rien, et permettrait à n'importe qui de fermer cette dernière porte.
+    app.limits.check(Action::Recover, ip, None, now)?;
     let request = RegistrationRequest::deserialize(&opaque.0)?;
     let answer = ServerRegistration::<Suite>::start(&app.opaque, request, account_id.as_bytes())?;
 

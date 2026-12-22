@@ -6,6 +6,7 @@ import { openTab, resetBrowser, type Tab } from './tab.ts';
 
 const PASSWORD = 'trois chats dorment';
 const SERVER = '**/v1/**';
+const ONE_DEVICE = '**/v1/devices/*';
 const EXTRACTABLE_KEY = 'clé extractible';
 
 afterEach(resetBrowser);
@@ -66,6 +67,21 @@ test('the same account opens on another device, then changes its password', asyn
   await client.logout();
   expect(await client.account()).toBeNull();
   await expect(client.login(id, PASSWORD)).rejects.toMatchObject({ code: 'invalid_credentials' });
+});
+
+test('closing the page at the end of a password change keeps this device', async () => {
+  const tab = await openTab();
+  const client = await ready(tab);
+  const { id, unconfirmedCode } = await client.register('Léa', PASSWORD);
+  await commands.hold(ONE_DEVICE);
+  try {
+    client.recover(id, unconfirmedCode!, 'quatre chiens courent').catch(() => {});
+    await commands.isHeld(ONE_DEVICE);
+    tab.close();
+  } finally {
+    await commands.unblock(ONE_DEVICE);
+  }
+  expect(await (await ready(await openTab())).devices()).toHaveLength(1);
 });
 
 test('stored state is unreadable', async () => {
