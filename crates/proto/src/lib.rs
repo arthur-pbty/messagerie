@@ -5,6 +5,7 @@ mod bytes;
 pub mod code;
 mod device;
 mod ids;
+pub mod opaque;
 mod vault;
 
 pub use bytes::{Bytes, Fixed};
