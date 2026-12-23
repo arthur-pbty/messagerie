@@ -1,12 +1,16 @@
 //! Le noyau, à l'écart de la page : ses calculs ne la bloquent pas.
 
-import init, { Core } from './pkg/messagerie_wasm.js';
+import init, { Core, qr } from './pkg/messagerie_wasm.js';
 import { DeviceStorage } from './storage.ts';
-import type { Account, Device } from './types.ts';
+import type { Account, Client, Device, Message, News } from './types.ts';
 
 const NAME = 'messagerie';
 /** Le temps laissé à l'autre onglet pour finir ce qu'il fait. */
 const TAKE_OVER_MILLISECONDS = 5_000;
+/** Le serveur répond toujours au bout de 25 secondes : ensuite, il est perdu. */
+const LONGEST_WAIT_MILLISECONDS = 30_000;
+/** Après chaque échec, de plus en plus tard. */
+const RETRY_SECONDS = [1, 2, 5, 10, 30];
 
 const tabs = new BroadcastChannel(NAME);
 let core: Core;
@@ -24,13 +28,18 @@ const methods = {
     }
     const [storage] = await Promise.all([DeviceStorage.open(), init()]);
     core = await Core.open(storage);
+    void follow();
     return true;
   },
+
+  /** Reprend tout de suite, au lieu d'attendre une nouveauté ou le prochain essai. */
+  hurry: (): void => pause.abort(),
 
   account: (): Account | null => JSON.parse(core.account()),
 
   async register(name: string, password: string, deviceName: string): Promise<Account> {
     await core.register(name, password, deviceName);
+    pause.abort();
     return connected();
   },
 
@@ -41,6 +50,7 @@ const methods = {
 
   async login(id: string, password: string, deviceName: string): Promise<Account> {
     await core.login(id, password, deviceName);
+    pause.abort();
     return connected();
   },
 
@@ -51,37 +61,145 @@ const methods = {
     deviceName: string,
   ): Promise<Account> {
     await core.recover(id, code, newPassword, deviceName);
+    pause.abort();
     return connected();
   },
 
   devices: async (): Promise<Device[]> => JSON.parse(await core.devices()),
   disconnect: (id: string): Promise<void> => core.disconnect(id),
   logout: (): Promise<void> => core.logout(),
+  deleteAccount: (password: string): Promise<void> => core.deleteAccount(password),
+
+  async renewRecoveryCode(password: string): Promise<Account> {
+    await core.renewRecoveryCode(password);
+    return connected();
+  },
+
+  invite: async (): Answered<'invite'> => JSON.parse(await core.invite()),
+  qr: (text: string): boolean[][] => JSON.parse(qr(text)),
+  openInvitation: async (secret: string): Answered<'openInvitation'> =>
+    JSON.parse(await core.openInvitation(secret)),
+  pendingInvitation: async (): Answered<'pendingInvitation'> =>
+    JSON.parse(core.pendingInvitation()),
+  forgetInvitation: (): Promise<void> => core.forgetInvitation(),
+  acceptInvitation: (): Promise<string> => core.acceptInvitation(),
+  setNickname: (id: string, nickname: string | null): Promise<void> =>
+    core.setNickname(id, nickname),
+  removeFriend: (id: string): Promise<void> => core.removeFriend(id),
+
+  async send(id: string, text: string): Promise<Message> {
+    const message = await core.compose(id, text);
+    pause.abort();
+    return JSON.parse(message);
+  },
+
+  messages: async (id: string, before?: number): Answered<'messages'> =>
+    JSON.parse(await core.messages(id, before)),
+  markRead: (id: string): Promise<void> => core.markRead(id),
+  discard: (id: string, message: string): Promise<void> => core.discard(id, message),
 };
 
+type Answered<M extends keyof Client> = ReturnType<Client[M]>;
 export type Methods = typeof methods;
 export type Call = { id: number; method: keyof Methods; args: unknown[] };
-export type Answer = { id: number; result?: unknown; error?: string } | 'stopped';
+export type Answer =
+  | { id: number; result?: unknown; error?: string }
+  | { news: News }
+  | 'stopped';
 
-// Le noyau ne supporte qu'un appel à la fois.
-let queue = Promise.resolve();
-self.onmessage = ({ data }: MessageEvent<Call>) => {
-  queue = queue.then(() => answer(data));
-};
+let queue: Promise<unknown> = Promise.resolve();
+self.onmessage = ({ data }: MessageEvent<Call>) => void alone(() => answer(data));
+
+/** Le noyau ne supporte qu'un appel à la fois. */
+function alone<T>(work: () => T | Promise<T>): Promise<T> {
+  const done = queue.then(work);
+  queue = done.catch(() => {});
+  return done;
+}
 
 async function answer({ id, method, args }: Call): Promise<void> {
+  let answer: Answer;
   try {
     const run = methods[method] as (...args: unknown[]) => unknown;
-    send({ id, result: await run(...args) });
+    answer = { id, result: await run(...args) };
   } catch (error) {
     // Le noyau lance des codes. Le reste est un bug, ou un navigateur trop ancien.
     if (typeof error !== 'string') console.error(error);
-    send({ id, error: typeof error === 'string' ? error : 'unavailable' });
+    answer = { id, error: typeof error === 'string' ? error : 'unavailable' };
+  }
+  // D'abord ce qui a changé : l'écran est à jour quand la réponse arrive.
+  if (core) publish();
+  post(answer);
+}
+
+function post(answer: Answer): void {
+  self.postMessage(answer);
+}
+
+let online = true;
+let published = '';
+
+/** Dit à la page ce qui a changé depuis la dernière fois. */
+function publish(update: Pick<News, 'messages' | 'reload'> = { messages: [], reload: [] }): void {
+  const { messages, reload } = update;
+  const state = `{"account":${core.account()},"conversations":${core.conversations()}}`;
+  if (`${online}${state}` === published && !messages.length && !reload.length) return;
+  published = `${online}${state}`;
+  post({ news: { ...JSON.parse(state), messages, reload, online } });
+}
+
+/** L'attente en cours : d'une nouveauté, d'un compte, ou du prochain essai. */
+let pause = new AbortController();
+
+/** Reçoit et envoie, tant que l'app est ouverte. */
+async function follow(): Promise<void> {
+  for (let failures = 0; ; ) {
+    // Avant de commencer : un message écrit pendant l'échange ne doit pas
+    // attendre la nouveauté suivante.
+    const { signal } = (pause = new AbortController());
+    try {
+      while (await alone(step));
+      failures = 0;
+      await news(signal);
+    } catch (error) {
+      if (signal.aborted) continue;
+      if (typeof error !== 'string') console.error(error);
+      await alone(() => {
+        online = false;
+        publish();
+      });
+      await elapsed(RETRY_SECONDS[failures] ?? RETRY_SECONDS.at(-1)!, signal);
+      failures++;
+    }
   }
 }
 
-function send(answer: Answer): void {
-  self.postMessage(answer);
+/** Rend `true` s'il en reste. */
+async function step(): Promise<boolean> {
+  if (!methods.account()) return false;
+  const { more, ...update } = JSON.parse(await core.sync());
+  online = true;
+  publish(update);
+  return more;
+}
+
+async function news(signal: AbortSignal): Promise<void> {
+  const waiter = await alone(() => core.waiter(signal));
+  if (!waiter) return aborted(signal);
+  const lost = setTimeout(() => pause.abort(), LONGEST_WAIT_MILLISECONDS);
+  await waiter.wait().finally(() => clearTimeout(lost));
+}
+
+function aborted(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) resolve();
+    signal.addEventListener('abort', () => resolve());
+  });
+}
+
+function elapsed(seconds: number, signal: AbortSignal): Promise<void> {
+  const time = new Promise<void>((resolve) => setTimeout(resolve, 1_000 * seconds));
+  return Promise.race([time, aborted(signal)]);
 }
 
 function connected(): Account {
@@ -114,6 +232,6 @@ function claim(options: LockOptions): Promise<boolean> {
 
 /** La place est prise : plus rien ne doit être enregistré d'ici. */
 function stop(): void {
-  send('stopped');
+  post('stopped');
   self.close();
 }

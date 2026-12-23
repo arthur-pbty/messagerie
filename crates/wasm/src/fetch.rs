@@ -11,16 +11,31 @@ use web_sys::{
 
 const TIMEOUT_MILLISECONDS: u32 = 30_000;
 
-pub struct Fetch;
+pub struct Fetch {
+    /// Qui décide d'abandonner, à la place de `TIMEOUT_MILLISECONDS`.
+    until: Option<AbortSignal>,
+}
+
+impl Fetch {
+    pub fn new() -> Self {
+        Self { until: None }
+    }
+
+    pub fn until(signal: AbortSignal) -> Self {
+        Self { until: Some(signal) }
+    }
+}
 
 #[async_trait(?Send)]
 impl Transport for Fetch {
     async fn send(&self, request: Request) -> Result<Response, NetworkError> {
-        send(&request).await.map_err(|_| NetworkError)
+        let timeout = || AbortSignal::timeout_with_u32(TIMEOUT_MILLISECONDS);
+        let signal = self.until.clone().unwrap_or_else(timeout);
+        send(&request, &signal).await.map_err(|_| NetworkError)
     }
 }
 
-async fn send(request: &Request) -> Result<Response, JsValue> {
+async fn send(request: &Request, signal: &AbortSignal) -> Result<Response, JsValue> {
     let headers = Headers::new()?;
     headers.set("content-type", "application/json")?;
     if let Some(token) = &request.token {
@@ -36,7 +51,7 @@ async fn send(request: &Request) -> Result<Response, JsValue> {
     options.set_credentials(RequestCredentials::Omit);
     options.set_cache(RequestCache::NoStore);
     options.set_redirect(RequestRedirect::Error);
-    options.set_signal(Some(&AbortSignal::timeout_with_u32(TIMEOUT_MILLISECONDS)));
+    options.set_signal(Some(signal));
     if request.method == Method::Post {
         options.set_body(&Uint8Array::from(request.body.as_slice()));
     }

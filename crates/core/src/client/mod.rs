@@ -66,12 +66,10 @@ impl<T: Transport, S: Storage> Client<T, S> {
     }
 
     /// De quoi attendre la suite de ce que `sync` a rendu. `None` sans compte.
-    pub fn waiter(&self) -> Option<Waiter<T>>
-    where
-        T: Clone,
-    {
+    /// L'attente a son propre `transport` : l'app doit pouvoir l'interrompre.
+    pub fn waiter<W: Transport>(&self, transport: W) -> Option<Waiter<W>> {
         let state = self.state.as_ref()?;
-        Some(Waiter::new(self.transport.clone(), state, self.friends.version))
+        Some(Waiter::new(transport, state, self.friends.version))
     }
 
     /// Le disque refuse d'écrire : tout marche encore, mais fermer l'app ferait

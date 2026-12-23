@@ -5,10 +5,13 @@
 
 mod disk;
 mod fetch;
+mod shown;
 
-use messagerie_core::{Client, Error};
+use messagerie_core::{Client, Error, Waiter};
+use messagerie_proto::{ConversationId, MessageId};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
+use web_sys::AbortSignal;
 use zeroize::Zeroizing;
 
 use crate::{disk::Disk, fetch::Fetch};
@@ -27,7 +30,7 @@ pub struct Core(Client<Fetch, Disk>);
 #[wasm_bindgen]
 impl Core {
     pub async fn open(disk: Disk) -> Result<Self, JsValue> {
-        Client::open(Fetch, disk).await.map(Self).map_err(code)
+        Client::open(Fetch::new(), disk).await.map(Self).map_err(code)
     }
 
     /// Le compte en JSON, ou `null`.
@@ -37,6 +40,7 @@ impl Core {
                 "id": state.account_id,
                 "name": state.name,
                 "unconfirmedCode": state.unconfirmed_code,
+                "recoveryInDoubt": state.recovery_in_doubt,
                 "unsaved": self.0.unsaved(),
             })
         });
@@ -102,6 +106,133 @@ impl Core {
     pub async fn logout(&mut self) -> Result<(), JsValue> {
         self.0.logout().await.map_err(code)
     }
+
+    #[wasm_bindgen(js_name = deleteAccount)]
+    pub async fn delete_account(&mut self, password: String) -> Result<(), JsValue> {
+        let password = Zeroizing::new(password);
+        self.0.delete_account(&password).await.map_err(code)
+    }
+
+    #[wasm_bindgen(js_name = renewRecoveryCode)]
+    pub async fn renew_recovery_code(&mut self, password: String) -> Result<(), JsValue> {
+        let password = Zeroizing::new(password);
+        self.0.renew_recovery_code(&password).await.map_err(code)
+    }
+
+    /// `{ secret, expiresIn }` en JSON.
+    pub async fn invite(&mut self) -> Result<String, JsValue> {
+        let invitation = self.0.invite().await.map_err(code)?;
+        let (secret, expires_in) = (invitation.secret, invitation.expires_in);
+        Ok(json!({ "secret": secret, "expiresIn": expires_in }).to_string())
+    }
+
+    /// L'invitation en JSON, ou `{ conversation }` si cette personne est déjà
+    /// une amie.
+    #[wasm_bindgen(js_name = openInvitation)]
+    pub async fn open_invitation(&mut self, secret: String) -> Result<String, JsValue> {
+        match self.0.open_invitation(&secret).await {
+            Ok(invited) => Ok(shown::invited(&invited).to_string()),
+            Err(Error::AlreadyFriends(id)) => Ok(json!({ "conversation": id }).to_string()),
+            Err(error) => Err(code(error)),
+        }
+    }
+
+    /// Le lien ouvert en JSON, ou `null`.
+    #[wasm_bindgen(js_name = pendingInvitation)]
+    pub fn pending_invitation(&self) -> String {
+        json!(self.0.pending_invitation().as_ref().map(shown::invited)).to_string()
+    }
+
+    #[wasm_bindgen(js_name = forgetInvitation)]
+    pub async fn forget_invitation(&mut self) {
+        self.0.forget_invitation().await;
+    }
+
+    /// Rend l'ID de la discussion.
+    #[wasm_bindgen(js_name = acceptInvitation)]
+    pub async fn accept_invitation(&mut self) -> Result<String, JsValue> {
+        self.0.accept_invitation().await.map(|id| id.to_string()).map_err(code)
+    }
+
+    /// Les discussions en JSON, dans l'ordre où les montrer.
+    pub fn conversations(&self) -> String {
+        let conversations = self.0.conversations().into_iter().map(shown::conversation);
+        json!(conversations.collect::<Vec<_>>()).to_string()
+    }
+
+    #[wasm_bindgen(js_name = setNickname)]
+    pub async fn set_nickname(
+        &mut self,
+        id: String,
+        nickname: Option<String>,
+    ) -> Result<(), JsValue> {
+        self.0.set_nickname(&conversation(&id)?, nickname.as_deref()).await.map_err(code)
+    }
+
+    #[wasm_bindgen(js_name = removeFriend)]
+    pub async fn remove_friend(&mut self, id: String) -> Result<(), JsValue> {
+        self.0.remove_friend(&conversation(&id)?).await.map_err(code)
+    }
+
+    /// Le message en JSON, enregistré mais pas encore parti.
+    pub async fn compose(&mut self, id: String, text: String) -> Result<String, JsValue> {
+        let message = self.0.compose(&conversation(&id)?, &text).await.map_err(code)?;
+        Ok(shown::message(&message).to_string())
+    }
+
+    /// `{ messages, more }` en JSON.
+    pub async fn messages(&mut self, id: String, before: Option<u32>) -> Result<String, JsValue> {
+        let page = self.0.messages(&conversation(&id)?, before.map(u64::from)).await;
+        let page = page.map_err(code)?;
+        let messages: Vec<_> = page.messages.iter().map(shown::message).collect();
+        Ok(json!({ "messages": messages, "more": page.more }).to_string())
+    }
+
+    #[wasm_bindgen(js_name = markRead)]
+    pub async fn mark_read(&mut self, id: String) -> Result<(), JsValue> {
+        self.0.mark_read(&conversation(&id)?).await.map_err(code)
+    }
+
+    pub async fn discard(&mut self, id: String, message: String) -> Result<(), JsValue> {
+        let message: MessageId = message.parse().map_err(|_| code(Error::InvalidMessage))?;
+        self.0.discard(&conversation(&id)?, &message).await.map_err(code)
+    }
+
+    /// Fait une étape : `{ messages, reload, more }` en JSON. À rappeler tant que
+    /// `more` est vrai.
+    pub async fn sync(&mut self) -> Result<String, JsValue> {
+        let update = self.0.sync().await.map_err(code)?;
+        Ok(shown::update(&update).to_string())
+    }
+
+    /// De quoi attendre la suite de ce que `sync` a rendu, tant que `signal` le
+    /// permet. `undefined` sans compte.
+    pub fn waiter(&self, signal: AbortSignal) -> Option<News> {
+        self.0.waiter(Fetch::until(signal)).map(News)
+    }
+}
+
+/// Une attente. Le reste de l'app peut servir pendant ce temps.
+#[wasm_bindgen]
+pub struct News(Waiter<Fetch>);
+
+#[wasm_bindgen]
+impl News {
+    /// Rend la main quand il faut rappeler `sync`.
+    pub async fn wait(self) -> Result<(), JsValue> {
+        self.0.wait().await.map_err(code)
+    }
+}
+
+/// Le QR code d'un lien, en JSON : `true` pour un carré noir.
+#[wasm_bindgen]
+pub fn qr(link: &str) -> String {
+    json!(messagerie_core::qr(link)).to_string()
+}
+
+/// Une discussion inconnue n'est celle d'aucun ami.
+fn conversation(id: &str) -> Result<ConversationId, JsValue> {
+    id.parse().map_err(|_| code(Error::NotFriends))
 }
 
 fn code(error: Error) -> JsValue {

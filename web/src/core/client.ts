@@ -1,7 +1,7 @@
 //! Le noyau vu de la page : chaque demande part au Worker, qui y répond.
 
 import { deviceName } from '../lib/device-name.ts';
-import { CoreError, type Client, type Opened } from './types.ts';
+import { CoreError, type Account, type Client, type News, type Opened } from './types.ts';
 import type { Answer, Call, Methods } from './worker.ts';
 
 /** Rejette avec `unavailable` si l'app ne peut pas démarrer dans ce navigateur. */
@@ -19,17 +19,48 @@ export async function openClient(): Promise<Opened> {
 
 function client(connection: Connection): Client {
   const device = deviceName(navigator.userAgent, navigator.maxTouchPoints);
+  // Le réseau ou la personne revient : inutile d'attendre le prochain essai.
+  const hurry = () => connection.call('hurry').catch(() => {});
+  window.addEventListener('online', hurry);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void hurry();
+  });
   return {
     account: () => connection.call('account'),
-    register: (name, password) => connection.call('register', name, password, device),
+    register: (name, password) => keep(connection.call('register', name, password, device)),
     confirmCode: () => connection.call('confirmCode'),
-    login: (id, password) => connection.call('login', id, password, device),
-    recover: (id, code, password) => connection.call('recover', id, code, password, device),
+    login: (id, password) => keep(connection.call('login', id, password, device)),
+    recover: (id, code, password) => keep(connection.call('recover', id, code, password, device)),
     devices: () => connection.call('devices'),
     disconnect: (id) => connection.call('disconnect', id),
     logout: () => connection.call('logout'),
+    deleteAccount: (password) => connection.call('deleteAccount', password),
+    renewRecoveryCode: (password) => connection.call('renewRecoveryCode', password),
+    invite: () => connection.call('invite'),
+    qr: (text) => connection.call('qr', text),
+    openInvitation: (secret) => connection.call('openInvitation', secret),
+    pendingInvitation: () => connection.call('pendingInvitation'),
+    forgetInvitation: () => connection.call('forgetInvitation'),
+    acceptInvitation: () => connection.call('acceptInvitation'),
+    setNickname: (id, nickname) => connection.call('setNickname', id, nickname),
+    removeFriend: (id) => connection.call('removeFriend', id),
+    send: (id, text) => connection.call('send', id, text),
+    messages: (id, before) => connection.call('messages', id, before),
+    markRead: (id) => connection.call('markRead', id),
+    discard: (id, message) => connection.call('discard', id, message),
+    onNews: (callback) => connection.onNews(callback),
     onStopped: (callback) => connection.onStopped(callback),
   };
+}
+
+/**
+ * Sans cette demande, le navigateur peut effacer nos données quand il manque de
+ * place. Il est libre de refuser.
+ */
+async function keep(connecting: Promise<Account>): Promise<Account> {
+  const account = await connecting;
+  navigator.storage.persist().catch(() => {});
+  return account;
 }
 
 type Result<M extends keyof Methods> = Awaited<ReturnType<Methods[M]>>;
@@ -42,6 +73,8 @@ class Connection {
   /** Pourquoi le Worker ne répondra plus. */
   private ended: 'stopped' | 'unavailable' | undefined;
   private whenStopped = () => {};
+  private whenNews: ((news: News) => void) | undefined;
+  private readonly unheard: News[] = [];
 
   constructor() {
     this.worker.onmessage = ({ data }: MessageEvent<Answer>) => this.receive(data);
@@ -77,10 +110,20 @@ class Connection {
     if (this.ended === 'stopped') callback();
   }
 
+  onNews(callback: (news: News) => void): void {
+    this.whenNews = callback;
+    for (const news of this.unheard.splice(0)) callback(news);
+  }
+
   private receive(answer: Answer): void {
     if (answer === 'stopped') {
       this.end('stopped');
       this.whenStopped();
+      return;
+    }
+    if ('news' in answer) {
+      if (this.whenNews) this.whenNews(answer.news);
+      else this.unheard.push(answer.news);
       return;
     }
     const pending = this.pending.get(answer.id);

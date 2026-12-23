@@ -30,9 +30,13 @@ async fn befriend(inviter: &mut App, invited: &mut App) -> ConversationId {
 }
 
 /// Fait tout ce qu'il y a à faire, puis rend de quoi attendre la suite.
-async fn caught_up(app: &mut App) -> Waiter<InProcess> {
+async fn caught_up(server: &TestServer, app: &mut App) -> Waiter<InProcess> {
     while app.sync().await.unwrap().more {}
-    app.waiter().unwrap()
+    waiter(server, app)
+}
+
+fn waiter(server: &TestServer, app: &App) -> Waiter<InProcess> {
+    app.waiter(server.visitor("203.0.113.1")).unwrap()
 }
 
 /// Attend, provoque une nouveauté, et vérifie que la réponse la suit aussitôt.
@@ -59,17 +63,17 @@ async fn a_message_wakes_the_friend_at_once() {
     let mut zoe = new_account(&server, "Zoé").await;
 
     // Un lien accepté se voit aussi tout de suite.
-    let waiter = lea.waiter().unwrap();
+    let waiter = waiter(&server, &lea);
     let (answer, id) = woken_by(waiter, befriend(&mut lea, &mut zoe)).await;
     assert_eq!(answer, Ok(()));
     for _ in 0..2 {
-        caught_up(&mut lea).await;
-        caught_up(&mut zoe).await;
+        caught_up(&server, &mut lea).await;
+        caught_up(&server, &mut zoe).await;
     }
 
-    let waiter = caught_up(&mut zoe).await;
+    let waiter = caught_up(&server, &mut zoe).await;
     lea.compose(&id, "coucou").await.unwrap();
-    let (answer, _) = woken_by(waiter, caught_up(&mut lea)).await;
+    let (answer, _) = woken_by(waiter, caught_up(&server, &mut lea)).await;
     assert_eq!(answer, Ok(()));
     let mut received = 0;
     loop {
@@ -86,7 +90,7 @@ async fn a_message_wakes_the_friend_at_once() {
 async fn nothing_new_answers_after_25_seconds() {
     let server = TestServer::start();
     let mut lea = new_account(&server, "Léa").await;
-    let waiter = caught_up(&mut lea).await;
+    let waiter = caught_up(&server, &mut lea).await;
     let start = Instant::now();
     assert_eq!(waiter.wait().await, Ok(()));
     let waited = start.elapsed();
@@ -98,12 +102,12 @@ async fn news_from_just_before_is_not_missed() {
     let server = TestServer::start();
     let mut lea = new_account(&server, "Léa").await;
     let mut zoe = new_account(&server, "Zoé").await;
-    let before = lea.waiter().unwrap();
+    let before = waiter(&server, &lea);
     befriend(&mut lea, &mut zoe).await;
     assert_eq!(timeout(AT_ONCE, before.wait()).await, Ok(Ok(())));
 
     // Une base ramenée en arrière : la version connue n'existe plus.
-    let ahead = caught_up(&mut lea).await;
+    let ahead = caught_up(&server, &mut lea).await;
     server.database().execute("UPDATE accounts SET version = 0", []).unwrap();
     assert_eq!(timeout(AT_ONCE, ahead.wait()).await, Ok(Ok(())));
 }
@@ -115,9 +119,10 @@ async fn a_disconnected_device_is_told_at_once() {
     let account = lea.account().unwrap().account_id.to_string();
     let mut tablet = open(server.visitor("203.0.113.1"), &Disk::default()).await;
     tablet.login(&account, PASSWORD, "Safari").await.unwrap();
-    assert!(open(server.visitor("203.0.113.1"), &Disk::default()).await.waiter().is_none());
+    let home = server.visitor("203.0.113.1");
+    assert!(open(home.clone(), &Disk::default()).await.waiter(home).is_none());
 
-    let waiter = caught_up(&mut tablet).await;
+    let waiter = caught_up(&server, &mut tablet).await;
     let device = lea.devices().await.unwrap().remove(1).id.to_string();
     let (answer, disconnected) = woken_by(waiter, lea.disconnect(&device)).await;
     assert_eq!((answer, disconnected), (Err(Error::SessionRevoked), Ok(())));

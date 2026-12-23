@@ -1,4 +1,4 @@
-//! Coupures de réseau, commandées depuis les tests.
+//! Le réseau, observé et coupé depuis les tests.
 
 import type { BrowserCommand } from 'vitest/node';
 
@@ -24,11 +24,27 @@ export const isHeld: BrowserCommand<[pattern: string]> = (_, pattern) => held.ge
 export const unblock: BrowserCommand<[pattern: string]> = ({ context }, pattern) =>
   context.unroute(pattern);
 
+let requests: string[] | undefined;
+
+/** Les adresses demandées au serveur depuis la dernière fois. */
+export const requested: BrowserCommand<[]> = ({ context }) => {
+  if (!requests) {
+    context.on('request', (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith('/v1/')) requests?.push(pathname);
+    });
+  }
+  const since = requests ?? [];
+  requests = [];
+  return since;
+};
+
 declare module 'vitest/browser' {
   interface BrowserCommands {
     block: (pattern: string) => Promise<void>;
     hold: (pattern: string) => Promise<void>;
     isHeld: (pattern: string) => Promise<void>;
+    requested: () => Promise<string[]>;
     unblock: (pattern: string) => Promise<void>;
   }
 }

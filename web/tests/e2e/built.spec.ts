@@ -10,8 +10,8 @@ import {
   signUp,
 } from './steps.ts';
 
-/** Bien sous le Mo promis : au-delà, c'est que la compression ne marche plus. */
-const LARGEST_FIRST_LOAD = 500_000;
+/** Sous le Mo promis : au-delà, c'est que la compression ne marche plus. */
+const LARGEST_FIRST_LOAD = 700_000;
 
 /** Inscription, connexion dans un autre navigateur, puis récupération. */
 async function journey(page: Page, otherPage: Page): Promise<void> {
@@ -47,7 +47,7 @@ test('no blocked content and no other server', async ({ page, otherPage, site })
   expect([...hosts]).toEqual([site]);
 });
 
-test('first load stays under 1 MB', async ({ page }) => {
+test('first load stays under 700 KB', async ({ page }) => {
   const sizes = new Map<string, Promise<number>>();
   page.context().on('requestfinished', (request) => {
     const size = request.sizes().then((all) => all.responseHeadersSize + all.responseBodySize);

@@ -1,13 +1,27 @@
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
-import { block, hold, isHeld, unblock } from './tests/core/network.ts';
+import { block, hold, isHeld, requested, unblock } from './tests/core/network.ts';
 import { freeAddress } from './tests/server.ts';
 
 // Le serveur de test lit la même variable, dans tests/core/setup.ts.
 process.env.MESSAGERIE_LISTEN ??= await freeAddress();
 
+let requests = 0;
+
 export default defineConfig({
-  server: { proxy: { '/v1': `http://${process.env.MESSAGERIE_LISTEN}` } },
+  server: {
+    proxy: {
+      '/v1': {
+        target: `http://${process.env.MESSAGERIE_LISTEN}`,
+        // Chaque demande vient d'ailleurs : le serveur limite les inscriptions
+        // par adresse, et les tests en font beaucoup.
+        configure: (proxy) =>
+          proxy.on('proxyReq', (request) =>
+            request.setHeader('x-forwarded-for', `203.0.113.${requests++ % 256}`),
+          ),
+      },
+    },
+  },
   test: {
     include: ['tests/core/**/*.test.ts'],
     globalSetup: './tests/core/setup.ts',
@@ -19,7 +33,7 @@ export default defineConfig({
       screenshotFailures: false,
       provider: playwright({ launchOptions: { channel: 'chrome' } }),
       instances: [{ browser: 'chromium' }],
-      commands: { block, hold, isHeld, unblock },
+      commands: { block, hold, isHeld, requested, unblock },
     },
   },
 });

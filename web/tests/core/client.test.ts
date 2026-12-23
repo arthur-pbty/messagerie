@@ -1,31 +1,18 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { commands } from 'vitest/browser';
-import type { Client } from '../../src/core/types.ts';
 import init, { Core } from '../../src/core/pkg/messagerie_wasm.js';
 import { DeviceStorage } from '../../src/core/storage.ts';
-import { openTab, resetBrowser, type Tab } from './tab.ts';
+import { EXTRACTABLE_KEY, contains, everythingStored, result } from './stored.ts';
+import { openTab, ready, resetBrowser, waiting } from './tab.ts';
 
 const PASSWORD = 'trois chats dorment';
 const SERVER = '**/v1/**';
 const ONE_DEVICE = '**/v1/devices/*';
-const EXTRACTABLE_KEY = 'clé extractible';
 
 afterEach(async () => {
   vi.restoreAllMocks();
   await resetBrowser();
 });
-
-async function ready(tab: Tab): Promise<Client> {
-  const opened = await tab.openClient();
-  if (opened.status !== 'ready') throw new Error("l'app est ouverte dans un autre onglet");
-  return opened.client;
-}
-
-async function waiting(tab: Tab): Promise<() => Promise<Client>> {
-  const opened = await tab.openClient();
-  if (opened.status !== 'elsewhere') throw new Error('aucun autre onglet ne tient le compte');
-  return opened.takeOver;
-}
 
 test('account survives a reload', async () => {
   const tab = await openTab();
@@ -64,7 +51,13 @@ test('the same account opens on another device, then changes its password', asyn
   await resetBrowser();
 
   const client = await ready(await openTab());
-  const connected = { id, name: 'Léa', unconfirmedCode: null, unsaved: false };
+  const connected = {
+    id,
+    name: 'Léa',
+    unconfirmedCode: null,
+    recoveryInDoubt: false,
+    unsaved: false,
+  };
   expect(await client.login(id, PASSWORD)).toEqual(connected);
   expect(await client.devices()).toHaveLength(2);
   const recovered = await client.recover(id, unconfirmedCode!, 'quatre chiens courent');
@@ -98,7 +91,7 @@ test('stored state is unreadable', async () => {
   expect(stored).not.toContain(EXTRACTABLE_KEY);
   const secrets = ['Théophile', id, unconfirmedCode!, PASSWORD, 'token'];
   for (const secret of secrets.flatMap((text) => [text, text.replaceAll('-', '')])) {
-    expect(stored.includes(latin1(new TextEncoder().encode(secret)))).toBe(false);
+    expect(contains(stored, secret)).toBe(false);
   }
 });
 
@@ -253,20 +246,6 @@ test.each(['**/*.wasm', '**/worker.ts*'])('a failed start is reported: %s', asyn
   expect(await (await ready(await openTab())).account()).toBeNull();
 });
 
-/** Tout ce que le navigateur garde sur le disque, mis bout à bout. */
-async function everythingStored(): Promise<string> {
-  let stored = '';
-  for (const { name } of await indexedDB.databases()) {
-    const database = await result(indexedDB.open(name!));
-    for (const store of database.objectStoreNames) {
-      const values = await result(database.transaction(store).objectStore(store).getAll());
-      stored += values.map(flatten).join('');
-    }
-    database.close();
-  }
-  return stored + JSON.stringify(Object.entries(localStorage)).slice(2, -2);
-}
-
 /** Un appareil qui n'enregistre rien. */
 const nowhere = {
   read: async () => undefined,
@@ -287,22 +266,3 @@ const storedNames = async () => result((await deviceStore('readonly')).getAllKey
 const stored = async (name: string) => result((await deviceStore('readonly')).get(name));
 const store = async (name: string, value: unknown) =>
   result((await deviceStore('readwrite')).put(value, name));
-
-function flatten(value: unknown): string {
-  if (value instanceof CryptoKey) return value.extractable ? EXTRACTABLE_KEY : '';
-  if (value instanceof ArrayBuffer) return latin1(new Uint8Array(value));
-  if (ArrayBuffer.isView(value)) return latin1(new Uint8Array(value.buffer));
-  if (typeof value === 'object' && value) return Object.values(value).map(flatten).join('');
-  return latin1(new TextEncoder().encode(String(value)));
-}
-
-function latin1(bytes: Uint8Array): string {
-  return Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
-}
-
-function result<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}

@@ -5,6 +5,8 @@ export type Account = {
   name: string;
   /** Présent tant que la personne n'a pas confirmé l'avoir noté. */
   unconfirmedCode: string | null;
+  /** Un changement de code a été coupé : aucun code ne marche à coup sûr. */
+  recoveryInDoubt: boolean;
   /** L'appareil refuse d'enregistrer : l'app oubliera ce compte en se fermant. */
   unsaved: boolean;
 };
@@ -18,6 +20,49 @@ export type Device = {
   current: boolean;
   /** `false` si rien ne prouve que le compte a lui-même ajouté cet appareil. */
   verified: boolean;
+};
+
+export type Message = {
+  id: string;
+  /** Sa place dans la discussion. `null` tant que le serveur ne l'a pas reçu. */
+  seq: number | null;
+  fromMe: boolean;
+  /** Secondes depuis 1970, à l'heure du serveur. */
+  at: number | null;
+  /** `unknown` : écrit par une app plus récente. */
+  kind: 'text' | 'unknown' | 'unreadable';
+  text: string;
+  state: 'sent' | 'pending' | 'refused';
+};
+
+export type Conversation = {
+  id: string;
+  /** L'ID du compte de l'ami. */
+  friend: string;
+  status: 'friends' | 'removed' | 'deleted';
+  /** Le nom que l'ami s'est donné. */
+  name: string;
+  nickname: string | null;
+  unread: number;
+  last: Message | null;
+  verificationCode: string;
+};
+
+/** Un lien reçu, à accepter ou à refuser. */
+export type Invited = { secret: string; id: string; name: string };
+
+/** Tout ce qui a changé, que la page l'ait demandé ou non. */
+export type News = {
+  /** `null` aussi quand cet appareil a été déconnecté depuis un autre. */
+  account: Account | null;
+  /** Toutes, dans l'ordre où les montrer. */
+  conversations: Conversation[];
+  /** Reçus, envoyés ou refusés. Un message déjà montré est à remplacer. */
+  messages: { conversation: string; message: Message }[];
+  /** Les discussions à relire avec `messages`. */
+  reload: string[];
+  /** `false` : le serveur ne répond plus. L'app réessaie toute seule. */
+  online: boolean;
 };
 
 /**
@@ -41,6 +86,32 @@ export interface Client {
   devices(): Promise<Device[]>;
   disconnect(id: string): Promise<void>;
   logout(): Promise<void>;
+  deleteAccount(password: string): Promise<void>;
+  /** Le nouveau code est dans `unconfirmedCode`. */
+  renewRecoveryCode(password: string): Promise<Account>;
+
+  invite(): Promise<{ secret: string; expiresIn: number }>;
+  /** `true` pour un carré noir. À entourer de quatre carrés blancs. */
+  qr(text: string): Promise<boolean[][]>;
+  /** `conversation` si cette personne est déjà une amie. */
+  openInvitation(secret: string): Promise<Invited | { conversation: string }>;
+  pendingInvitation(): Promise<Invited | null>;
+  forgetInvitation(): Promise<void>;
+  /** Rend l'ID de la discussion. */
+  acceptInvitation(): Promise<string>;
+  setNickname(id: string, nickname: string | null): Promise<void>;
+  removeFriend(id: string): Promise<void>;
+
+  /** Répond dès que le message est enregistré ici. Il part ensuite tout seul. */
+  send(id: string, text: string): Promise<Message>;
+  /** La dernière page, ou celle qui précède `before`, un `seq`. */
+  messages(id: string, before?: number): Promise<{ messages: Message[]; more: boolean }>;
+  markRead(id: string): Promise<void>;
+  /** Efface un message refusé. */
+  discard(id: string, message: string): Promise<void>;
+
+  /** Ce qui est arrivé avant cet appel est rendu aussitôt. */
+  onNews(callback: (news: News) => void): void;
   /** Appelé quand un autre onglet prend la main. */
   onStopped(callback: () => void): void;
 }

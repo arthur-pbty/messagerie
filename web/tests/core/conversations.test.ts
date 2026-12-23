@@ -1,0 +1,297 @@
+import { afterEach, expect, test } from 'vitest';
+import { commands } from 'vitest/browser';
+import type { Client, Conversation, Message, News } from '../../src/core/types.ts';
+import init, { Core } from '../../src/core/pkg/messagerie_wasm.js';
+import type { DeviceStorage } from '../../src/core/storage.ts';
+import { contains, everythingStored } from './stored.ts';
+import { openTab, ready, resetBrowser, waiting, type Tab } from './tab.ts';
+
+const PASSWORD = 'trois chats dorment';
+const SERVER = '**/v1/**';
+/** Bien moins que les 25 secondes d'une attente, même sur un ordinateur occupé. */
+const SOON = { timeout: 5_000 };
+
+afterEach(async () => {
+  await commands.unblock(SERVER);
+  await resetBrowser();
+});
+
+/** Le noyau seul, sans page : une autre personne, sur son propre appareil. */
+async function person(name: string): Promise<Core> {
+  await init();
+  const core = await Core.open(memory());
+  await core.register(name, PASSWORD, 'Téléphone');
+  return core;
+}
+
+function memory(): DeviceStorage {
+  const records = new Map<string, Uint8Array>();
+  const write = async (changes: Map<string, Uint8Array | undefined>) => {
+    for (const [name, value] of changes) {
+      // Le noyau efface ce qu'il a donné, une fois l'écriture finie.
+      value ? records.set(name, value.slice()) : records.delete(name);
+    }
+  };
+  const read = async (name: string) => records.get(name)?.slice();
+  const replace = async (changes: Map<string, Uint8Array | undefined>) => {
+    records.clear();
+    await write(changes);
+  };
+  return { read, write, replace } as unknown as DeviceStorage;
+}
+
+/** Tout ce qu'une personne a reçu, une fois qu'il n'y a plus rien à faire. */
+async function texts(core: Core, conversation: string): Promise<string[]> {
+  while (JSON.parse(await core.sync()).more);
+  const { messages } = JSON.parse(await core.messages(conversation)) as { messages: Message[] };
+  return messages.map(({ text }) => text);
+}
+
+async function write(core: Core, conversation: string, text: string): Promise<void> {
+  await core.compose(conversation, text);
+  await texts(core, conversation);
+}
+
+/** Ce qu'un écran saurait, sans jamais rien demander. */
+class Screen {
+  news: News | undefined;
+  readonly received: string[] = [];
+
+  constructor(client: Client) {
+    client.onNews((news) => {
+      this.news = news;
+      this.received.push(...news.messages.map(({ message }) => message.text));
+    });
+  }
+
+  get friend(): Conversation | undefined {
+    return this.news?.conversations[0];
+  }
+}
+
+type Friends = { client: Client; screen: Screen; zoe: Core; id: string };
+
+/** Léa, dans cet onglet, et Zoé sont amies et se sont déjà écrit. */
+async function friends(tab: Tab, name = 'Zoé'): Promise<Friends> {
+  const client = await ready(tab);
+  const screen = new Screen(client);
+  await client.register('Léa', PASSWORD);
+  const zoe = await person(name);
+  const { secret } = await client.invite();
+  await zoe.openInvitation(secret);
+  const id = await zoe.acceptInvitation();
+  await expect.poll(() => screen.friend?.name, SOON).toBe(name);
+  await client.send(id, 'bonjour');
+  await expect.poll(() => texts(zoe, id), SOON).toEqual(['bonjour']);
+  await expect.poll(() => screen.friend?.last?.state, SOON).toBe('sent');
+  return { client, screen, zoe, id };
+}
+
+/** Le réseau est coupé : le prochain essai n'est ensuite que dans 5 secondes. */
+async function threeFailures(): Promise<void> {
+  await commands.requested();
+  let failures = 0;
+  const count = async () => (failures += (await commands.requested()).length);
+  await expect.poll(count, { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
+}
+
+test('a message arrives without asking', async () => {
+  const { client, screen, zoe, id } = await friends(await openTab());
+  expect(screen.friend).toMatchObject({ id, status: 'friends', nickname: null, unread: 0 });
+  expect(screen.friend?.verificationCode).toMatch(/^\d{5}( \d{5}){11}$/);
+
+  await write(zoe, id, 'coucou');
+  await expect.poll(() => screen.received, SOON).toContain('coucou');
+  expect(screen.friend).toMatchObject({ unread: 1, last: { text: 'coucou', fromMe: false } });
+  await client.markRead(id);
+  expect(screen.friend?.unread).toBe(0);
+
+  const { messages, more } = await client.messages(id);
+  expect(messages.map(({ text, fromMe }) => [text, fromMe])).toEqual([
+    ['bonjour', true],
+    ['coucou', false],
+  ]);
+  expect(messages[1]).toMatchObject({ kind: 'text', state: 'sent' });
+  expect(messages[1]!.at).toBeGreaterThan(1_700_000_000);
+  expect(more).toBe(false);
+  expect((await client.messages(id, messages[1]!.seq!)).messages).toEqual([messages[0]]);
+});
+
+test('a message written offline leaves when the network is back', async () => {
+  const tab = await openTab();
+  const { client, screen, zoe, id } = await friends(tab);
+  await commands.block(SERVER);
+  const message = await client.send(id, 'dans le tunnel');
+  expect(message).toMatchObject({ text: 'dans le tunnel', state: 'pending', seq: null, at: null });
+  expect(screen.friend?.last).toEqual(message);
+  await expect.poll(() => screen.news?.online, SOON).toBe(false);
+
+  await threeFailures();
+  await commands.unblock(SERVER);
+  tab.window.dispatchEvent(new Event('online'));
+  await expect.poll(() => screen.friend?.last?.state, { timeout: 3_000 }).toBe('sent');
+  expect(screen.news?.online).toBe(true);
+  expect(await texts(zoe, id)).toEqual(['bonjour', 'dans le tunnel']);
+});
+
+test('conversations survive a reload', async () => {
+  const tab = await openTab();
+  const { client, screen, zoe, id } = await friends(tab);
+  await client.setNickname(id, 'Ma sœur');
+  expect(screen.friend).toMatchObject({ name: 'Zoé', nickname: 'Ma sœur' });
+  await write(zoe, id, 'coucou');
+  await expect.poll(() => screen.received, SOON).toContain('coucou');
+  tab.close();
+
+  const reopened = await ready(await openTab());
+  // La liste arrive avant que l'écran ne s'y intéresse : il l'a quand même.
+  await expect.poll(() => reopened.messages(id).catch(() => null), SOON).not.toBeNull();
+  expect(new Screen(reopened).friend).toEqual(screen.friend);
+  const { messages } = await reopened.messages(id);
+  expect(messages.map(({ text }) => text)).toEqual(['bonjour', 'coucou']);
+  await reopened.send(id, 'me revoilà');
+  await expect.poll(() => texts(zoe, id), SOON).toContain('me revoilà');
+});
+
+test('another tab takes over with the waiting messages', async () => {
+  const { client, screen, zoe, id } = await friends(await openTab());
+  await commands.block(SERVER);
+  await client.send(id, 'un');
+  await client.send(id, 'deux');
+  await expect.poll(() => screen.news?.online, SOON).toBe(false);
+
+  const second = await (await waiting(await openTab()))();
+  await expect(client.send(id, 'trop tard')).rejects.toMatchObject({ code: 'stopped' });
+  await commands.unblock(SERVER);
+  const after = new Screen(second);
+  await expect.poll(() => after.friend?.last, { timeout: 15_000 }).toMatchObject({
+    text: 'deux',
+    state: 'sent',
+  });
+  expect(await texts(zoe, id)).toEqual(['bonjour', 'un', 'deux']);
+});
+
+test('nothing readable is stored', async () => {
+  const { client, screen, id } = await friends(await openTab(), 'Théophile');
+  const max = await person('Maximilien');
+  const { secret } = JSON.parse(await max.invite());
+  expect(await client.openInvitation(secret)).toMatchObject({ secret, name: 'Maximilien' });
+  await client.setNickname(id, 'Mon frère');
+  await commands.block(SERVER);
+  await client.send(id, 'rendez-vous au phare');
+  await expect.poll(() => screen.news?.online, SOON).toBe(false);
+
+  const stored = await everythingStored();
+  expect(stored.length).toBeGreaterThan(1_000);
+  const secrets = ['bonjour', 'Théophile', 'Mon frère', 'Maximilien', 'rendez-vous', secret];
+  for (const text of [...secrets, id, screen.friend!.friend]) {
+    expect(contains(stored, text), text).toBe(false);
+  }
+});
+
+test('a revoked session stops everything', async () => {
+  const { client, screen, id } = await friends(await openTab());
+  const account = await client.account();
+  const elsewhere = await Core.open(memory());
+  await elsewhere.login(account!.id, PASSWORD, 'Un autre appareil');
+  const [, lost] = JSON.parse(await elsewhere.devices());
+  await elsewhere.disconnect(lost.id);
+
+  await expect.poll(() => screen.news?.account, SOON).toBeNull();
+  expect(screen.news?.conversations).toEqual([]);
+  expect(contains(await everythingStored(), id)).toBe(false);
+  await commands.requested();
+  await new Promise((resolve) => setTimeout(resolve, 3_000));
+  expect(await commands.requested()).toEqual([]);
+
+  // Se reconnecter relance tout.
+  await client.login(account!.id, PASSWORD);
+  await expect.poll(() => screen.friend?.name, SOON).toBe('Zoé');
+  const { messages } = await client.messages(id);
+  expect(messages.map(({ text }) => text)).toEqual(['bonjour']);
+});
+
+test('the browser is asked to keep the data', async () => {
+  const tab = await openTab();
+  let asked = 0;
+  tab.window.navigator.storage.persist = async () => ++asked > 0;
+  const client = await ready(tab);
+  const { id } = await client.register('Léa', PASSWORD);
+  expect(asked).toBe(1);
+  await client.logout();
+  await client.login(id, PASSWORD);
+  expect(asked).toBe(2);
+});
+
+test('a link opened before signing up is kept', async () => {
+  const zoe = await person('Zoé');
+  const { secret, expiresIn } = JSON.parse(await zoe.invite());
+  expect(expiresIn).toBe(600);
+  const tab = await openTab();
+  const client = await ready(tab);
+  expect(await client.pendingInvitation()).toBeNull();
+  const invited = await client.openInvitation(secret);
+  expect(invited).toEqual({ secret, id: JSON.parse(zoe.account()).id, name: 'Zoé' });
+  tab.close();
+
+  const reopened = await ready(await openTab());
+  const screen = new Screen(reopened);
+  expect(await reopened.pendingInvitation()).toEqual(invited);
+  await reopened.register('Léa', PASSWORD);
+  const id = await reopened.acceptInvitation();
+  expect(screen.friend).toMatchObject({ id, name: 'Zoé', last: null });
+  expect(await reopened.pendingInvitation()).toBeNull();
+
+  const other = JSON.parse(await zoe.invite());
+  expect(await reopened.openInvitation(other.secret)).toEqual({ conversation: id });
+  await expect(reopened.openInvitation(secret)).rejects.toMatchObject({
+    code: 'expired_invitation',
+  });
+  const max = await person('Max');
+  await reopened.openInvitation(JSON.parse(await max.invite()).secret);
+  await reopened.forgetInvitation();
+  expect(await reopened.pendingInvitation()).toBeNull();
+  const picture = await reopened.qr(`https://exemple.fr/#ami/${secret}`);
+  expect(picture.length).toBeGreaterThan(20);
+  expect(picture.every((row) => row.length === picture.length)).toBe(true);
+});
+
+test('a removed friend keeps the conversation, without writing', async () => {
+  const { client, screen, zoe, id } = await friends(await openTab());
+  await zoe.removeFriend(id);
+  await expect.poll(() => screen.friend?.status, SOON).toBe('removed');
+  await expect(client.send(id, 'reviens')).rejects.toMatchObject({ code: 'not_friends' });
+  expect((await client.messages(id)).messages).toHaveLength(1);
+  await client.removeFriend(id);
+  expect(screen.news?.conversations).toEqual([]);
+});
+
+test('a refused message can be discarded', async () => {
+  const { client, screen, zoe, id } = await friends(await openTab());
+  await commands.block(SERVER);
+  const { id: message } = await client.send(id, 'tu viens ?');
+  await threeFailures();
+  await commands.unblock(SERVER);
+  await zoe.removeFriend(id);
+  await expect.poll(() => screen.friend?.last?.state, { timeout: 15_000 }).toBe('refused');
+  await client.discard(id, message);
+  expect(screen.friend?.last).toMatchObject({ text: 'bonjour', state: 'sent' });
+});
+
+test('the account can change its code, then disappear', async () => {
+  const { client, screen, zoe } = await friends(await openTab());
+  const { unconfirmedCode } = await client.confirmCode();
+  expect(unconfirmedCode).toBeNull();
+  await expect(client.renewRecoveryCode('un autre mot de passe')).rejects.toMatchObject({
+    code: 'invalid_credentials',
+  });
+  const renewed = await client.renewRecoveryCode(PASSWORD);
+  expect(renewed.unconfirmedCode).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){5}$/);
+  expect(screen.news?.account).toEqual(renewed);
+
+  await client.deleteAccount(PASSWORD);
+  expect(await client.account()).toBeNull();
+  expect(screen.news).toMatchObject({ account: null, conversations: [] });
+  await zoe.sync();
+  expect(JSON.parse(zoe.conversations())[0].status).toBe('deleted');
+});

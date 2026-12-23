@@ -1510,6 +1510,7 @@ dependencies = [
  "getrandom 0.4.4",
  "js-sys",
  "messagerie-core",
+ "messagerie-proto",
  "openmls",
  "serde_json",
  "wasm-bindgen",
