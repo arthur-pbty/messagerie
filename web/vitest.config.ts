@@ -1,6 +1,6 @@
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
-import { block, hold, isHeld, requested, unblock } from './tests/core/network.ts';
+import { block, blocked, hold, isHeld, requested, unblock } from './tests/core/network.ts';
 import { freeAddress } from './tests/server.ts';
 
 // Le serveur de test lit la même variable, dans tests/core/setup.ts.
@@ -33,7 +33,7 @@ export default defineConfig({
       screenshotFailures: false,
       provider: playwright({ launchOptions: { channel: 'chrome' } }),
       instances: [{ browser: 'chromium' }],
-      commands: { block, hold, isHeld, requested, unblock },
+      commands: { block, blocked, hold, isHeld, requested, unblock },
     },
   },
 });

@@ -89,10 +89,7 @@ async function friends(tab: Tab, name = 'Zoé'): Promise<Friends> {
 
 /** Le réseau est coupé : le prochain essai n'est ensuite que dans 5 secondes. */
 async function threeFailures(): Promise<void> {
-  await commands.requested();
-  let failures = 0;
-  const count = async () => (failures += (await commands.requested()).length);
-  await expect.poll(count, { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
+  await expect.poll(() => commands.blocked(), { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
 }
 
 test('a message arrives without asking', async () => {
