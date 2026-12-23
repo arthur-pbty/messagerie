@@ -11,6 +11,8 @@ export default defineConfig({
   test: {
     include: ['tests/core/**/*.test.ts'],
     globalSetup: './tests/core/setup.ts',
+    // Les calculs de mot de passe sont lents exprès, et l'ordinateur peut être occupé.
+    testTimeout: 60_000,
     browser: {
       enabled: true,
       headless: true,

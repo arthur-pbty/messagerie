@@ -8,6 +8,8 @@ mod content;
 mod device;
 mod error;
 #[cfg_attr(not(test), expect(dead_code, reason = "utilisé par la suite du morceau"))]
+mod group;
+#[cfg_attr(not(test), expect(dead_code, reason = "utilisé par la suite du morceau"))]
 mod history;
 mod key;
 mod name;

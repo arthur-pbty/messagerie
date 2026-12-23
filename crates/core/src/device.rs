@@ -2,7 +2,7 @@
 
 use std::{cmp::Reverse, fmt};
 
-use ed25519_dalek::SigningKey;
+use ed25519_dalek::{Signer, SigningKey};
 use messagerie_proto::{DeviceId, api::ConnectedDevice};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -93,7 +93,15 @@ impl DeviceKeys {
     }
 
     pub fn public_key(&self) -> [u8; 32] {
-        SigningKey::from_bytes(self.seed.as_bytes()).verifying_key().to_bytes()
+        self.signing_key().verifying_key().to_bytes()
+    }
+
+    pub(crate) fn sign_message(&self, message: &[u8]) -> [u8; 64] {
+        self.signing_key().sign(message).to_bytes()
+    }
+
+    fn signing_key(&self) -> SigningKey {
+        SigningKey::from_bytes(self.seed.as_bytes())
     }
 }
 
