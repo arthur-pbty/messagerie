@@ -436,7 +436,7 @@ async fn same_code_works_after_a_lost_answer() {
 async fn weak_new_password_changes_nothing() {
     let server = TestServer::start();
     let home = Recording::new(server.visitor("203.0.113.1"));
-    let state = register(&home, "Margaux", PASSWORD, LINUX).await.unwrap();
+    let state = register(&home, "Wilhelmine", PASSWORD, LINUX).await.unwrap();
     let (id, code) = id_and_code(&state);
 
     let sent = home.exchanges().len();
@@ -444,8 +444,9 @@ async fn weak_new_password_changes_nothing() {
     assert_eq!(refused.code(), "password_too_common");
     assert_eq!(home.exchanges().len(), sent, "refusé avant toute demande");
 
-    // Le nom n'est connu qu'une fois le coffre ouvert.
-    let refused = recover(&home, &id, &code, "Margaux2010!", IPHONE).await.unwrap_err();
+    // Le nom n'est connu qu'une fois le coffre ouvert. Celui-ci n'est pas dans la
+    // liste des mots de passe courants.
+    let refused = recover(&home, &id, &code, "Wilhelmine10!", IPHONE).await.unwrap_err();
     assert_eq!(refused.code(), "password_only_name");
     assert!(login(&home, &id, PASSWORD, IPHONE).await.is_ok(), "l'ancien marche toujours");
 }
