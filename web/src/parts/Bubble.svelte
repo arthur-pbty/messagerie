@@ -80,7 +80,7 @@
 
   /* Un envoi normal est trop court pour changer d'aspect deux fois. */
   .pending .text {
-    animation: waiting 0s 1.5s forwards;
+    animation: waiting 0s 1s forwards;
   }
 
   @keyframes waiting {

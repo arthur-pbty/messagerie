@@ -13,7 +13,7 @@ use opaque_ke::{
     errors::ProtocolError,
 };
 use rand::rngs::OsRng;
-use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 use zeroize::Zeroizing;
 
 use crate::Error;
@@ -22,24 +22,9 @@ const SHORTEST: usize = 10;
 const LONGEST: usize = 256;
 const FEWEST_DIFFERENT: usize = 5;
 
-/// Les plus courants, une fois retirés les chiffres et la ponctuation de fin.
-const COMMON: [&str; 15] = [
-    "",
-    "motdepasse",
-    "password",
-    "azerty",
-    "azertyuiop",
-    "qwerty",
-    "qwertyuiop",
-    "jetaime",
-    "iloveyou",
-    "bonjour",
-    "soleil",
-    "doudou",
-    "loulou",
-    "messagerie",
-    "admin",
-];
+/// Un mot par ligne, écrit comme le rend `plain`. Les lignes qui commencent par
+/// `#` disent d'où vient la liste.
+const COMMON: &str = include_str!("common-passwords.txt");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum WeakPassword {
@@ -64,18 +49,33 @@ pub fn check(password: &str, name: &str) -> Result<(), WeakPassword> {
         return Err(WeakPassword::TooLong);
     }
 
-    let lowercase = Zeroizing::new(password.to_lowercase());
-    let word = lowercase
-        .trim_end_matches(|c: char| c.is_ascii_digit() || c.is_ascii_punctuation() || c == ' ');
-    let name = normalize(name).trim().to_lowercase();
-    if !name.is_empty() && word == name {
+    let word = plain(&password);
+    if !word.is_empty() && word == plain(name) {
         return Err(WeakPassword::OnlyName);
     }
     let different: HashSet<char> = password.chars().collect();
-    if COMMON.contains(&word) || different.len() < FEWEST_DIFFERENT {
+    if is_common(&word) || different.len() < FEWEST_DIFFERENT {
         return Err(WeakPassword::TooCommon);
     }
     Ok(())
+}
+
+fn is_common(word: &str) -> bool {
+    ["", "messagerie"].contains(&word) || COMMON.lines().any(|common| common == word)
+}
+
+/// Ce qui reste d'un mot de passe sans les détails qu'on ajoute pour le rendre
+/// acceptable : majuscules, accents, chiffres et ponctuation autour.
+fn plain(text: &str) -> Zeroizing<String> {
+    let mut plain = Zeroizing::new(String::with_capacity(LARGEST_GROWTH * text.len()));
+    let letters = text.chars().flat_map(char::to_lowercase).nfd();
+    plain.extend(letters.filter(|&letter| !is_combining_mark(letter)));
+    let around = |c: char| c.is_ascii_digit() || c.is_ascii_punctuation() || c == ' ';
+    let end = plain.trim_end_matches(around).len();
+    plain.truncate(end);
+    let start = end - plain.trim_start_matches(around).len();
+    plain.drain(..start);
+    plain
 }
 
 /// Clé que seul le bon mot de passe permet de retrouver. Le serveur ne la voit jamais.
@@ -262,6 +262,34 @@ mod tests {
         }
         assert_eq!(check(&"x1y2z3".repeat(50), "Léa"), Err(TooLong));
         assert_eq!(check("trois chats dorment", "Léa"), Ok(()));
+    }
+
+    #[test]
+    fn common_french_passwords_are_refused() {
+        for common in
+            ["qsdfghjklm", "Marseille13", "Camille2012!", "2012-Maëlle-34", "Messagerie26"]
+        {
+            assert_eq!(check(common, "Zoé"), Err(TooCommon), "{common}");
+        }
+        for name in ["Zoe2010!!!", "2010zoé2010", "**ZOÉ** 2010"] {
+            assert_eq!(check(name, "Zoé"), Err(OnlyName), "{name}");
+        }
+        assert_eq!(check("zoé2010!!!", "ZOE 1"), Err(OnlyName), "dans l'autre sens aussi");
+        for good in ["trois chats dorment", "quatre chiens courent", "marseille-lyon-nice"] {
+            assert_eq!(check(good, "Zoé"), Ok(()), "{good}");
+        }
+        assert_eq!(check("0612345678", "2010"), Err(TooCommon), "un nom sans lettres");
+    }
+
+    // Un mot écrit autrement dans la liste ne serait jamais reconnu.
+    #[test]
+    fn the_list_is_written_the_way_passwords_are_compared() {
+        let words: Vec<_> = COMMON.lines().filter(|line| !line.starts_with('#')).collect();
+        assert!(words.len() > 3_000, "{}", words.len());
+        assert!(words.is_sorted_by(|a, b| a < b), "triés, sans doublon");
+        for word in words {
+            assert_eq!(*plain(word), *word);
+        }
     }
 
     #[test]

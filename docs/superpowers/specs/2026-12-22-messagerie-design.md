@@ -17,13 +17,15 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 - Sur un autre appareil, on se connecte avec l'ID et le mot de passe, ou avec un QR code validé depuis un appareil déjà connecté.
 - Le QR code arrive avec l'app Android, pas avant. **[mon choix]** Il lui faut un scanner dans l'app : si un simple lien suffisait, un pirate pourrait l'envoyer à quelqu'un et connecter son propre appareil. C'est déjà arrivé à des utilisateurs de Signal en 2025.
 - Mot de passe oublié : l'ID et le code de secours permettent d'en choisir un nouveau. Sans mot de passe ni code, le compte est perdu, et l'app le dit clairement à l'inscription. Changer de mot de passe passe par le même chemin. **[mon choix]**
-- On voit la liste de ses appareils et on peut en déconnecter un.
-- On peut supprimer son compte depuis l'app. **[mon choix]** Apple l'exige pour toute app qui permet d'en créer un.
+- Refaire un code de secours : avec son mot de passe, on en obtient un nouveau, et l'ancien ne marche plus. Utile si le papier est perdu ou si quelqu'un l'a vu. **[mon choix]** Si le réseau coupe au mauvais moment, l'app prévient qu'aucun des deux codes n'est sûr et propose d'en refaire un.
+- On voit la liste de ses appareils et on peut en déconnecter un. Un appareil pas utilisé depuis 6 mois est déconnecté tout seul. **[mon choix]**
+- On peut supprimer son compte depuis l'app. **[mon choix]** Apple l'exige pour toute app qui permet d'en créer un. Le serveur efface tout ce qu'il garde pour ce compte ; seul son ID reste, dans les discussions des amis. Les amis gardent les messages reçus, voient que le compte n'existe plus, et ne peuvent plus y écrire.
 
 **Amis**
 - Un bouton crée un lien, ou un QR code, valable 10 minutes et une seule fois.
 - L'autre l'ouvre, voit le nom et l'ID, accepte, et vous êtes amis des deux côtés.
-- Sans être amis, impossible de s'écrire. On peut retirer un ami.
+- Sans être amis, impossible de s'écrire.
+- Quand on retire un ami, la discussion est effacée de tous ses appareils, et sa copie du serveur aussi. L'autre garde la sienne, voit que vous n'êtes plus amis, et ne peut plus y écrire. Un nouveau lien permet de redevenir amis. **[mon choix]**
 - On peut donner un surnom privé à un ami, utile quand plusieurs ont le même nom. **[mon choix]**
 
 **Discussion à deux**

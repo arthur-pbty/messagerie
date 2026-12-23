@@ -2,4 +2,7 @@ import { mount } from 'svelte';
 import App from './App.svelte';
 import './styles/base.css';
 
-mount(App, { target: document.querySelector('#app')! });
+const target = document.querySelector('#app')!;
+// « Ouverture… », que l'app écrit maintenant elle-même.
+target.replaceChildren();
+mount(App, { target });

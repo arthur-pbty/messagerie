@@ -4,9 +4,18 @@ Une messagerie privée pour les amis et la famille. Un compte se crée avec un n
 et un mot de passe. Les messages, les noms et les noms d'appareils sont chiffrés
 sur l'appareil : le serveur garde des identifiants et des blocs illisibles.
 
-Fait : comptes, connexion, récupération et liste des appareils, dans le
-navigateur. La suite est dans
-[la conception](docs/superpowers/specs/2026-12-22-messagerie-design.md).
+Fait, dans le navigateur :
+
+- comptes : inscription, connexion sur plusieurs appareils, liste des appareils,
+  code de secours, suppression du compte ;
+- amis : lien ou QR code valable 10 minutes et une seule fois, surnom, code de
+  vérification, retrait ;
+- messages texte : en direct, écrits hors ligne, historique sur un nouvel
+  appareil, nombre de non-lus.
+
+La suite est dans
+[la conception](docs/superpowers/specs/2026-12-22-messagerie-design.md), et ce qui
+a été décidé en codant dans [`docs/decisions`](docs/decisions).
 
 ## Commandes
 
@@ -43,6 +52,16 @@ sqlite3 data/messagerie.db ".backup copie.db"
 
 Hors de `localhost`, le site ne marche qu'en HTTPS, avec un proxy devant.
 
+**Avec un proxy, il faut `MESSAGERIE_TRUST_PROXY=oui`.** Le serveur limite les
+essais de mot de passe par adresse. Sans ce réglage, tous les visiteurs ont
+l'adresse du proxy : quelques essais ratés de l'un bloqueraient tous les autres.
+Si le réglage semble oublié, le serveur l'écrit une fois dans son journal.
+
+Sans proxy, il ne faut pas l'activer : n'importe qui pourrait alors s'inventer une
+adresse à chaque essai. Le proxy doit écrire l'adresse du visiteur à la fin de
+`X-Forwarded-For`, comme le fait Caddy, et laisser 25 secondes au serveur pour
+répondre : les apps attendent ainsi les nouveaux messages.
+
 ## Où est quoi
 
 | Dossier | Contenu |
@@ -52,3 +71,11 @@ Hors de `localhost`, le site ne marche qu'en HTTPS, avec un proxy devant.
 | `crates/server` | le serveur |
 | `crates/wasm` | le client, rendu utilisable par un navigateur |
 | `web` | les écrans |
+
+## Ce qui vient d'ailleurs
+
+`crates/core/src/common-passwords.txt`, la liste des mots de passe refusés, est
+tirée de [Richelieu](https://github.com/tarraschk/richelieu), de Maxime
+Alay-Eddine et Paul Barbaste, sous licence
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr). Les mots y ont
+été réduits à leurs lettres, sans majuscules ni accents, et les doublons retirés.

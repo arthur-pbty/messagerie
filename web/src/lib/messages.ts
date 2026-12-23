@@ -11,6 +11,7 @@ export const text = {
   copied: 'Copié',
   showPassword: { label: 'Afficher', name: 'Afficher le mot de passe' },
   hidePassword: { label: 'Masquer', name: 'Masquer le mot de passe' },
+  opening: 'Ouverture…',
   unsaved:
     "Cet appareil n'a plus de place. Libères-en, sinon l'app oubliera ton compte en se fermant.",
 

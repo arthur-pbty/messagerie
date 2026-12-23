@@ -112,6 +112,11 @@
     {:else if screen === 'account'}<Account {session} />
     {:else if screen === 'renewCode'}<RenewCode {session} />
     {:else if screen === 'deleteAccount'}<DeleteAccount {session} />
+    {:else if screen === 'opening'}
+      <!-- La seconde se compte depuis l'ouverture de la page. -->
+      <p class="opening late" style:animation-delay="{1_000 - performance.now()}ms">
+        {text.opening}
+      </p>
     {:else if screen === 'elsewhere'}<Elsewhere {session} />
     {:else if screen === 'unavailable'}<Unavailable />
     {/if}

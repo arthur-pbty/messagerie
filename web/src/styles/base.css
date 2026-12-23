@@ -136,7 +136,23 @@ a {
 
 /* Pour ce qui ne vaut la peine d'être lu que si cela dure. */
 .late {
-  animation: appear 0s 1.5s backwards;
+  animation: appear 0s 1s backwards;
+}
+
+/* Au même endroit, que la page l'écrive avant l'app ou l'app elle-même. */
+.opening {
+  position: fixed;
+  top: 55%;
+  right: 0;
+  left: 0;
+  margin: 0;
+  text-align: center;
+}
+
+@media (scripting: none) {
+  .opening {
+    display: none;
+  }
 }
 
 @keyframes appear {

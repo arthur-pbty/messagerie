@@ -11,7 +11,10 @@ const server = process.env.MESSAGERIE_LISTEN ?? '127.0.0.1:8080';
 const pageTexts: Plugin = {
   name: 'textes-de-la-page',
   transformIndexHtml: (html) =>
-    html.replace('%APP_NAME%', APP_NAME).replace('%NO_SCRIPT%', text.noScript),
+    html
+      .replace('%APP_NAME%', APP_NAME)
+      .replace('%NO_SCRIPT%', text.noScript)
+      .replace('%OPENING%', text.opening),
 };
 
 /** Le serveur livre `fichier.br` à la place de `fichier`. Les polices sont déjà compressées. */

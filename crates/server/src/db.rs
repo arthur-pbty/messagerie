@@ -1,8 +1,8 @@
 //! Base SQLite : un seul fichier à sauvegarder.
 
 use std::{
-    fs::DirBuilder,
-    os::unix::fs::DirBuilderExt,
+    fs::{DirBuilder, OpenOptions, Permissions},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     path::Path,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
@@ -30,7 +30,9 @@ struct Shared {
 impl Db {
     pub fn open(dir: &Path) -> Result<Self, StartError> {
         DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
-        let mut connection = Connection::open(dir.join("messagerie.db"))?;
+        let file = dir.join("messagerie.db");
+        only_for_us(&file)?;
+        let mut connection = Connection::open(file)?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "synchronous", "FULL")?;
         connection.pragma_update(None, "foreign_keys", true)?;
@@ -72,6 +74,15 @@ impl Db {
     }
 }
 
+/// Interdit la base aux autres comptes de la machine, même si son dossier leur est
+/// ouvert. SQLite donne les mêmes droits aux fichiers qu'il crée à côté.
+fn only_for_us(file: &Path) -> std::io::Result<()> {
+    const OURS: u32 = 0o600;
+    let opened = OpenOptions::new().append(true).create(true).mode(OURS).open(file)?;
+    // Un fichier qui existait déjà garde sinon ses anciens droits.
+    opened.set_permissions(Permissions::from_mode(OURS))
+}
+
 fn migrate(connection: &mut Connection) -> rusqlite::Result<()> {
     let done: u32 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     for (version, sql) in (1_u32..).zip(MIGRATIONS).skip(done as usize) {
@@ -85,7 +96,6 @@ fn migrate(connection: &mut Connection) -> rusqlite::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
 
     use super::*;
 
@@ -107,6 +117,31 @@ mod tests {
 
         let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700, "les autres comptes du système n'y ont pas accès");
+    }
+
+    // `mkdir data` à la main, ou une copie remise en place après une panne.
+    #[test]
+    fn the_database_is_private_in_an_existing_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |name: &str| {
+            std::fs::metadata(dir.path().join(name)).unwrap().permissions().mode() & 0o777
+        };
+        let open_to_all = |name: &str, mode| {
+            let permissions = Permissions::from_mode(mode);
+            std::fs::set_permissions(dir.path().join(name), permissions).unwrap();
+        };
+        open_to_all("", 0o755);
+        let db = Db::open(dir.path()).unwrap();
+        for name in ["messagerie.db", "messagerie.db-wal", "messagerie.db-shm"] {
+            assert_eq!(mode(name), 0o600, "{name}");
+        }
+        drop(db);
+
+        open_to_all("messagerie.db", 0o644);
+        let _db = Db::open(dir.path()).unwrap();
+        for name in ["messagerie.db", "messagerie.db-wal", "messagerie.db-shm"] {
+            assert_eq!(mode(name), 0o600, "{name}, après une copie");
+        }
     }
 
     #[tokio::test]

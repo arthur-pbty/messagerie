@@ -3,11 +3,13 @@ import {
   NEW_PASSWORD,
   PASSWORD,
   atHome,
-  befriend,
   button,
+  confirmCode,
+  createLink,
   field,
   heading,
   join,
+  link,
   log,
   logIn,
   openAccount,
@@ -17,7 +19,10 @@ import {
 /** Sous le Mo promis : au-delà, c'est que la compression ne marche plus. */
 const LARGEST_FIRST_LOAD = 700_000;
 
-/** Inscription, connexion dans un autre navigateur, ajout d'un ami, récupération. */
+/**
+ * Inscription, connexion dans un autre navigateur, ami qui s'inscrit avec un
+ * lien, message, réponse, récupération, suppression du compte.
+ */
 async function journey(page: Page, otherPage: Page, thirdPage: Page): Promise<void> {
   const { id, code } = await join(page, 'Léa');
   await logIn(otherPage, id, PASSWORD);
@@ -26,19 +31,32 @@ async function journey(page: Page, otherPage: Page, thirdPage: Page): Promise<vo
   await otherPage.goto('/');
   await atHome(otherPage);
 
-  await join(thirdPage, 'Zoé');
-  await befriend(page, thirdPage);
+  await thirdPage.goto(await createLink(page));
+  await link(thirdPage, 'Créer un compte').click();
+  await field(thirdPage, 'Ton nom').fill('Zoé');
+  await field(thirdPage, 'Mot de passe').fill(PASSWORD);
+  await button(thirdPage, 'Créer mon compte').click();
   await expect(heading(page, 'Zoé')).toBeVisible();
+  await confirmCode(thirdPage);
   await expect(heading(thirdPage, 'Léa')).toBeVisible();
   await expect(otherPage.getByRole('link', { name: 'Zoé' })).toBeVisible();
   await say(page, 'coucou');
   await expect(log(thirdPage).getByText('coucou')).toBeVisible();
+  await say(thirdPage, 'ça marche !');
+  await expect(log(page).getByText('ça marche !')).toBeVisible();
 
   await page.goto('/#recuperation');
   await field(page, 'Ton code de secours').fill(code);
   await field(page, 'Nouveau mot de passe').fill(NEW_PASSWORD);
   await button(page, 'Changer mon mot de passe').click();
   await expect(page.getByText('Ton mot de passe est changé.')).toBeVisible();
+
+  await page.goto('/#compte/supprimer');
+  await field(page, 'Mot de passe').fill(NEW_PASSWORD);
+  await button(page, 'Supprimer mon compte').click();
+  await expect(link(page, 'Créer un compte')).toBeVisible();
+  await expect(thirdPage.getByText("Ce compte n'existe plus.")).toBeVisible();
+  await expect(log(thirdPage).getByText('coucou')).toBeVisible();
 }
 
 test('whole journey works on the built site', async ({ page, otherPage, thirdPage }) => {
@@ -56,6 +74,28 @@ test('no blocked content and no other server', async ({ page, otherPage, thirdPa
   await journey(page, otherPage, thirdPage);
   expect(complaints).toEqual([]);
   expect([...hosts]).toEqual([site]);
+});
+
+test('a slow start says so', async ({ page }) => {
+  const opening = page.getByText('Ouverture…');
+  // D'abord la page seule, puis l'app, qui a déjà dessiné son enveloppe.
+  const styled = () => page.waitForFunction(() => document.styleSheets.length > 0);
+  const drawn = () => page.locator('#app svg').first().waitFor();
+  for (const [slow, started] of [['**/assets/*.js', styled], ['**/*.wasm', drawn]] as const) {
+    let arrive = () => {};
+    const arrived = new Promise<void>((resolve) => (arrive = resolve));
+    await page.route(slow, async (route) => {
+      await arrived;
+      await route.continue();
+    });
+    await page.goto('/', { waitUntil: 'commit' });
+    await started();
+    await expect(opening, slow).toBeVisible({ timeout: 3_000 });
+    arrive();
+    await expect(link(page, 'Créer un compte')).toBeVisible();
+    await expect(opening, slow).toHaveCount(0);
+    await page.unroute(slow);
+  }
 });
 
 test('first load stays under 700 KB', async ({ page }) => {

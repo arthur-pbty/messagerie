@@ -3,7 +3,7 @@
 use std::{
     net::{IpAddr, SocketAddr},
     ops::Deref,
-    sync::Arc,
+    sync::{Arc, Once},
 };
 
 use axum::{
@@ -117,6 +117,8 @@ pub struct Shared {
     pub(crate) recoveries: Expiring<Fixed<32>, Recovery>,
     clock: Arc<dyn Clock>,
     trust_proxy: bool,
+    /// Le réglage semble oublié, et le journal l'a déjà dit.
+    proxy_reported: Once,
 }
 
 impl AppState {
@@ -133,6 +135,7 @@ impl AppState {
             recoveries: Expiring::new(STEP_SECONDS),
             clock,
             trust_proxy: config.trust_proxy,
+            proxy_reported: Once::new(),
         })))
     }
 }
@@ -190,8 +193,19 @@ impl FromRequestParts<AppState> for ClientIp {
         let peer = ConnectInfo::<SocketAddr>::from_request_parts(parts, app)
             .await
             .map_err(|_| ErrorCode::Internal)?;
-        let forwarded = if app.trust_proxy { last_forwarded(&parts.headers) } else { None };
-        Ok(Self(forwarded.unwrap_or(peer.ip())))
+        let forwarded = last_forwarded(&parts.headers);
+        if app.trust_proxy {
+            return Ok(Self(forwarded.unwrap_or(peer.ip())));
+        }
+        if forwarded.is_some() {
+            app.proxy_reported.call_once(|| {
+                tracing::warn!(
+                    "un proxy semble placé devant le serveur : sans MESSAGERIE_TRUST_PROXY=oui, \
+                     tous les visiteurs partagent la même limite d'essais"
+                );
+            });
+        }
+        Ok(Self(peer.ip()))
     }
 }
 

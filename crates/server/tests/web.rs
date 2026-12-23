@@ -10,7 +10,7 @@ use axum::{
     http::{HeaderMap, Method, Request, StatusCode, header},
 };
 use messagerie_server::{Config, SystemClock, app};
-use support::{TestServer, code};
+use support::{Journal, TestServer, code};
 use tower::ServiceExt;
 
 const PAGE: &str = "<!doctype html><title>Messagerie</title>";
@@ -85,6 +85,33 @@ async fn every_response_has_the_security_headers() {
         for (name, value) in expected {
             assert_eq!(answer.header(name), value, "{name}, {method} {path}");
         }
+    }
+}
+
+/// Sans ce réglage, tous les visiteurs ont l'adresse du proxy : quelques essais
+/// ratés bloqueraient tout le monde.
+#[tokio::test]
+async fn a_forgotten_proxy_setting_is_reported_once() {
+    let journal = Journal::start();
+    let reported = || journal.text().matches("MESSAGERIE_TRUST_PROXY").count();
+    let visit = async |server: &TestServer, forwarded_for: Option<&str>| {
+        let mut request = Request::get("/v1/invitations/AAAAAAAAAAAAAAAAAAAAAA");
+        if let Some(address) = forwarded_for {
+            request = request.header("x-forwarded-for", address);
+        }
+        let answer = ask(server, request.body(Body::empty()).unwrap()).await;
+        assert_eq!(code(&answer.body), "expired");
+    };
+    visit(&TestServer::behind_a_proxy(), Some("198.51.100.7")).await;
+    let server = TestServer::start();
+    visit(&server, None).await;
+    assert_eq!(reported(), 0, "{}", journal.text());
+
+    visit(&server, Some("198.51.100.7")).await;
+    visit(&server, Some("198.51.100.8")).await;
+    assert_eq!(reported(), 1, "{}", journal.text());
+    for address in ["198.51.100", "203.0.113"] {
+        assert!(!journal.text().contains(address), "{address} dans : {}", journal.text());
     }
 }
 
