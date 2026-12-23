@@ -47,6 +47,26 @@ export async function befriend(inviter: Page, invited: Page): Promise<void> {
   await button(invited, 'Accepter').click();
 }
 
+/** Les deux personnes ont un compte, sont amies, et regardent leur discussion. */
+export async function meet(
+  one: Page,
+  other: Page,
+  names: readonly [string, string] = ['Léa', 'Zoé'],
+): Promise<void> {
+  await join(one, names[0]);
+  await join(other, names[1]);
+  await befriend(one, other);
+  await expect(heading(one, names[1])).toBeVisible();
+  await expect(heading(other, names[0])).toBeVisible();
+}
+
+export async function say(page: Page, text: string): Promise<void> {
+  await field(page, 'Ton message').fill(text);
+  await page.keyboard.press('Enter');
+}
+
+export const log = (page: Page) => page.getByRole('log');
+
 export async function toWriteDown(page: Page): Promise<{ id: string; code: string }> {
   await expect(heading(page, 'Note ton ID et ton code de secours')).toBeVisible();
   const shown = (term: string) =>
@@ -92,5 +112,9 @@ export async function fits(page: Page): Promise<void> {
       .map((element) => element.outerHTML.slice(0, 120)),
   );
   expect(overflowing).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  const { scrollWidth, clientWidth } = await page.evaluate(() => {
+    const { scrollWidth, clientWidth } = document.documentElement;
+    return { scrollWidth, clientWidth };
+  });
+  expect(scrollWidth).toBe(clientWidth);
 }

@@ -8,8 +8,10 @@ import {
   field,
   heading,
   join,
+  log,
   logIn,
   openAccount,
+  say,
 } from './steps.ts';
 
 /** Sous le Mo promis : au-delà, c'est que la compression ne marche plus. */
@@ -29,6 +31,8 @@ async function journey(page: Page, otherPage: Page, thirdPage: Page): Promise<vo
   await expect(heading(page, 'Zoé')).toBeVisible();
   await expect(heading(thirdPage, 'Léa')).toBeVisible();
   await expect(otherPage.getByRole('link', { name: 'Zoé' })).toBeVisible();
+  await say(page, 'coucou');
+  await expect(log(thirdPage).getByText('coucou')).toBeVisible();
 
   await page.goto('/#recuperation');
   await field(page, 'Ton code de secours').fill(code);

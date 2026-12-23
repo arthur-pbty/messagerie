@@ -117,6 +117,31 @@ export const text = {
     empty: "Il n'y a encore personne ici. Ajoute quelqu'un pour commencer à discuter.",
     add: 'Ajouter un ami',
     account: 'Mon compte',
+    unread: (count: number) => (count === 1 ? '1 message non lu' : `${count} messages non lus`),
+    refused: 'Message pas envoyé',
+    choose: 'Choisis une discussion.',
+  },
+
+  offline: 'Pas de connexion',
+
+  conversation: {
+    card: 'Fiche',
+    messages: 'Messages',
+    me: 'Toi',
+    empty: 'Vous êtes amis. Écris le premier message.',
+    older: 'Messages plus anciens',
+    retry: 'Réessayer',
+    down: 'Revenir en bas',
+    arrived: 'Nouveau message',
+    write: 'Ton message',
+    send: 'Envoyer',
+    waiting: 'Partira dès que la connexion revient',
+    refused: "Pas envoyé : vous n'êtes plus amis.",
+    discard: 'Effacer',
+    removed: "Vous n'êtes plus amis. Tu peux relire la discussion, mais plus y écrire.",
+    deleted: "Ce compte n'existe plus. Tu peux relire la discussion, mais plus y écrire.",
+    unknown: "Ce message demande une version plus récente de l'app.",
+    unreadable: 'Ce message est illisible.',
   },
 
   add: {

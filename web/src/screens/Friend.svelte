@@ -19,7 +19,7 @@
   const rename = () => session.setNickname(conversation.id, nickname.trim() || null);
 </script>
 
-<a href="#accueil">{text.back}</a>
+<a href="#discussion/{conversation.id}">{text.back}</a>
 <Title text={name} tab={text.friend.tab} />
 <dl>
   {#if conversation.nickname}

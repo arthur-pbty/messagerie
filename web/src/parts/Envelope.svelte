@@ -2,7 +2,16 @@
   import { WIDTH, HEIGHT, draw, tiles } from '../lib/lining.ts';
   import { EXAMPLE_ID } from '../lib/messages.ts';
 
-  let { id = EXAMPLE_ID, open, mixing }: { id?: string; open: boolean; mixing: boolean } = $props();
+  let {
+    id = EXAMPLE_ID,
+    size,
+    mixing,
+  }: {
+    id?: string | undefined;
+    /** `list` est petit seulement quand la liste est à côté d'une discussion. */
+    size: 'open' | 'closed' | 'list' | 'small';
+    mixing: boolean;
+  } = $props();
 
   const STEP_MILLISECONDS = 40;
   const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -26,7 +35,7 @@
   });
 </script>
 
-<div class={['flap', { open }]} aria-hidden="true">
+<div class={['flap', size]} aria-hidden="true">
   <svg width="100%" height="100%">
     <pattern id="lining" x="50%" width={WIDTH} height={HEIGHT} patternUnits="userSpaceOnUse">
       <path d={draw(shown)} />
@@ -37,6 +46,7 @@
 
 <style>
   .flap {
+    flex: none;
     --height: 7rem;
     --glue: 0.6rem;
     --fold: calc(var(--height) * 0.42);
@@ -48,6 +58,18 @@
 
   .open {
     --height: clamp(10rem, 30vh, 17rem);
+  }
+
+  .small {
+    --height: 3rem;
+    --glue: 0.35rem;
+  }
+
+  @media (min-width: 50rem) {
+    .list {
+      --height: 3rem;
+      --glue: 0.35rem;
+    }
   }
 
   svg {

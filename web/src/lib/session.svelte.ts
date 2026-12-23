@@ -27,6 +27,13 @@ export class Session {
   stage = $state<'opening' | 'ready' | 'elsewhere' | 'unavailable'>('opening');
   account = $state.raw<Account | null>(null);
   conversations = $state.raw<Conversation[]>([]);
+  /** `false` : le serveur ne répond plus. L'app réessaie toute seule. */
+  online = $state(true);
+  /** En secondes depuis 1970, à jour chaque fois que quelque chose change. */
+  now = $state(Date.now() / 1_000);
+  readonly unread = $derived(this.conversations.reduce((sum, { unread }) => sum + unread, 0));
+  /** Ce qui est écrit et pas encore envoyé, par discussion. */
+  readonly drafts = new Map<string, string>();
   invitation = $state.raw<Invitation | null>(null);
   accepting = $state(false);
   route = $state('');
@@ -39,6 +46,7 @@ export class Session {
   #secret: string | undefined;
   /** La personne quitte ce compte elle-même. */
   #leaving = false;
+  readonly #listeners = new Set<(news: News) => void>();
   #client: Client | undefined;
   #waiting: Opened | undefined;
 
@@ -91,6 +99,9 @@ export class Session {
   /** Le noyau parle dès l'ouverture, puis chaque fois que quelque chose change. */
   #heard(news: News): void {
     this.conversations = news.conversations;
+    this.online = news.online;
+    this.now = Date.now() / 1_000;
+    for (const listener of this.#listeners) listener(news);
     // Sans compte, c'est l'écran en cours qui décide quand entrer.
     if (!this.account) return;
     if (news.account) this.account = news.account;
@@ -99,9 +110,14 @@ export class Session {
 
   /** Cet appareil a été déconnecté depuis un autre. */
   #revoked(): void {
-    this.account = null;
-    this.#go('#connexion');
+    this.#forget('#connexion');
     this.notice = messageFor('session_revoked', 'other');
+  }
+
+  #forget(route: Route): void {
+    this.account = null;
+    this.drafts.clear();
+    this.#go(route);
   }
 
   async register(name: string, password: string): Promise<Account> {
@@ -145,8 +161,7 @@ export class Session {
     } finally {
       this.#leaving = false;
     }
-    this.account = null;
-    this.#go('');
+    this.#forget('');
   }
 
   enter(account: Account, route: Route = ''): void {
@@ -230,6 +245,19 @@ export class Session {
     // Ailleurs, la personne fait déjà autre chose.
     if (this.route === '#ami') this.#go(route);
   }
+
+  /** Rend de quoi arrêter. */
+  listen(listener: (news: News) => void): () => void {
+    this.#listeners.add(listener);
+    return () => void this.#listeners.delete(listener);
+  }
+
+  messages = (id: string, before?: number) => this.#ask((client) => client.messages(id, before));
+  send = (id: string, text: string) => this.#ask((client) => client.send(id, text));
+  discard = (id: string, message: string) => this.#ask((client) => client.discard(id, message));
+
+  /** Un échec se rattrape à la nouveauté suivante. */
+  markRead = (id: string) => this.#ask((client) => client.markRead(id)).catch(codeOf);
 
   setNickname = (id: string, nickname: string | null) =>
     this.#ask((client) => client.setNickname(id, nickname));

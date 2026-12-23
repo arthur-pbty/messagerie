@@ -126,6 +126,8 @@ async function answer({ id, method, args }: Call): Promise<void> {
     // Le noyau lance des codes. Le reste est un bug, ou un navigateur trop ancien.
     if (typeof error !== 'string') console.error(error);
     answer = { id, error: typeof error === 'string' ? error : 'unavailable' };
+    // L'attente en cours ne sait peut-être pas encore que le réseau est tombé.
+    if (error === 'network') pause.abort();
   }
   // D'abord ce qui a changé : l'écran est à jour quand la réponse arrive.
   if (core) publish();

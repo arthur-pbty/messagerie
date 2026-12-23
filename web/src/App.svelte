@@ -1,9 +1,11 @@
 <script lang="ts">
   import { text } from './lib/messages.ts';
   import { Session } from './lib/session.svelte.ts';
+  import { setUnread } from './lib/unread.ts';
   import Envelope from './parts/Envelope.svelte';
   import Account from './screens/Account.svelte';
   import AddFriend from './screens/AddFriend.svelte';
+  import Conversation from './screens/Conversation.svelte';
   import Conversations from './screens/Conversations.svelte';
   import DeleteAccount from './screens/DeleteAccount.svelte';
   import Elsewhere from './screens/Elsewhere.svelte';
@@ -18,6 +20,7 @@
   import Welcome from './screens/Welcome.svelte';
 
   const session = new Session();
+  setUnread(() => session.unread);
   void session.open();
 
   const conversation = $derived.by(() => {
@@ -31,7 +34,7 @@
     if (session.route === '#recuperation') return 'recover';
     if (session.route === '#ami' && session.invitation) return 'invited';
     if (session.account) {
-      if (conversation) return 'friend';
+      if (conversation) return session.route.endsWith('/fiche') ? 'friend' : 'conversation';
       if (session.route === '#ajouter') return 'addFriend';
       if (session.route === '#compte') return 'account';
       if (session.route === '#compte/code') return 'renewCode';
@@ -43,9 +46,16 @@
     return 'welcome';
   });
 
+  /** Sur un grand écran, la liste reste à côté de la discussion. */
+  const beside = $derived(
+    screen === 'conversation' ||
+      screen === 'friend' ||
+      (screen === 'conversations' && session.conversations.length > 0),
+  );
+
   /** L'enveloppe est celle de la personne dont parle l'écran. */
   const owner = $derived.by(() => {
-    if (screen === 'friend') return conversation?.friend;
+    if (screen === 'conversation' || screen === 'friend') return conversation?.friend;
     if (screen === 'invited' && session.invitation?.state === 'open') {
       return session.invitation.from.id;
     }
@@ -55,36 +65,58 @@
 
 <svelte:window onhashchange={() => session.navigated()} />
 
-<Envelope
-  id={owner}
-  mixing={session.busy || session.accepting || session.invitation?.state === 'opening'}
-  open={screen === 'opening' || screen === 'welcome' || screen === 'invited'}
-/>
-<main>
-  <p role="status" class={['notice', { hidden: !session.notice }]}>{session.notice}</p>
-  {#if session.account?.unsaved}<p role="alert" class="notice">{text.unsaved}</p>{/if}
-  {#if session.account?.recoveryInDoubt && (screen === 'conversations' || screen === 'account')}
-    <p role="alert" class="notice">
-      {text.recoveryInDoubt} <a href="#compte/code">{text.account.renewCode}</a>
-    </p>
-  {/if}
-  {#if screen === 'welcome'}<Welcome />
-  {:else if screen === 'signUp'}<SignUp {session} />
-  {:else if screen === 'saveCode'}<SaveCode {session} />
-  {:else if screen === 'login'}<Login {session} />
-  {:else if screen === 'recover'}<Recover {session} />
-  {:else if screen === 'invited'}<Invited {session} invitation={session.invitation!} />
-  {:else if screen === 'conversations'}<Conversations {session} />
-  {:else if screen === 'addFriend'}<AddFriend {session} />
-  {:else if screen === 'friend'}
-    {#key conversation!.id}<Friend {session} conversation={conversation!} />{/key}
-  {:else if screen === 'account'}<Account {session} />
-  {:else if screen === 'renewCode'}<RenewCode {session} />
-  {:else if screen === 'deleteAccount'}<DeleteAccount {session} />
-  {:else if screen === 'elsewhere'}<Elsewhere {session} />
-  {:else if screen === 'unavailable'}<Unavailable />
-  {/if}
-</main>
+<div class={{ beside }}>
+  <Envelope
+    id={owner}
+    mixing={session.busy || session.accepting || session.invitation?.state === 'opening'}
+    size={screen === 'conversation'
+      ? 'small'
+      : beside
+        ? 'list'
+        : screen === 'opening' || screen === 'welcome' || screen === 'invited'
+          ? 'open'
+          : 'closed'}
+  />
+  <main>
+    <p role="status" class={['notice', { hidden: !session.notice }]}>{session.notice}</p>
+    {#if session.account?.unsaved}<p role="alert" class="notice">{text.unsaved}</p>{/if}
+    {#if session.account?.recoveryInDoubt && (screen === 'conversations' || screen === 'account')}
+      <p role="alert" class="notice">
+        {text.recoveryInDoubt} <a href="#compte/code">{text.account.renewCode}</a>
+      </p>
+    {/if}
+    {#if beside}
+      <div class="panes">
+        <div class={['pane', 'list', { covered: conversation }]}>
+          <Conversations {session} open={conversation?.id} />
+        </div>
+        <div class={['pane', { covered: !conversation }]}>
+          {#if !conversation}<p class="soft">{text.conversations.choose}</p>
+          {:else}
+            {#key `${conversation.id} ${screen}`}
+              {#if screen === 'friend'}
+                <div class="page"><Friend {session} {conversation} /></div>
+              {:else}<Conversation {session} {conversation} />{/if}
+            {/key}
+          {/if}
+        </div>
+      </div>
+    {:else if screen === 'conversations'}<Conversations {session} />
+    {:else if screen === 'welcome'}<Welcome />
+    {:else if screen === 'signUp'}<SignUp {session} />
+    {:else if screen === 'saveCode'}<SaveCode {session} />
+    {:else if screen === 'login'}<Login {session} />
+    {:else if screen === 'recover'}<Recover {session} />
+    {:else if screen === 'invited'}<Invited {session} invitation={session.invitation!} />
+    {:else if screen === 'addFriend'}<AddFriend {session} />
+    {:else if screen === 'account'}<Account {session} />
+    {:else if screen === 'renewCode'}<RenewCode {session} />
+    {:else if screen === 'deleteAccount'}<DeleteAccount {session} />
+    {:else if screen === 'elsewhere'}<Elsewhere {session} />
+    {:else if screen === 'unavailable'}<Unavailable />
+    {/if}
+  </main>
+</div>
 
 <style>
   main {
@@ -104,5 +136,77 @@
   .hidden {
     margin: 0;
     padding: 0;
+  }
+
+  /* L'app remplit alors l'écran : la liste et la discussion défilent chacune
+     de leur côté. */
+  .beside,
+  .beside main {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .beside {
+    height: 100dvh;
+  }
+
+  .beside main {
+    flex: 1;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .beside .notice:not(.hidden) {
+    margin: 0.75rem 1.25rem;
+  }
+
+  .panes {
+    display: grid;
+    flex: 1;
+    grid-template-columns: 100%;
+    grid-template-rows: 100%;
+    min-height: 0;
+  }
+
+  .pane {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow-y: auto;
+  }
+
+  .list,
+  .page {
+    padding: 1.25rem 1.25rem 3rem;
+  }
+
+  .pane > p {
+    margin: auto;
+  }
+
+  @media (max-width: 49.99rem) {
+    .covered {
+      display: none;
+    }
+  }
+
+  @media (min-width: 50rem) {
+    .panes {
+      grid-template-columns: minmax(18rem, 24rem) 1fr;
+    }
+
+    .list {
+      border-right: 1px solid var(--line);
+    }
+
+    .page {
+      box-sizing: border-box;
+      width: 100%;
+      max-width: 30rem;
+      margin: 0 auto;
+    }
   }
 </style>

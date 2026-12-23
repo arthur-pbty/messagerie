@@ -1,24 +1,58 @@
 <script lang="ts">
-  import { nameOf } from '../lib/friends.ts';
+  import type { Message } from '../core/types.ts';
+  import { shortDate } from '../lib/dates.ts';
+  import { isAmbiguous, nameOf } from '../lib/friends.ts';
   import { text } from '../lib/messages.ts';
   import type { Session } from '../lib/session.svelte.ts';
   import Portrait from '../parts/Portrait.svelte';
   import Title from '../parts/Title.svelte';
 
-  let { session }: { session: Session } = $props();
+  /** `open` : l'ID de la discussion ouverte à côté. */
+  let { session, open }: { session: Session; open?: string | undefined } = $props();
+
+  function preview({ kind, state, fromMe, text: written }: Message): string {
+    if (state === 'refused') return text.conversations.refused;
+    if (kind !== 'text') return text.conversation[kind];
+    return fromMe ? `${text.conversation.me} : ${written}` : written;
+  }
 </script>
 
 <header>
-  <Title text={text.conversations.title} />
+  {#if open}<h2>{text.conversations.title}</h2>
+  {:else}<Title text={text.conversations.title} tab="" />{/if}
   <a href="#compte">{text.conversations.account}</a>
 </header>
+{#if !session.online && !open}<p class="soft late">{text.offline}</p>{/if}
 {#if session.conversations.length}
   <ul>
     {#each session.conversations as conversation (conversation.id)}
       <li>
-        <a href="#discussion/{conversation.id}">
+        <a
+          href="#discussion/{conversation.id}"
+          class={{ unread: conversation.unread }}
+          aria-current={conversation.id === open ? 'page' : undefined}
+        >
           <Portrait id={conversation.friend} />
-          <strong>{nameOf(conversation)}</strong>
+          <span class="who">
+            <strong>{nameOf(conversation)}</strong>
+            {#if isAmbiguous(conversation, session.conversations)}
+              <span class="soft">{conversation.friend}</span>
+            {/if}
+            {#if conversation.last}<span class="preview">{preview(conversation.last)}</span>{/if}
+          </span>
+          <span class="when">
+            {#if conversation.last?.at}
+              <span>{shortDate(conversation.last.at, session.now)}</span>
+            {/if}
+            {#if conversation.unread}
+              <mark>
+                <span aria-hidden="true">{conversation.unread}</span>
+                <span class="visually-hidden">
+                  {text.conversations.unread(conversation.unread)}
+                </span>
+              </mark>
+            {/if}
+          </span>
         </a>
       </li>
     {/each}
@@ -37,6 +71,20 @@
     gap: 0 1rem;
     align-items: baseline;
     justify-content: space-between;
+  }
+
+  /* À côté d'une discussion, le titre garde la même taille, ouverte ou non. */
+  @media (min-width: 50rem) {
+    header :global(h1),
+    h2 {
+      margin: 0 0 0.5rem;
+      font-size: 1.35rem;
+      line-height: 1.25;
+    }
+  }
+
+  header + p {
+    margin: 0 0 0.5rem;
   }
 
   ul {
@@ -58,12 +106,54 @@
     text-decoration: none;
   }
 
-  li a:hover strong {
+  li a:hover strong,
+  [aria-current] strong {
     text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.2em;
+  }
+
+  .who {
+    display: grid;
+    flex: 1;
+    min-width: 0;
   }
 
   strong {
-    min-width: 0;
     font-size: 1.2rem;
+    line-height: 1.3;
+  }
+
+  .preview {
+    overflow: hidden;
+    color: var(--ink-soft);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .unread .preview {
+    color: inherit;
+    font-weight: 650;
+  }
+
+  .when {
+    display: grid;
+    flex: none;
+    gap: 0.25rem;
+    justify-items: end;
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  mark {
+    position: relative;
+    min-width: 1.1em;
+    padding: 0.05em 0.4em;
+    background: var(--marker);
+    color: var(--on-marker);
+    font-size: 1rem;
+    font-weight: 700;
+    text-align: center;
   }
 </style>

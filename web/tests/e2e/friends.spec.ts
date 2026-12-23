@@ -32,10 +32,11 @@ async function fillSignUp(page: Page, name: string): Promise<void> {
 
 const friend = (page: Page, name: string) => page.getByRole('listitem').filter({ hasText: name });
 
-/** L'écran de l'ami, puis sa fiche. */
+/** La fiche de l'ami, depuis l'accueil. */
 async function openCard(page: Page, name: string): Promise<void> {
   await page.goto('/');
   await friend(page, name).getByRole('link').click();
+  await link(page, 'Fiche').click();
   await expect(heading(page, name)).toBeVisible();
 }
 
@@ -57,7 +58,8 @@ test('a link makes two people friends', async ({ page, otherPage }) => {
   await expect(heading(otherPage, 'Léa')).toBeVisible();
   await expect(heading(page, 'Zoé')).toBeVisible();
   for (const [person, other] of [[page, 'Zoé'], [otherPage, 'Léa']] as const) {
-    await link(person, 'Retour').first().click();
+    await person.setViewportSize({ width: 390, height: 740 });
+    await link(person, 'Retour').click();
     await atHome(person);
     await expect(friend(person, other)).toBeVisible();
     await expect(person.getByText(NOBODY)).toBeHidden();
@@ -404,12 +406,17 @@ test('usable at 360 px and with keyboard only', async ({ page, otherPage }) => {
   await fits(otherPage);
   await tabTo(button(otherPage, 'Accepter'));
   await otherPage.keyboard.press('Enter');
-  await expect(heading(otherPage, longName)).toBeFocused();
-  await expect(heading(page, 'Zoé')).toBeFocused();
+  await expect(heading(otherPage, longName)).toBeVisible();
+  await expect(field(otherPage, 'Ton message')).toBeFocused();
+  await expect(field(page, 'Ton message')).toBeFocused();
   await otherPage.goto('/');
   await expect(friend(otherPage, longName)).toBeVisible();
   await fits(otherPage);
   await tabTo(friend(otherPage, longName).getByRole('link'));
+  await otherPage.keyboard.press('Enter');
+  await expect(field(otherPage, 'Ton message')).toBeFocused();
+  await fits(otherPage);
+  await tabTo(link(otherPage, 'Fiche'));
   await otherPage.keyboard.press('Enter');
   await expect(heading(otherPage, longName)).toBeFocused();
   await fits(otherPage);

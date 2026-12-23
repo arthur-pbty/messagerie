@@ -134,6 +134,17 @@ a {
   margin: 2rem 0 0;
 }
 
+/* Pour ce qui ne vaut la peine d'être lu que si cela dure. */
+.late {
+  animation: appear 0s 1.5s backwards;
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

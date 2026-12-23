@@ -1,3 +1,4 @@
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 import { block, blocked, hold, isHeld, requested, unblock } from './tests/core/network.ts';
@@ -9,6 +10,8 @@ process.env.MESSAGERIE_LISTEN ??= await freeAddress();
 let requests = 0;
 
 export default defineConfig({
+  // Pour les fichiers `.svelte.ts`.
+  plugins: [svelte()],
   server: {
     proxy: {
       '/v1': {

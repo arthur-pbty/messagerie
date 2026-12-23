@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { draw, tiles } from '../../src/lib/lining.ts';
+import { dayOf, shortDate } from '../../src/lib/dates.ts';
 import { lastSeen, messageFor } from '../../src/lib/messages.ts';
 
 /** Les valeurs de `Error::code` en Rust, et les deux que le navigateur ajoute. */
@@ -61,4 +62,20 @@ test('each ID draws its own lining', () => {
   expect(new Set(drawings).size).toBe(ids.length);
   expect(draw(tiles('K7Q4-9MTX'))).toBe(drawings[0]);
   expect(tiles('K7Q4-9MTX')).toHaveLength(40);
+});
+
+/** Le mercredi 23 décembre 2026 à 14 h 05, ici. */
+const NOW = new Date(2026, 11, 23, 14, 5).getTime() / 1000;
+
+test.each([
+  [new Date(2026, 11, 23, 0, 0), "Aujourd'hui", '00:00'],
+  [new Date(2026, 11, 23, 14, 6), "Aujourd'hui", '14:06'],
+  [new Date(2026, 11, 22, 23, 59), 'Hier', 'hier'],
+  [new Date(2026, 11, 17, 8, 30), 'Jeudi', 'jeudi'],
+  [new Date(2026, 11, 16, 8, 30), 'Mercredi 16 décembre', '16 déc.'],
+  [new Date(2026, 0, 1, 8, 30), 'Jeudi 1 janvier', '1 janv.'],
+  [new Date(2025, 11, 31, 8, 30), '31 décembre 2025', '31/12/2025'],
+])('%s is « %s », or « %s » in the list', (date, day, short) => {
+  expect(dayOf(date.getTime() / 1000, NOW)).toBe(day);
+  expect(shortDate(date.getTime() / 1000, NOW)).toBe(short);
 });
