@@ -11,6 +11,7 @@ const CODES = [
   'password_only_name',
   'invalid_account_id',
   'invalid_recovery_code',
+  'invalid_message',
   'invalid_credentials',
   'session_revoked',
   'expired',

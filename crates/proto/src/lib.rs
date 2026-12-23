@@ -11,5 +11,5 @@ mod vault;
 
 pub use bytes::{Bytes, Fixed};
 pub use device::DeviceCertificate;
-pub use ids::{AccountId, DeviceId, InvalidId};
+pub use ids::{AccountId, ConversationId, DeviceId, InvalidId, InvitationId, MessageId};
 pub use vault::SealedVault;

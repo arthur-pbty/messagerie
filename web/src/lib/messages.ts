@@ -109,6 +109,7 @@ const errors: Record<string, string> = {
   invalid_account_id: `Ça ne ressemble pas à un ID. Ton ID a 8 caractères, comme ${EXAMPLE_ID}. Tu le trouves dans l'app sur un autre appareil, ou là où tu as noté ton code de secours.`,
   invalid_recovery_code:
     "Ce code n'est pas complet, ou un caractère est faux. Il en a 24, sans la lettre O ni le chiffre 0.",
+  invalid_message: 'Un message fait de 1 à 4 000 caractères.',
   invalid_credentials: `ID ou mot de passe incorrect. L'ID n'est pas ton nom : il ressemble à ${EXAMPLE_ID}.`,
   session_revoked: 'Cet appareil a été déconnecté. Reconnecte-toi pour continuer.',
   expired: 'Ça a pris trop de temps. Réessaie.',

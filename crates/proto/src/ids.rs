@@ -1,10 +1,11 @@
-//! Identifiants des comptes et des appareils.
+//! Identifiants : comptes, appareils, discussions, messages et liens d'ami.
 
 use std::{fmt, str::FromStr};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::{RngCore, rngs::OsRng};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::code;
 
@@ -12,7 +13,7 @@ use crate::code;
 ///
 /// Il contient toujours au moins deux chiffres : un prénom tapé à sa place ne
 /// peut donc pas passer pour un ID.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct AccountId([u8; 8]);
 
@@ -49,36 +50,79 @@ impl fmt::Display for AccountId {
     }
 }
 
-/// Identifiant d'un appareil, tiré au hasard par l'appareil lui-même.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct DeviceId([u8; 16]);
+macro_rules! sixteen_bytes {
+    ($($(#[$doc:meta])* $id:ident),+ $(,)?) => {$(
+        $(#[$doc])*
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[serde(try_from = "String", into = "String")]
+        pub struct $id([u8; 16]);
+
+        impl $id {
+            pub fn from_bytes(bytes: [u8; 16]) -> Self {
+                Self(bytes)
+            }
+
+            pub fn as_bytes(&self) -> &[u8; 16] {
+                &self.0
+            }
+        }
+
+        impl FromStr for $id {
+            type Err = InvalidId;
+
+            fn from_str(text: &str) -> Result<Self, InvalidId> {
+                let bytes = URL_SAFE_NO_PAD.decode(text).map_err(|_| InvalidId)?;
+                bytes.try_into().map(Self).map_err(|_| InvalidId)
+            }
+        }
+
+        impl fmt::Display for $id {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(&URL_SAFE_NO_PAD.encode(self.0))
+            }
+        }
+    )+};
+}
+
+sixteen_bytes!(
+    /// Tiré au hasard par l'appareil lui-même.
+    DeviceId,
+    /// Le même des deux côtés, et le même si deux personnes redeviennent amies.
+    ConversationId,
+    /// Tiré au hasard par l'appareil qui écrit : renvoyé après une coupure, un
+    /// message se reconnaît.
+    MessageId,
+    /// Dérivé du secret d'un lien d'ami. Il ne permet pas de retrouver ce secret.
+    InvitationId,
+);
 
 impl DeviceId {
     pub fn random() -> Self {
-        let mut bytes = [0; 16];
-        OsRng.fill_bytes(&mut bytes);
-        Self(bytes)
-    }
-
-    pub fn as_bytes(&self) -> &[u8; 16] {
-        &self.0
+        Self(random_bytes())
     }
 }
 
-impl FromStr for DeviceId {
-    type Err = InvalidId;
-
-    fn from_str(text: &str) -> Result<Self, InvalidId> {
-        let bytes = URL_SAFE_NO_PAD.decode(text).map_err(|_| InvalidId)?;
-        bytes.try_into().map(Self).map_err(|_| InvalidId)
+impl MessageId {
+    pub fn random() -> Self {
+        Self(random_bytes())
     }
 }
 
-impl fmt::Display for DeviceId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&URL_SAFE_NO_PAD.encode(self.0))
+impl ConversationId {
+    pub fn between(a: &AccountId, b: &AccountId) -> Self {
+        let hash = Sha256::new()
+            .chain_update(b"messagerie/v1/conversation\0")
+            .chain_update(a.min(b).as_bytes())
+            .chain_update(a.max(b).as_bytes())
+            .finalize();
+        Self(std::array::from_fn(|index| hash[index]))
     }
+}
+
+fn random_bytes() -> [u8; 16] {
+    let mut bytes = [0; 16];
+    OsRng.fill_bytes(&mut bytes);
+    bytes
 }
 
 /// Le texte n'est pas un identifiant.
@@ -117,7 +161,7 @@ macro_rules! text_conversions {
     )+};
 }
 
-text_conversions!(AccountId, DeviceId);
+text_conversions!(AccountId, DeviceId, ConversationId, MessageId, InvitationId);
 
 #[cfg(test)]
 mod tests {
@@ -156,5 +200,15 @@ mod tests {
         assert_eq!(device.as_bytes(), &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
         assert_eq!(serde_json::to_string(&device).unwrap(), "\"AAECAwQFBgcICQoLDA0ODw\"");
         assert!("AAECAw".parse::<DeviceId>().is_err());
+    }
+
+    #[test]
+    fn both_sides_find_the_same_conversation() {
+        let [lea, zoe, max] = ["K7Q4-9MTX", "2345-6789", "2345-678A"].map(|id| id.parse().unwrap());
+        let conversation = ConversationId::between(&lea, &zoe);
+        assert_eq!(conversation, ConversationId::between(&zoe, &lea));
+        // Calculé à part, en Python.
+        assert_eq!(conversation.to_string(), "_sOXd1MdDeAVZ6Bf7-Luhg");
+        assert_ne!(conversation, ConversationId::between(&lea, &max));
     }
 }

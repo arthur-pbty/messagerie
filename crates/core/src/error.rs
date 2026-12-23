@@ -12,6 +12,8 @@ pub enum Error {
     InvalidAccountId,
     #[error("code de secours mal formé")]
     InvalidRecoveryCode,
+    #[error("message vide ou trop long")]
+    InvalidMessage,
     /// Mauvais mot de passe, mauvais code ou compte inconnu : on ne dit pas lequel.
     #[error("identifiants incorrects")]
     InvalidCredentials,
@@ -42,6 +44,7 @@ impl Error {
             Self::WeakPassword(WeakPassword::OnlyName) => "password_only_name",
             Self::InvalidAccountId => "invalid_account_id",
             Self::InvalidRecoveryCode => "invalid_recovery_code",
+            Self::InvalidMessage => "invalid_message",
             Self::InvalidCredentials => "invalid_credentials",
             Self::SessionRevoked => "session_revoked",
             Self::Expired => "expired",
