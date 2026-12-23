@@ -6,10 +6,16 @@ mod sync;
 
 pub use self::{messages::Page, sync::Update};
 
+use messagerie_proto::api::ErrorCode;
+
 use self::friends::Friends;
 use crate::{
-    Device, DeviceState, Error, Record, Storage, Transport, Waiter, account, device,
-    invitation::Pending, sealed::encode,
+    Device, DeviceState, Error, Record, Storage, Transport, Waiter,
+    account::{self, Renewal},
+    device,
+    invitation::Pending,
+    sealed::encode,
+    transport::Failed,
 };
 
 const STATE: &str = "state";
@@ -116,6 +122,58 @@ impl<T: Transport, S: Storage> Client<T, S> {
             account::recover(&self.transport, account_id, code, new_password, device_name).await?;
         self.enter(state).await;
         Ok(())
+    }
+
+    /// Efface le compte partout, pour toujours. Si la réponse se perd, le compte
+    /// reste affiché : la demande suivante apprendra qu'il n'existe plus.
+    pub async fn delete_account(&mut self, password: &str) -> Result<(), Error> {
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let deleted = account::delete(&self.transport, state, password).await;
+        self.forget_if_revoked(deleted).await?;
+        self.invitation = None;
+        self.forget().await;
+        Ok(())
+    }
+
+    /// Remplace le code de secours. Le nouveau est dans `unconfirmed_code`.
+    pub async fn renew_recovery_code(&mut self, password: &str) -> Result<(), Error> {
+        self.save().await;
+        let state = self.state.as_mut().ok_or(Error::SessionRevoked)?;
+        let renewal = Renewal::prepare(&self.transport, state, password).await?;
+
+        // Noté avant l'envoi : si l'app s'arrête en route, la personne ne doit
+        // pas compter sur un code qui ne marche peut-être plus.
+        let code = state.unconfirmed_code.take();
+        let in_doubt = std::mem::replace(&mut state.recovery_in_doubt, true);
+        self.changed(Change::State).await;
+        let sent = if self.unsaved() { None } else { Some(self.send_renewal(&renewal).await) };
+
+        let state = self.state.as_mut().ok_or(Error::SessionRevoked)?;
+        let result = match sent {
+            Some(Ok(())) => {
+                state.unconfirmed_code = Some(renewal.code);
+                state.recovery_in_doubt = false;
+                Ok(())
+            }
+            // Le serveur l'a peut-être fait quand même.
+            Some(Err(
+                failed @ (Failed::Network
+                | Failed::Unreadable
+                | Failed::Refused(ErrorCode::Internal)),
+            )) => return Err(failed.into()),
+            refused => {
+                state.unconfirmed_code = code;
+                state.recovery_in_doubt = in_doubt;
+                Err(refused.and_then(Result::err).map_or(Error::Storage, Error::from))
+            }
+        };
+        self.changed(Change::State).await;
+        self.forget_if_revoked(result).await
+    }
+
+    async fn send_renewal(&self, renewal: &Renewal) -> Result<(), Failed> {
+        let state = self.state.as_ref().ok_or(Failed::Refused(ErrorCode::SessionRevoked))?;
+        renewal.send(&self.transport, state).await
     }
 
     /// Les appareils connectés : celui-ci d'abord, puis du plus récent au plus ancien.

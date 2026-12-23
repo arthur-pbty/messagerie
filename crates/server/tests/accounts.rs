@@ -6,11 +6,12 @@ mod support;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use messagerie_core::{
-    Device, DeviceKeys, DeviceState, Error, Method, RecoveryCode, Request, Transport, Vault,
-    devices, disconnect, login, recover, register,
+    Body, Client, Device, DeviceKeys, DeviceState, Error, Message, Method, RecoveryCode, Request,
+    SendState, Status, Transport, Vault, devices, disconnect, login, recover, register,
 };
+use messagerie_proto::ConversationId;
 use serde_json::{Value, json};
-use support::{Cut, InProcess, Journal, Recording, Tampers, TestServer, Waits};
+use support::{Cut, Disk, InProcess, Journal, Recording, Tampers, TestServer, Waits, open};
 
 const PASSWORD: &str = "trois chats dorment";
 const NEW_PASSWORD: &str = "quatre chiens courent";
@@ -684,4 +685,279 @@ fn decode_strings(value: &Value, decoded: &mut Vec<u8>) {
 
 fn contains(haystack: &[u8], needle: &str) -> bool {
     haystack.windows(needle.len()).any(|window| window == needle.as_bytes())
+}
+
+/// L'app d'une personne qui vient de créer son compte.
+async fn person(server: &TestServer, name: &str) -> (Client<InProcess, Disk>, Disk) {
+    let disk = Disk::default();
+    let mut app = open(server.visitor("203.0.113.1"), &disk).await;
+    app.register(name, PASSWORD, LINUX).await.unwrap();
+    (app, disk)
+}
+
+async fn sync(app: &mut Client<InProcess, Disk>) -> Vec<Message> {
+    let mut messages = Vec::new();
+    loop {
+        let update = app.sync().await.unwrap();
+        messages.extend(update.messages.into_iter().map(|(_, message)| message));
+        if !update.more {
+            return messages;
+        }
+    }
+}
+
+/// Les deux deviennent amis, et l'invité écrit « coucou ».
+async fn talk(
+    inviter: &mut Client<InProcess, Disk>,
+    invited: &mut Client<InProcess, Disk>,
+) -> ConversationId {
+    let secret = inviter.invite().await.unwrap().secret;
+    invited.open_invitation(&secret).await.unwrap();
+    let id = invited.accept_invitation().await.unwrap();
+    invited.compose(&id, "coucou").await.unwrap();
+    for _ in 0..3 {
+        sync(invited).await;
+        sync(inviter).await;
+    }
+    id
+}
+
+fn count(server: &TestServer, table: &str, account: &str) -> i64 {
+    let column = if table == "accounts" { "id" } else { "account_id" };
+    let sql = format!("SELECT count(*) FROM {table} WHERE {column} = ?1");
+    server.database().query_row(&sql, [account], |row| row.get(0)).unwrap()
+}
+
+#[tokio::test]
+async fn deleting_needs_the_password() {
+    let server = TestServer::start();
+    let (mut lea, _) = person(&server, "Léa").await;
+    let (id, code) = id_and_code(lea.account().unwrap());
+    let refused = lea.delete_account("trois chats dormaient").await;
+    assert_eq!(refused, Err(Error::InvalidCredentials));
+    assert_eq!(lea.devices().await.unwrap().len(), 1);
+    let home = server.visitor("203.0.113.1");
+    assert!(login(&home, &id, PASSWORD, IPHONE).await.is_ok());
+    assert!(recover(&home, &id, &code, NEW_PASSWORD, IPHONE).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_deleted_account_is_gone() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let ((mut lea, disk), (mut zoe, _)) =
+        (person(&server, "Léa").await, person(&server, "Zoé").await);
+    talk(&mut zoe, &mut lea).await;
+    let unused_link = lea.invite().await.unwrap().secret;
+    let (mut noe, _) = person(&server, "Noé").await;
+    lea.open_invitation(&noe.invite().await.unwrap().secret).await.unwrap();
+    let (id, code) = id_and_code(lea.account().unwrap());
+    let mut tablet = open(home.clone(), &Disk::default()).await;
+    tablet.login(&id, PASSWORD, IPHONE).await.unwrap();
+    let tables = ["accounts", "devices", "invitations", "participants", "copies"];
+    for table in tables {
+        assert!(count(&server, table, &id) > 0, "{table}");
+    }
+
+    let recovering = Cut::new(home.clone(), "/v1/recover/finish", false);
+    recover(&recovering, &id, &code, NEW_PASSWORD, IPHONE).await.unwrap_err();
+
+    lea.delete_account(PASSWORD).await.unwrap();
+    assert!(lea.account().is_none());
+    assert!(disk.records().is_empty(), "rien ne reste sur l'appareil");
+    for table in tables {
+        assert_eq!(count(&server, table, &id), 0, "{table}");
+    }
+    assert_eq!(tablet.sync().await.err(), Some(Error::SessionRevoked));
+    let refused = login(&home, &id, PASSWORD, IPHONE).await.unwrap_err();
+    assert_eq!(refused, Error::InvalidCredentials);
+    let refused = recover(&home, &id, &code, NEW_PASSWORD, IPHONE).await.unwrap_err();
+    assert_eq!(refused, Error::InvalidCredentials);
+    let pending = recovering.lost.lock().unwrap().take().unwrap();
+    let refused = home.send(pending).await.unwrap();
+    assert_eq!((refused.status, support::code(&refused.body)), (410, "expired".into()));
+    let refused = zoe.open_invitation(&unused_link).await.err();
+    assert_eq!(refused, Some(Error::ExpiredInvitation));
+
+    noe.delete_account(PASSWORD).await.unwrap();
+    zoe.delete_account(PASSWORD).await.unwrap();
+    for table in ["conversations", "entries", "group_members", "copies", "participants"] {
+        let sql = format!("SELECT count(*) FROM {table}");
+        let left: i64 = server.database().query_row(&sql, [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 0, "{table}");
+    }
+}
+
+#[tokio::test]
+async fn friends_keep_the_conversation() {
+    let server = TestServer::start();
+    let ((mut lea, _), (mut zoe, _)) = (person(&server, "Léa").await, person(&server, "Zoé").await);
+    let id = talk(&mut zoe, &mut lea).await;
+    let (mut noe, _) = person(&server, "Noé").await;
+    let removed = talk(&mut noe, &mut lea).await;
+    lea.remove_friend(&removed).await.unwrap();
+    zoe.compose(&id, "tu es là ?").await.unwrap();
+    lea.delete_account(PASSWORD).await.unwrap();
+
+    let refused = sync(&mut zoe).await;
+    assert_eq!(refused.last().unwrap().state, SendState::Refused);
+    // Le refus ne dit pas pourquoi : c'est la liste, juste après, qui le dit.
+    sync(&mut zoe).await;
+    let shown = &zoe.conversations()[0];
+    assert_eq!((shown.name.as_str(), shown.status), ("Léa", Status::Deleted));
+    let page = zoe.messages(&id, None).await.unwrap();
+    assert!(matches!(&page.messages[0].body, Body::Text(text) if text == "coucou"));
+    assert_eq!(zoe.compose(&id, "allô").await.err(), Some(Error::NotFriends));
+    sync(&mut noe).await;
+    assert_eq!(noe.conversations()[0].status, Status::Deleted);
+
+    zoe.remove_friend(&id).await.unwrap();
+    sync(&mut zoe).await;
+    assert!(zoe.conversations().is_empty());
+}
+
+#[tokio::test]
+async fn a_new_code_replaces_the_old_one() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let (mut lea, _) = person(&server, "Léa").await;
+    let (id, old) = id_and_code(lea.account().unwrap());
+    lea.confirm_code().await;
+    let refused = lea.renew_recovery_code("trois chats dormaient").await;
+    assert_eq!(refused, Err(Error::InvalidCredentials));
+    assert!(!lea.account().unwrap().recovery_in_doubt);
+
+    // Quelqu'un a l'ancien code, et s'est arrêté juste avant de finir.
+    let intruder = Cut::new(server.visitor("198.51.100.1"), "/v1/recover/finish", false);
+    recover(&intruder, &id, &old, NEW_PASSWORD, LINUX).await.unwrap_err();
+
+    lea.renew_recovery_code(PASSWORD).await.unwrap();
+    let (_, new) = id_and_code(lea.account().unwrap());
+    assert_ne!(new, old);
+    let pending = intruder.lost.lock().unwrap().take().unwrap();
+    let refused = home.send(pending).await.unwrap();
+    assert_eq!((refused.status, support::code(&refused.body)), (410, "expired".into()));
+    let refused = recover(&home, &id, &old, NEW_PASSWORD, IPHONE).await.unwrap_err();
+    assert_eq!(refused, Error::InvalidCredentials);
+    assert!(login(&home, &id, PASSWORD, IPHONE).await.is_ok());
+    let recovered = recover(&home, &id, &new, NEW_PASSWORD, IPHONE).await.unwrap();
+    assert_eq!(recovered.name, "Léa");
+}
+
+#[tokio::test]
+async fn a_cut_during_the_change_is_remembered() {
+    for delivered in [false, true] {
+        let server = TestServer::start();
+        let home = server.visitor("203.0.113.1");
+        let (lea, disk) = person(&server, "Léa").await;
+        let (id, _) = id_and_code(lea.account().unwrap());
+
+        let train = Cut::new(home.clone(), "/v1/account/recovery", delivered);
+        let mut lea = open(train, &disk).await;
+        assert_eq!(lea.renew_recovery_code(PASSWORD).await, Err(Error::Network));
+        let mut lea = open(home.clone(), &disk).await;
+        let account = lea.account().unwrap();
+        assert!(account.recovery_in_doubt);
+        assert_eq!(account.unconfirmed_code, None, "ce code ne marche peut-être plus");
+
+        lea.renew_recovery_code(PASSWORD).await.unwrap();
+        let lea = open(home.clone(), &disk).await;
+        assert!(!lea.account().unwrap().recovery_in_doubt);
+        let (_, code) = id_and_code(lea.account().unwrap());
+        assert!(recover(&home, &id, &code, NEW_PASSWORD, IPHONE).await.is_ok());
+    }
+}
+
+#[tokio::test]
+async fn a_refused_change_keeps_the_old_code() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let (lea, disk) = person(&server, "Léa").await;
+    let (id, code) = id_and_code(lea.account().unwrap());
+
+    let edit = |body: &mut Value| body["ticket"] = json!(URL_SAFE_NO_PAD.encode([9; 32]));
+    let tampered = Tampers { inner: home.clone(), path: "/v1/account/recovery", edit };
+    let mut lea = open(tampered, &disk).await;
+    assert_eq!(lea.renew_recovery_code(PASSWORD).await, Err(Error::Expired));
+
+    // Sans pouvoir noter le doute, mieux vaut ne rien changer.
+    disk.refuse_writes(true);
+    let recording = Recording::new(home.clone());
+    let mut full = open(recording.clone(), &disk).await;
+    assert_eq!(full.renew_recovery_code(PASSWORD).await, Err(Error::Storage));
+    let sent = recording.exchanges();
+    assert!(sent.iter().all(|(request, _)| request.path != "/v1/account/recovery"));
+
+    for account in [lea.account().unwrap(), full.account().unwrap()] {
+        assert!(!account.recovery_in_doubt);
+        assert_eq!(id_and_code(account).1, code);
+    }
+    assert!(recover(&home, &id, &code, NEW_PASSWORD, IPHONE).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_ticket_only_serves_its_own_account() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let ((lea, _), (zoe, disk)) = (person(&server, "Léa").await, person(&server, "Zoé").await);
+    let (id, code) = id_and_code(lea.account().unwrap());
+
+    for path in ["/v1/account/delete", "/v1/account/recovery"] {
+        // Le mot de passe de Léa est vérifié, mais son ticket n'a pas servi.
+        let unused = Cut::new(home.clone(), "/v1/devices", false);
+        login(&unused, &id, PASSWORD, IPHONE).await.unwrap_err();
+        let unused = unused.lost.lock().unwrap().take().unwrap();
+        let ticket = serde_json::from_slice::<Value>(&unused.body).unwrap()["ticket"].clone();
+        let edit = move |body: &mut Value| body["ticket"] = ticket.clone();
+        let mut thief = open(Tampers { inner: home.clone(), path, edit }, &disk).await;
+        let refused = match path {
+            "/v1/account/delete" => thief.delete_account(PASSWORD).await,
+            _ => thief.renew_recovery_code(PASSWORD).await,
+        };
+        assert_eq!(refused, Err(Error::Expired), "{path}");
+    }
+    assert_eq!(count(&server, "accounts", &id), 1);
+    assert_eq!(count(&server, "accounts", &zoe.account().unwrap().account_id.to_string()), 1);
+    assert!(recover(&home, &id, &code, NEW_PASSWORD, IPHONE).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_cut_during_the_deletion_is_noticed_later() {
+    let server = TestServer::start();
+    let home = server.visitor("203.0.113.1");
+    let (_, disk) = person(&server, "Léa").await;
+    let mut lea = open(Cut::new(home.clone(), "/v1/account/delete", true), &disk).await;
+    assert_eq!(lea.delete_account(PASSWORD).await, Err(Error::Network));
+    assert!(lea.account().is_some(), "rien ne dit encore que le compte est supprimé");
+    let mut lea = open(home, &disk).await;
+    assert_eq!(lea.sync().await.err(), Some(Error::SessionRevoked));
+    assert!(lea.account().is_none());
+    assert!(disk.records().is_empty());
+}
+
+/// Un mot de passe volé ne sert plus à rien une fois changé, même à qui l'avait
+/// déjà fait vérifier.
+#[tokio::test]
+async fn a_ticket_dies_with_its_password() {
+    for path in ["/v1/account/delete", "/v1/account/recovery"] {
+        let server = TestServer::start();
+        let home = server.visitor("203.0.113.1");
+        let (lea, disk) = person(&server, "Léa").await;
+        let (id, code) = id_and_code(lea.account().unwrap());
+        let thief = Cut::new(home.clone(), path, false);
+        let lost = thief.lost.clone();
+        let mut thief = open(thief, &disk).await;
+        let failed = match path {
+            "/v1/account/delete" => thief.delete_account(PASSWORD).await,
+            _ => thief.renew_recovery_code(PASSWORD).await,
+        };
+        assert_eq!(failed, Err(Error::Network));
+
+        recover(&home, &id, &code, NEW_PASSWORD, IPHONE).await.unwrap();
+        let pending = lost.lock().unwrap().take().unwrap();
+        let refused = home.send(pending).await.unwrap();
+        assert_eq!((refused.status, support::code(&refused.body)), (410, "expired".into()));
+        assert!(login(&home, &id, NEW_PASSWORD, IPHONE).await.is_ok());
+        assert!(recover(&home, &id, &code, PASSWORD, IPHONE).await.is_ok());
+    }
 }

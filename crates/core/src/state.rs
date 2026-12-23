@@ -21,6 +21,10 @@ pub struct DeviceState {
     pub identity_key: [u8; 32],
     /// Présent tant que la personne n'a pas confirmé l'avoir noté.
     pub unconfirmed_code: Option<RecoveryCode>,
+    /// Un changement de code a été coupé : l'ancien ne marche peut-être plus, et
+    /// le nouveau n'a pas été montré. En refaire un règle la question.
+    #[serde(default)]
+    pub recovery_in_doubt: bool,
     pub(crate) device: DeviceKeys,
     /// Prouve à nos amis que cet appareil est bien à nous.
     #[zeroize(skip)]

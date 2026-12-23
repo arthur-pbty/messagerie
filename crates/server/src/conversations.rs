@@ -90,6 +90,32 @@ pub fn leave(db: &Connection, id: &ConversationId, account: &AccountId) -> rusql
     Ok(true)
 }
 
+/// Efface un compte et tout ce qui lui appartient. Ses amis gardent leur
+/// discussion, sans pouvoir y écrire.
+pub fn delete_account(db: &Connection, account: &AccountId) -> rusqlite::Result<()> {
+    let sql = "SELECT conversation_id, friend_id FROM participants WHERE account_id = ?1";
+    let mut statement = db.prepare(sql)?;
+    let conversations = statement.query_map([account.to_string()], |row| {
+        Ok((ConversationId::from_bytes(row.get(0)?), account_id(row, 1)?))
+    })?;
+    let conversations: Vec<_> = conversations.collect::<Result<_, _>>()?;
+    db.execute("DELETE FROM accounts WHERE id = ?1", [account.to_string()])?;
+
+    for (id, friend) in conversations {
+        let sql = "UPDATE participants SET status = 'deleted'
+            WHERE conversation_id = ?1 AND account_id = ?2 AND status IN ('friends', 'removed')";
+        if db.execute(sql, params![id.as_bytes(), friend.to_string()])? > 0 {
+            touch(db, &id, &friend)?;
+        }
+        erase_if_abandoned(db, &id)?;
+        // Plus aucun compte ne la connaît : même sa numérotation ne sert plus.
+        let sql = "DELETE FROM conversations WHERE id = ?1
+            AND NOT EXISTS (SELECT 1 FROM participants WHERE conversation_id = ?1)";
+        db.execute(sql, [id.as_bytes()])?;
+    }
+    Ok(())
+}
+
 /// Quand plus personne ne garde la discussion, seule sa numérotation reste : un
 /// appareil longtemps éteint ne doit pas prendre une nouvelle entrée pour une
 /// ancienne.

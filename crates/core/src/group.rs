@@ -346,6 +346,7 @@ mod tests {
                 name: String::new(),
                 identity_key: self.vault.identity_key(),
                 unconfirmed_code: None,
+                recovery_in_doubt: false,
                 certificate: self.vault.certify(&self.id, &device),
                 device,
                 account_keys: self.vault.account_keys().to_vec(),

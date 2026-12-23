@@ -2,7 +2,7 @@
 
 use axum::extract::State;
 use messagerie_proto::{
-    Bytes, Fixed,
+    AccountId, Bytes, Fixed,
     api::{DeviceAdded, ErrorCode, RecoverFinish, RecoverStart, RecoverStarted},
     opaque::Suite,
 };
@@ -17,6 +17,13 @@ use crate::{
     error::ApiError,
     limits::Action,
 };
+
+/// Code vérifié. Le ticket ne vaut que pour ce code : si la personne en fait un
+/// nouveau entre-temps, le coffre scellé par l'ancien ne doit pas le remplacer.
+pub struct Recovery {
+    account_id: AccountId,
+    recovery_hash: [u8; 32],
+}
 
 pub async fn start(
     State(app): State<AppState>,
@@ -51,7 +58,7 @@ pub async fn start(
     let proof_hash = Sha256::digest(recovery_proof.0);
     match found.await? {
         Some((expected, started)) if expected.ct_eq(proof_hash.as_slice()).into() => {
-            app.recoveries.insert(ticket, account_id, now);
+            app.recoveries.insert(ticket, Recovery { account_id, recovery_hash: expected }, now);
             Ok(Json(started))
         }
         _ => Err(ErrorCode::InvalidCredentials.into()),
@@ -63,7 +70,8 @@ pub async fn finish(
     Json(RecoverFinish { ticket, opaque, vault, device }): Json<RecoverFinish>,
 ) -> Result<Json<DeviceAdded>, ApiError> {
     let now = app.now();
-    let account_id = app.recoveries.take(&ticket, now).ok_or(ErrorCode::Expired)?;
+    let Recovery { account_id, recovery_hash } =
+        app.recoveries.take(&ticket, now).ok_or(ErrorCode::Expired)?;
     let record = ServerRegistration::<Suite>::finish(RegistrationUpload::deserialize(&opaque.0)?);
     let added = app.db.call(move |db| {
         // Tout ou rien : un nouveau mot de passe avec l'ancien coffre perdrait le compte.
@@ -71,7 +79,7 @@ pub async fn finish(
         let identity_key = transaction.query_row(
             "UPDATE accounts
              SET opaque_record = ?2, vault = ?3, key_by_password = ?4, key_by_recovery = ?5
-             WHERE id = ?1
+             WHERE id = ?1 AND recovery_hash = ?6
              RETURNING identity_key",
             params![
                 account_id.to_string(),
@@ -79,9 +87,11 @@ pub async fn finish(
                 vault.vault.0,
                 vault.key_by_password.0,
                 vault.key_by_recovery.0,
+                recovery_hash,
             ],
             |row| row.get(0),
-        )?;
+        );
+        let identity_key = identity_key.optional()?.ok_or(ErrorCode::Expired)?;
         let added = add_device(&transaction, &account_id, &identity_key, &device, now)?;
         transaction.commit()?;
         Ok(added)

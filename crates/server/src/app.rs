@@ -27,9 +27,10 @@ use crate::{
     expiring::Expiring,
     limits::Limits,
     routes::{
-        changes, conversations, devices, invitations,
+        account, changes, conversations, devices, invitations,
         login::{self, Login, Ticket},
-        recover, register,
+        recover::{self, Recovery},
+        register,
     },
     web,
 };
@@ -65,6 +66,8 @@ pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<App, StartError> {
         .route("/v1/devices/{id}", delete(devices::disconnect))
         .route("/v1/recover/start", post(recover::start))
         .route("/v1/recover/finish", post(recover::finish))
+        .route("/v1/account/delete", post(account::delete))
+        .route("/v1/account/recovery", post(account::renew_recovery))
         .route("/v1/invitations", post(invitations::create))
         .route("/v1/invitations/{id}", get(invitations::find))
         .route("/v1/invitations/{id}/accept", post(invitations::accept))
@@ -111,7 +114,7 @@ pub struct Shared {
     pub(crate) registrations: Expiring<AccountId, ()>,
     pub(crate) logins: Expiring<Fixed<16>, Login>,
     pub(crate) tickets: Expiring<Fixed<32>, Ticket>,
-    pub(crate) recoveries: Expiring<Fixed<32>, AccountId>,
+    pub(crate) recoveries: Expiring<Fixed<32>, Recovery>,
     clock: Arc<dyn Clock>,
     trust_proxy: bool,
 }

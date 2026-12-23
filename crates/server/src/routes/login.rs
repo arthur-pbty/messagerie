@@ -27,10 +27,10 @@ pub struct Login {
 }
 
 /// Mot de passe vérifié. Le ticket ne vaut que pour ce mot de passe : si
-/// quelqu'un en choisit un nouveau entre-temps, il n'ajoute plus d'appareil.
+/// quelqu'un en choisit un nouveau entre-temps, il ne permet plus rien.
 pub struct Ticket {
-    account_id: AccountId,
-    opaque_record: Vec<u8>,
+    pub account_id: AccountId,
+    pub opaque_record: Vec<u8>,
 }
 
 pub async fn start(

@@ -85,6 +85,20 @@ pub struct RecoverFinish {
     pub device: NewDevice,
 }
 
+/// `ticket` vient de la même vérification du mot de passe que pour se connecter.
+#[derive(Serialize, Deserialize)]
+pub struct DeleteAccount {
+    pub ticket: Fixed<32>,
+}
+
+/// Le coffre est scellé par le même mot de passe et par le nouveau code.
+#[derive(Serialize, Deserialize)]
+pub struct RenewRecovery {
+    pub ticket: Fixed<32>,
+    pub vault: SealedVault,
+    pub recovery_proof: Fixed<32>,
+}
+
 /// Appareil à ajouter au compte. Son nom est chiffré par la clé de compte.
 #[derive(Serialize, Deserialize)]
 pub struct NewDevice {

@@ -3,9 +3,9 @@
 use messagerie_proto::{
     AccountId, Bytes, DeviceCertificate, Fixed,
     api::{
-        AddDevice, DeviceAdded, LoginFinish, LoginFinished, LoginStart, LoginStarted, NewDevice,
-        RecoverFinish, RecoverStart, RecoverStarted, RegisterFinish, RegisterStart,
-        RegisterStarted,
+        AddDevice, DeleteAccount, DeviceAdded, LoginFinish, LoginFinished, LoginStart,
+        LoginStarted, NewDevice, RecoverFinish, RecoverStart, RecoverStarted, RegisterFinish,
+        RegisterStart, RegisterStarted, RenewRecovery,
     },
 };
 
@@ -13,9 +13,9 @@ use crate::{
     DeviceKeys, DeviceState, Error, RecoveryCode, Transport, Vault,
     device::device_name,
     name,
-    password::{self, LoggingIn, Registering},
+    password::{self, ExportKey, LoggingIn, Registering},
     sealed::{open_text, seal_text},
-    transport::visitor,
+    transport::{Failed, session, visitor},
 };
 
 const PROFILE: &str = "messagerie/v1/account/profile";
@@ -62,6 +62,67 @@ pub async fn login(
     device_name: &str,
 ) -> Result<DeviceState, Error> {
     let account_id = parse_id(account_id)?;
+    let Unlocked { ticket, vault, name, .. } = unlock(transport, account_id, password).await?;
+    let (device, new_device) = new_device(&vault, &account_id, device_name);
+    let certificate = new_device.certificate.clone();
+    let request = AddDevice { ticket, device: new_device };
+    let added = visitor(transport).post("/v1/devices", &request).await?;
+    Ok(connected(name, &vault, device, certificate, added))
+}
+
+/// Efface le compte, pour toujours.
+pub(crate) async fn delete(
+    transport: &dyn Transport,
+    state: &DeviceState,
+    password: &str,
+) -> Result<(), Error> {
+    let Unlocked { ticket, .. } = unlock(transport, state.account_id, password).await?;
+    let request = DeleteAccount { ticket };
+    Ok(session(transport, state).post("/v1/account/delete", &request).await?)
+}
+
+/// Un nouveau code de secours, que le serveur ne connaît pas encore.
+pub(crate) struct Renewal {
+    pub code: RecoveryCode,
+    request: RenewRecovery,
+}
+
+impl Renewal {
+    pub async fn prepare(
+        transport: &dyn Transport,
+        state: &DeviceState,
+        password: &str,
+    ) -> Result<Self, Error> {
+        let account_id = state.account_id;
+        let unlocked = unlock(transport, account_id, password).await?;
+        let code = RecoveryCode::generate();
+        let request = RenewRecovery {
+            ticket: unlocked.ticket,
+            vault: unlocked.vault.seal(&account_id, &unlocked.export_key, &code),
+            recovery_proof: Fixed(code.proof()),
+        };
+        Ok(Self { code, request })
+    }
+
+    pub async fn send(&self, transport: &dyn Transport, state: &DeviceState) -> Result<(), Failed> {
+        session(transport, state).post("/v1/account/recovery", &self.request).await
+    }
+}
+
+/// Le mot de passe est bon : le coffre est ouvert, et `ticket` le prouve au
+/// serveur, une seule fois.
+struct Unlocked {
+    ticket: Fixed<32>,
+    vault: Vault,
+    name: String,
+    export_key: ExportKey,
+}
+
+async fn unlock(
+    transport: &dyn Transport,
+    account_id: AccountId,
+    password: &str,
+) -> Result<Unlocked, Error> {
     let (logging_in, request) = LoggingIn::start(password)?;
     let request = LoginStart { account_id, opaque: Bytes(request) };
     let started: LoginStarted = visitor(transport).post("/v1/login/start", &request).await?;
@@ -72,12 +133,7 @@ pub async fn login(
     let LoginFinished { ticket, vault, key_by_password, profile } = finished;
     let vault = Vault::open_with_password(&account_id, &vault.0, &key_by_password.0, &export_key)?;
     let name = open_text(vault.account_key(), PROFILE, &account_id, &profile.0)?;
-
-    let (device, new_device) = new_device(&vault, &account_id, device_name);
-    let certificate = new_device.certificate.clone();
-    let request = AddDevice { ticket, device: new_device };
-    let added = visitor(transport).post("/v1/devices", &request).await?;
-    Ok(connected(name, &vault, device, certificate, added))
+    Ok(Unlocked { ticket, vault, name, export_key })
 }
 
 /// Choisit un nouveau mot de passe grâce au code de secours, et connecte cet
@@ -132,6 +188,7 @@ fn connected(
         name,
         identity_key: vault.identity_key(),
         unconfirmed_code: None,
+        recovery_in_doubt: false,
         device,
         certificate,
         account_keys: vault.account_keys().to_vec(),

@@ -75,6 +75,7 @@ pub(crate) mod tests {
             name: name.to_owned(),
             identity_key: vault.identity_key(),
             unconfirmed_code: None,
+            recovery_in_doubt: false,
             certificate: vault.certify(&account_id, &device),
             device,
             account_keys: vault.account_keys().to_vec(),
