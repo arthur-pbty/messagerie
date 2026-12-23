@@ -17,7 +17,7 @@
   }
 </script>
 
-<a href="#accueil">{text.back}</a>
+<a href={session.invitation ? '#ami' : '#accueil'}>{text.back}</a>
 <Title text={text.login.title} />
 <Form {session} {submit} screen="login" button={text.login.submit} busyButton={text.login.busy}>
   {#snippet children(errors)}

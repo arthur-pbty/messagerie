@@ -22,7 +22,7 @@
   }
 </script>
 
-<a href="#accueil">{text.back}</a>
+<a href={session.invitation ? '#ami' : '#accueil'}>{text.back}</a>
 <Title text={text.signUp.title} />
 <Form
   {session}

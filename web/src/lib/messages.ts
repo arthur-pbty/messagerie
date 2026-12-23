@@ -70,7 +70,8 @@ export const text = {
     done: 'Ton mot de passe est changé.',
   },
 
-  home: {
+  account: {
+    tab: 'Mon compte',
     id: 'Ton ID',
     idUse: 'Avec ton mot de passe, il te connecte sur un autre appareil.',
     devices: 'Tes appareils',
@@ -79,12 +80,99 @@ export const text = {
     unverified: "Tu n'as pas ajouté cet appareil. Déconnecte-le et change ton mot de passe.",
     disconnect: 'Déconnecter',
     retry: 'Réessayer',
+    secrets: 'Mot de passe et code de secours',
     changePassword: 'Changer de mot de passe',
+    renewCode: 'Refaire mon code de secours',
+    delete: 'Supprimer mon compte',
     logout: 'Se déconnecter',
     logoutTitle: 'Se déconnecter de cet appareil ?',
     logoutReminder: (id: string) =>
       `Pour revenir, il te faudra ton ID, ${id}, et ton mot de passe.`,
     stay: 'Rester connecté',
+  },
+
+  recoveryInDoubt:
+    "Le changement de code de secours a été coupé : l'ancien ne marche peut-être plus. Refais-en un maintenant.",
+
+  renewCode: {
+    title: 'Refaire ton code de secours',
+    intro: 'Ton ancien code de secours ne marchera plus.',
+    password: 'Mot de passe',
+    submit: 'Faire un nouveau code',
+    busy: 'Changement en cours…',
+  },
+
+  deleteAccount: {
+    title: 'Supprimer ton compte',
+    warning:
+      "Ton compte, tes discussions et ta liste d'amis seront effacés pour toujours. Tes amis garderont les messages que tu leur as envoyés.",
+    password: 'Mot de passe',
+    submit: 'Supprimer mon compte',
+    busy: 'Suppression en cours…',
+    done: 'Ton compte est supprimé.',
+  },
+
+  conversations: {
+    title: 'Discussions',
+    empty: "Il n'y a encore personne ici. Ajoute quelqu'un pour commencer à discuter.",
+    add: 'Ajouter un ami',
+    account: 'Mon compte',
+  },
+
+  add: {
+    title: 'Ajouter un ami',
+    use: 'Envoie ce lien à une seule personne. Il marche une fois, pendant 10 minutes.',
+    busy: 'Création du lien…',
+    link: 'Ton lien',
+    share: 'Partager',
+    /** Ce que reçoit l'ami, avant le lien. */
+    toShare: `Ajoute-moi sur ${APP_NAME}. Ce lien marche une fois, pendant 10 minutes.`,
+    scan: 'Si la personne est à côté de toi, elle peut scanner ce code.',
+    qrCode: 'QR code du lien',
+    expired: 'Ce lien a expiré.',
+    again: 'Créer un autre lien',
+    retry: 'Réessayer',
+  },
+
+  invited: {
+    tab: 'Invitation',
+    opening: 'Ouverture du lien…',
+    title: (name: string) => `${name} t'invite à discuter.`,
+    signUpFirst: 'Crée ton compte et vous serez amis.',
+    id: (name: string) => `L'ID de ${name}`,
+    accept: 'Accepter',
+    accepting: 'Ajout en cours…',
+    refuse: 'Refuser',
+    failed: "Le lien n'a pas pu s'ouvrir",
+    retry: 'Réessayer',
+    next: 'Continuer',
+    tooLate: (name: string) =>
+      `Ton compte est prêt, mais le lien de ${name} n'était plus valable. Demande-lui un nouveau lien.`,
+  },
+
+  friend: {
+    tab: 'Fiche',
+    name: 'Son nom',
+    id: 'Son ID',
+    nickname: 'Surnom',
+    nicknameHint: 'Il remplace son nom, et toi seul le vois.',
+    save: 'Enregistrer',
+    code: 'Code de vérification',
+    codeUse: (name: string) =>
+      `Compare ces chiffres avec ceux de ${name}, côte à côte ou de vive voix. S'ils sont identiques, personne ne s'est glissé entre vous.`,
+    cancel: 'Annuler',
+    remove: (name: string) => ({
+      button: `Retirer ${name}`,
+      title: `Retirer ${name} ?`,
+      text: `La discussion disparaîtra de tous tes appareils. ${name} gardera la sienne, mais ne pourra plus t'écrire.`,
+      action: 'Retirer',
+    }),
+    erase: (name: string) => ({
+      button: 'Supprimer la discussion',
+      title: `Supprimer la discussion avec ${name} ?`,
+      text: 'Elle disparaîtra de tous tes appareils.',
+      action: 'Supprimer',
+    }),
   },
 
   elsewhere: {
@@ -126,17 +214,28 @@ const errors: Record<string, string> = {
   stopped: "L'app est déjà ouverte dans un autre onglet.",
 };
 
-export type ErrorScreen = 'login' | 'recover' | 'other';
+export type ErrorScreen = 'login' | 'recover' | 'password' | 'other';
 
 /** La phrase à montrer pour une erreur du noyau. */
 export function messageFor(code: string, screen: ErrorScreen): string {
   if (code === 'invalid_credentials' && screen === 'recover') {
     return 'ID ou code de secours incorrect.';
   }
+  if (code === 'invalid_credentials' && screen === 'password') return 'Mot de passe incorrect.';
   return errors[code] ?? "Quelque chose n'a pas marché. Recharge la page et réessaie.";
 }
 
 const MINUTE = 60;
+
+/** Le temps qui reste à un lien. */
+export function remaining(seconds: number): string {
+  const parts = [
+    [Math.floor(seconds / MINUTE), 'min'],
+    [seconds % MINUTE, 's'],
+  ];
+  return `Encore ${parts.flatMap(([count, unit]) => (count ? [`${count} ${unit}`] : [])).join(' ')}`;
+}
+
 const UNITS: [unit: Intl.RelativeTimeFormatUnit, seconds: number][] = [
   ['year', 365 * 24 * 60 * MINUTE],
   ['month', 30 * 24 * 60 * MINUTE],

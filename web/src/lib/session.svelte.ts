@@ -1,31 +1,57 @@
 //! L'état de l'app, commun à tous les écrans.
 
 import { openClient } from '../core/client.ts';
-import { CoreError, type Account, type Client, type News, type Opened } from '../core/types.ts';
+import {
+  CoreError,
+  type Account,
+  type Client,
+  type Conversation,
+  type Invited,
+  type News,
+  type Opened,
+} from '../core/types.ts';
 import { text, messageFor } from './messages.ts';
 
-export type Route = '' | '#inscription' | '#connexion' | '#recuperation';
+export type Route = '' | '#connexion' | '#ami' | '#compte' | `#discussion/${string}`;
+
+/** Le début de l'adresse d'un lien, avant son secret. */
+const LINK = '#ami/';
+
+/** Un lien reçu. */
+export type Invitation =
+  | { state: 'opening' }
+  | { state: 'open'; from: Invited; error?: string }
+  | { state: 'failed'; secret: string; error: string };
 
 export class Session {
   stage = $state<'opening' | 'ready' | 'elsewhere' | 'unavailable'>('opening');
   account = $state.raw<Account | null>(null);
-  route = $state(location.hash);
+  conversations = $state.raw<Conversation[]>([]);
+  invitation = $state.raw<Invitation | null>(null);
+  accepting = $state(false);
+  route = $state('');
   /** À dire une fois, en haut du nouvel écran. */
   notice = $state('');
   /** Le compte est en train d'être créé ou ouvert. */
   busy = $state(false);
 
-  /** Ce que le noyau a dit en dernier. */
-  #news: News | undefined;
+  /** Le secret d'un lien reçu, pas encore ouvert. */
+  #secret: string | undefined;
   /** La personne quitte ce compte elle-même. */
   #leaving = false;
   #client: Client | undefined;
   #waiting: Opened | undefined;
 
+  constructor() {
+    this.#readAddress();
+  }
+
   async open(): Promise<void> {
     await this.#start(async () => {
       this.#waiting = await openClient();
-      return this.#waiting.status === 'ready' ? this.#waiting.client : undefined;
+      if (this.#waiting.status === 'ready') return this.#waiting.client;
+      // Un lien vient d'être ouvert ici : c'est ici que la personne regarde.
+      return this.#secret === undefined ? undefined : await this.#waiting.takeOver();
     });
   }
 
@@ -49,21 +75,22 @@ export class Session {
         this.#waiting = undefined;
         this.stage = 'elsewhere';
       });
-      this.#news = undefined;
+      this.account = await client.account();
       client.onNews((news) => this.#heard(news));
+      const kept = await client.pendingInvitation();
+      this.invitation = kept && { state: 'open', from: kept };
       this.#client = client;
+      if (this.#secret !== undefined) void this.openLink(this.#secret);
+      else if (kept) void this.#reopen(kept);
       this.stage = 'ready';
     } catch (error) {
-      console.error(error);
-      this.stage = 'unavailable';
+      if (codeOf(error) !== 'stopped') this.stage = 'unavailable';
     }
   }
 
   /** Le noyau parle dès l'ouverture, puis chaque fois que quelque chose change. */
   #heard(news: News): void {
-    const opening = !this.#news;
-    this.#news = news;
-    if (opening) this.account = news.account;
+    this.conversations = news.conversations;
     // Sans compte, c'est l'écran en cours qui décide quand entrer.
     if (!this.account) return;
     if (news.account) this.account = news.account;
@@ -86,7 +113,8 @@ export class Session {
   }
 
   async recover(id: string, code: string, newPassword: string): Promise<void> {
-    this.enter(await this.#ask((client) => client.recover(id, code, newPassword)));
+    const back = this.account ? '#compte' : '';
+    this.enter(await this.#ask((client) => client.recover(id, code, newPassword)), back);
     this.notice = text.recover.done;
   }
 
@@ -97,10 +125,23 @@ export class Session {
   devices = () => this.#ask((client) => client.devices());
   disconnect = (id: string) => this.#ask((client) => client.disconnect(id));
 
-  async logout(): Promise<void> {
+  /** Le nouveau code est à noter, comme à l'inscription. */
+  async renewCode(password: string): Promise<void> {
+    this.account = await this.#ask((client) => client.renewRecoveryCode(password));
+    this.#go('#compte');
+  }
+
+  logout = () => this.#leave((client) => client.logout());
+
+  async deleteAccount(password: string): Promise<void> {
+    await this.#leave((client) => client.deleteAccount(password));
+    this.notice = text.deleteAccount.done;
+  }
+
+  async #leave(request: (client: Client) => Promise<void>): Promise<void> {
     this.#leaving = true;
     try {
-      await this.#ask((client) => client.logout());
+      await this.#ask(request);
     } finally {
       this.#leaving = false;
     }
@@ -108,15 +149,114 @@ export class Session {
     this.#go('');
   }
 
-  enter(account: Account): void {
+  enter(account: Account, route: Route = ''): void {
+    const joining = !this.account;
     this.account = account;
+    if (joining && this.invitation?.state === 'open') {
+      this.#go('#ami');
+      void this.accept(joining);
+    } else {
+      this.#go(route);
+    }
+  }
+
+  /** Un lien à envoyer, qui expire à `until`, en millisecondes depuis 1970. */
+  async invite(): Promise<{ url: string; until: number; squares: boolean[][] }> {
+    const { secret, expiresIn } = await this.#ask((client) => client.invite());
+    const until = Date.now() + 1_000 * expiresIn;
+    const url = `${location.origin}/${LINK}${secret}`;
+    return { url, until, squares: await this.#ask((client) => client.qr(url)) };
+  }
+
+  /** Ouvre un lien reçu. */
+  async openLink(secret: string): Promise<void> {
+    this.#secret = undefined;
+    this.invitation = { state: 'opening' };
+    try {
+      const found = await this.#ask((client) => client.openInvitation(secret));
+      if ('conversation' in found) {
+        this.#closeInvitation(`#discussion/${found.conversation}`);
+        this.notice = messageFor('already_friends', 'other');
+      } else {
+        this.invitation = { state: 'open', from: found };
+      }
+    } catch (error) {
+      this.invitation = { state: 'failed', secret, error: codeOf(error) };
+    }
+  }
+
+  /** Au lancement, un lien gardé qui ne marche plus est oublié sans rien dire. */
+  async #reopen({ secret }: Invited): Promise<void> {
+    try {
+      const found = await this.#ask((client) => client.openInvitation(secret));
+      if ('conversation' in found) this.#closeInvitation(`#discussion/${found.conversation}`);
+      else if (this.route === '') this.#go('#ami');
+    } catch (error) {
+      if (isGone(codeOf(error))) await this.refuse();
+    }
+  }
+
+  /** `joining` : la personne vient d'ouvrir son compte pour cela. */
+  async accept(joining = false): Promise<void> {
+    if (this.invitation?.state !== 'open' || this.accepting) return;
+    const { from } = this.invitation;
+    this.accepting = true;
+    try {
+      const id = await this.#ask((client) => client.acceptInvitation());
+      this.#closeInvitation(`#discussion/${id}`);
+    } catch (error) {
+      const code = codeOf(error);
+      if (joining && code === 'expired_invitation') {
+        this.#closeInvitation('');
+        this.notice = text.invited.tooLate(from.name);
+      } else if (isGone(code)) {
+        this.invitation = { state: 'failed', secret: from.secret, error: code };
+      } else {
+        this.invitation = { state: 'open', from, error: code };
+      }
+    } finally {
+      this.accepting = false;
+    }
+  }
+
+  /** Le lien reste valable : il peut être rouvert plus tard. */
+  async refuse(): Promise<void> {
+    this.#closeInvitation('');
+    await this.#ask((client) => client.forgetInvitation());
+  }
+
+  #closeInvitation(route: Route): void {
+    this.invitation = null;
+    // Ailleurs, la personne fait déjà autre chose.
+    if (this.route === '#ami') this.#go(route);
+  }
+
+  setNickname = (id: string, nickname: string | null) =>
+    this.#ask((client) => client.setNickname(id, nickname));
+
+  async removeFriend(id: string): Promise<void> {
+    await this.#ask((client) => client.removeFriend(id));
     this.#go('');
   }
 
+  openConversation = (id: string) => this.#go(`#discussion/${id}`);
+
   /** La personne a suivi un lien, ou utilisé le bouton Précédent. */
   navigated(): void {
-    this.route = location.hash;
+    this.#readAddress();
     this.notice = '';
+    if (this.#secret === undefined) return;
+    if (this.stage === 'ready') void this.openLink(this.#secret);
+    else if (this.stage === 'elsewhere') void this.useHere();
+  }
+
+  #readAddress(): void {
+    if (location.hash.startsWith(LINK)) {
+      this.#secret = location.hash.slice(LINK.length);
+      // Un secret ne doit pas rester dans l'historique du navigateur.
+      history.replaceState(null, '', '#ami');
+    }
+    this.route = location.hash;
   }
 
   /** Remplace l'écran, sans qu'on puisse y revenir avec le bouton Précédent. */
@@ -130,6 +270,10 @@ export class Session {
     return request(this.#client!);
   }
 }
+
+/** Pour ces erreurs, rouvrir le même lien ne servirait à rien. */
+export const isGone = (code: string): boolean =>
+  code === 'expired_invitation' || code === 'own_invitation';
 
 /** Le code d'une erreur du noyau. Toute autre erreur est un bug de l'interface. */
 export function codeOf(error: unknown): string {

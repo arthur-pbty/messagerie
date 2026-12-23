@@ -1,14 +1,19 @@
-import { expect, test, type Locator, type Page } from './site.ts';
+import { expect, test, type Page } from './site.ts';
 import {
   NEW_PASSWORD,
   PASSWORD,
+  atHome,
   button,
   confirmCode,
   field,
+  fits,
   heading,
+  join,
   link,
   logIn,
+  openAccount,
   signUp,
+  tabTo,
   toWriteDown,
 } from './steps.ts';
 
@@ -26,7 +31,8 @@ test('sign up, save the code, land on home', async ({ page }) => {
 
   await expect(button(page, 'Continuer')).toBeDisabled();
   await confirmCode(page);
-  await expect(heading(page, 'Léa')).toBeVisible();
+  await atHome(page);
+  await openAccount(page);
   await expect(page.getByText(id, { exact: true })).toBeVisible();
   await expect(page.getByRole('listitem')).toHaveText(/Chrome sur Linux\s*Cet appareil/);
 });
@@ -37,7 +43,7 @@ test('closing before saving the code shows it again', async ({ page }) => {
   expect(await toWriteDown(page)).toEqual(written);
   await confirmCode(page);
   await page.reload();
-  await expect(heading(page, 'Léa')).toBeVisible();
+  await atHome(page);
 });
 
 test('a full device says that it will forget the account', async ({ page }) => {
@@ -52,16 +58,16 @@ test('a full device says that it will forget the account', async ({ page }) => {
 
   await changeOwner(page, owner);
   await confirmCode(page);
-  await expect(heading(page, 'Léa')).toBeVisible();
+  await atHome(page);
   await expect(warning).toBeHidden();
   await page.reload();
-  await expect(heading(page, 'Léa')).toBeVisible();
+  await atHome(page);
 });
 
 test('log in from another browser with ID and password', async ({ page, otherPage }) => {
   const { id } = await signUp(page, 'Zoé');
   await logIn(otherPage, id.toLowerCase().replace('-', ' '), PASSWORD);
-  await expect(heading(otherPage, 'Zoé')).toBeVisible();
+  await openAccount(otherPage, 'Zoé');
   await expect(otherPage.getByRole('listitem')).toHaveCount(2);
 });
 
@@ -81,20 +87,21 @@ test('recover, then the old password is refused', async ({ page, otherPage }) =>
   await field(otherPage, 'Ton code de secours').fill(code);
   await field(otherPage, 'Nouveau mot de passe').fill(NEW_PASSWORD);
   await button(otherPage, 'Changer mon mot de passe').click();
-  await expect(heading(otherPage, 'Léa')).toBeVisible();
+  await atHome(otherPage);
   await expect(otherPage.getByText('Ton mot de passe est changé.')).toBeVisible();
 
+  await openAccount(otherPage);
   await logOut(otherPage);
   await logIn(otherPage, id, PASSWORD);
   await expect(otherPage.getByText("ID ou mot de passe incorrect. L'ID n'est pas ton nom : il ressemble à K7Q4-9MTX.")).toBeVisible();
   await field(otherPage, 'Mot de passe').fill(NEW_PASSWORD);
   await button(otherPage, 'Se connecter').click();
-  await expect(heading(otherPage, 'Léa')).toBeVisible();
+  await atHome(otherPage);
 });
 
 test('the password can be changed from a connected device', async ({ page }) => {
-  const { id, code } = await signUp(page);
-  await confirmCode(page);
+  const { id, code } = await join(page, 'Léa');
+  await openAccount(page);
   await link(page, 'Changer de mot de passe').click();
   await expect(heading(page, 'Changer de mot de passe')).toBeVisible();
   await expect(field(page, 'Ton ID')).toHaveValue(id);
@@ -106,17 +113,18 @@ test('the password can be changed from a connected device', async ({ page }) => 
   await field(page, 'Ton code de secours').fill(code);
   await button(page, 'Changer mon mot de passe').click();
   await expect(page.getByText('Ton mot de passe est changé.')).toBeVisible();
+  await expect(heading(page, 'Léa')).toBeVisible();
   await expect(page.getByRole('listitem')).toHaveCount(1);
 });
 
 test('disconnecting a device sends it to login with the message', async ({ page, otherPage }) => {
-  const { id } = await signUp(page);
-  await confirmCode(page);
+  const { id } = await join(page, 'Léa');
   await logIn(otherPage, id, PASSWORD);
+  await openAccount(otherPage);
   await button(otherPage, 'Déconnecter').click();
   await expect(otherPage.getByRole('listitem')).toHaveCount(1);
 
-  await page.reload();
+  // Aussitôt, sans que la personne ne fasse rien.
   await expect(heading(page, 'Se connecter')).toBeVisible();
   await expect(page.getByText('Cet appareil a été déconnecté. Reconnecte-toi pour continuer.')).toBeVisible();
   await page.reload();
@@ -130,8 +138,8 @@ async function logOut(page: Page): Promise<void> {
 }
 
 test('logging out reminds the ID first', async ({ page }) => {
-  const { id } = await signUp(page);
-  await confirmCode(page);
+  const { id } = await join(page, 'Léa');
+  await openAccount(page);
   await button(page, 'Se déconnecter').click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText(id);
@@ -171,16 +179,15 @@ test('password manager receives the ID', async ({ page }) => {
 });
 
 test('a second tab offers to take over', async ({ page, context }) => {
-  await signUp(page);
-  await confirmCode(page);
+  await join(page, 'Léa');
   const second = await context.newPage();
   await second.goto('/');
   await expect(second.getByText("L'app est déjà ouverte dans un autre onglet.")).toBeVisible();
   await button(second, 'Utiliser cet onglet').click();
-  await expect(heading(second, 'Léa')).toBeVisible();
+  await atHome(second);
   await expect(page.getByText("L'app est déjà ouverte dans un autre onglet.")).toBeVisible();
   await button(page, 'Utiliser cet onglet').click();
-  await expect(heading(page, 'Léa')).toBeVisible();
+  await atHome(page);
 });
 
 test('without a network, nothing typed is lost', async ({ page }) => {
@@ -249,6 +256,10 @@ test('usable at 360 px and with keyboard only', async ({ page }) => {
   await page.keyboard.press('Space');
   await tabTo(button(page, 'Continuer'));
   await page.keyboard.press('Enter');
+  await expect(heading(page, 'Discussions')).toBeFocused();
+  await fits(page);
+  await tabTo(link(page, 'Mon compte'));
+  await page.keyboard.press('Enter');
   await expect(heading(page, longName)).toBeFocused();
   await fits(page);
   await tabTo(link(page, 'Changer de mot de passe'));
@@ -256,34 +267,6 @@ test('usable at 360 px and with keyboard only', async ({ page }) => {
   await expect(heading(page, 'Changer de mot de passe')).toBeFocused();
   await fits(page);
 });
-
-/** Avance avec Tab jusqu'à l'élément, qui doit alors se voir. */
-async function tabTo(target: Locator): Promise<void> {
-  await target.waitFor();
-  for (let presses = 0; presses < 15; presses++) {
-    await target.page().keyboard.press('Tab');
-    // Le cadre d'un champ entoure aussi son bouton « Afficher ».
-    const outlines = await target.evaluate((element) =>
-      element === document.activeElement
-        ? [element, element.parentElement!].map((e) => getComputedStyle(e).outlineStyle)
-        : null,
-    );
-    if (outlines === null) continue;
-    expect(outlines, 'le focus doit se voir').toContain('solid');
-    return;
-  }
-  throw new Error(`${target} est inaccessible au clavier`);
-}
-
-async function fits(page: Page): Promise<void> {
-  const overflowing = await page.evaluate(() =>
-    [...document.querySelectorAll('main *')]
-      .filter((element) => element.getBoundingClientRect().right > innerWidth)
-      .map((element) => element.outerHTML.slice(0, 120)),
-  );
-  expect(overflowing).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
-}
 
 /** Dit à l'app quel onglet a écrit en dernier. Rend le précédent. */
 function changeOwner(page: Page, owner: string): Promise<string> {

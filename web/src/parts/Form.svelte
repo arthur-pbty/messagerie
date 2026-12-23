@@ -1,7 +1,8 @@
 <script lang="ts" module>
   export type FieldErrors = Partial<Record<'name' | 'id' | 'code' | 'password', string>>;
 
-  function fieldOf(code: string): keyof FieldErrors | undefined {
+  function fieldOf(code: string, screen: ErrorScreen): keyof FieldErrors | undefined {
+    if (code === 'invalid_credentials' && screen === 'password') return 'password';
     if (code === 'invalid_name') return 'name';
     if (code === 'invalid_account_id') return 'id';
     if (code === 'invalid_recovery_code') return 'code';
@@ -19,6 +20,7 @@
     screen,
     button,
     busyButton,
+    look = 'primary',
     submit,
     children,
   }: {
@@ -26,6 +28,7 @@
     screen: ErrorScreen;
     button: string;
     busyButton: string;
+    look?: 'primary' | 'small' | 'danger';
     submit: () => Promise<void>;
     children: Snippet<[FieldErrors]>;
   } = $props();
@@ -44,7 +47,7 @@
       await submit();
     } catch (error) {
       const code = codeOf(error);
-      const field = fieldOf(code);
+      const field = fieldOf(code, screen);
       if (field) errors = { [field]: messageFor(code, screen) };
       else failure = messageFor(code, screen);
       await tick();
@@ -58,7 +61,7 @@
 <form {onsubmit} novalidate bind:this={form}>
   {@render children(errors)}
   {#if failure}<p role="alert" class="error">{failure}</p>{/if}
-  <button class="button primary" aria-disabled={session.busy}>
+  <button class={['button', look]} aria-disabled={session.busy}>
     {session.busy ? busyButton : button}
   </button>
 </form>

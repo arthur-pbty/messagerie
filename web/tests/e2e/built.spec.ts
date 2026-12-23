@@ -2,26 +2,33 @@ import { expect, test, type Page } from './site.ts';
 import {
   NEW_PASSWORD,
   PASSWORD,
+  atHome,
+  befriend,
   button,
-  confirmCode,
   field,
   heading,
+  join,
   logIn,
-  signUp,
+  openAccount,
 } from './steps.ts';
 
 /** Sous le Mo promis : au-delà, c'est que la compression ne marche plus. */
 const LARGEST_FIRST_LOAD = 700_000;
 
-/** Inscription, connexion dans un autre navigateur, puis récupération. */
-async function journey(page: Page, otherPage: Page): Promise<void> {
-  const { id, code } = await signUp(page);
-  await confirmCode(page);
-  await expect(heading(page, 'Léa')).toBeVisible();
-
+/** Inscription, connexion dans un autre navigateur, ajout d'un ami, récupération. */
+async function journey(page: Page, otherPage: Page, thirdPage: Page): Promise<void> {
+  const { id, code } = await join(page, 'Léa');
   await logIn(otherPage, id, PASSWORD);
-  await expect(heading(otherPage, 'Léa')).toBeVisible();
+  await openAccount(otherPage);
   await expect(otherPage.getByRole('listitem')).toHaveCount(2);
+  await otherPage.goto('/');
+  await atHome(otherPage);
+
+  await join(thirdPage, 'Zoé');
+  await befriend(page, thirdPage);
+  await expect(heading(page, 'Zoé')).toBeVisible();
+  await expect(heading(thirdPage, 'Léa')).toBeVisible();
+  await expect(otherPage.getByRole('link', { name: 'Zoé' })).toBeVisible();
 
   await page.goto('/#recuperation');
   await field(page, 'Ton code de secours').fill(code);
@@ -30,19 +37,19 @@ async function journey(page: Page, otherPage: Page): Promise<void> {
   await expect(page.getByText('Ton mot de passe est changé.')).toBeVisible();
 }
 
-test('whole journey works on the built site', async ({ page, otherPage }) => {
-  await journey(page, otherPage);
+test('whole journey works on the built site', async ({ page, otherPage, thirdPage }) => {
+  await journey(page, otherPage, thirdPage);
 });
 
-test('no blocked content and no other server', async ({ page, otherPage, site }) => {
+test('no blocked content and no other server', async ({ page, otherPage, thirdPage, site }) => {
   const complaints: string[] = [];
   const hosts = new Set<string>();
-  for (const context of [page.context(), otherPage.context()]) {
+  for (const context of [page.context(), otherPage.context(), thirdPage.context()]) {
     context.on('console', (message) => complaints.push(message.text()));
     context.on('weberror', ({ error }) => complaints.push(String(error())));
     context.on('request', (request) => hosts.add(new URL(request.url()).origin));
   }
-  await journey(page, otherPage);
+  await journey(page, otherPage, thirdPage);
   expect(complaints).toEqual([]);
   expect([...hosts]).toEqual([site]);
 });

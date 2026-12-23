@@ -3,6 +3,7 @@
   import type { Device } from '../core/types.ts';
   import { lastSeen, messageFor, text } from '../lib/messages.ts';
   import { codeOf, type Session } from '../lib/session.svelte.ts';
+  import Confirm from '../parts/Confirm.svelte';
   import CopyButton from '../parts/CopyButton.svelte';
   import Title from '../parts/Title.svelte';
 
@@ -12,7 +13,6 @@
 
   let devices = $state.raw<Device[]>([]);
   let failure = $state('');
-  let leaving: HTMLDialogElement;
 
   async function attempt(action: () => Promise<void>) {
     failure = '';
@@ -32,11 +32,6 @@
       devices = await session.devices();
     });
 
-  function logout() {
-    leaving.close();
-    void attempt(() => session.logout());
-  }
-
   function whenBack() {
     if (document.visibilityState === 'visible') void refresh();
   }
@@ -44,22 +39,23 @@
 
 <svelte:document onvisibilitychange={whenBack} />
 
-<Title text={name} />
+<a href="#accueil">{text.back}</a>
+<Title text={name} tab={text.account.tab} />
 <section>
-  <h2>{text.home.id}</h2>
+  <h2>{text.account.id}</h2>
   <p class="id"><strong>{id}</strong> <CopyButton content={id} /></p>
-  <p class="soft">{text.home.idUse}</p>
+  <p class="soft">{text.account.idUse}</p>
 </section>
 
 <section>
-  <h2>{text.home.devices}</h2>
+  <h2>{text.account.devices}</h2>
   <ul>
     {#each devices as device (device.id)}
       <li>
         <div>
-          <strong>{device.name ?? text.home.unknownDevice}</strong>
+          <strong>{device.name ?? text.account.unknownDevice}</strong>
           <p class="soft">
-            {device.current ? text.home.current : lastSeen(device.lastSeenAt, Date.now() / 1000)}
+            {device.current ? text.account.current : lastSeen(device.lastSeenAt, Date.now() / 1000)}
           </p>
         </div>
         {#if !device.current}
@@ -68,36 +64,38 @@
             class={['button small', { danger: !device.verified }]}
             onclick={() => disconnect(device)}
           >
-            {text.home.disconnect}
+            {text.account.disconnect}
           </button>
         {/if}
-        {#if !device.verified}<p class="error">{text.home.unverified}</p>{/if}
+        {#if !device.verified}<p class="error">{text.account.unverified}</p>{/if}
       </li>
     {/each}
   </ul>
   {#if failure}
     <p role="alert" class="error">{failure}</p>
-    <button type="button" class="button small" onclick={refresh}>{text.home.retry}</button>
+    <button type="button" class="button small" onclick={refresh}>{text.account.retry}</button>
   {/if}
 </section>
 
-<p class="actions">
-  <a class="button" href="#recuperation">{text.home.changePassword}</a>
-  <button type="button" class="button" onclick={() => leaving.showModal()}>
-    {text.home.logout}
-  </button>
-</p>
-
-<dialog bind:this={leaving} aria-labelledby="leaving">
-  <h2 id="leaving">{text.home.logoutTitle}</h2>
-  <p>{text.home.logoutReminder(id)}</p>
-  <p class="actions">
-    <button type="button" class="button primary" onclick={() => leaving.close()}>
-      {text.home.stay}
-    </button>
-    <button type="button" class="button" onclick={logout}>{text.home.logout}</button>
+<section>
+  <h2>{text.account.secrets}</h2>
+  <p class="links">
+    <a href="#recuperation">{text.account.changePassword}</a>
+    <a href="#compte/code">{text.account.renewCode}</a>
   </p>
-</dialog>
+</section>
+
+<section class="actions">
+  <Confirm
+    button={text.account.logout}
+    title={text.account.logoutTitle}
+    text={text.account.logoutReminder(id)}
+    cancel={text.account.stay}
+    action={text.account.logout}
+    onconfirm={() => session.logout()}
+  />
+  <a class="button danger" href="#compte/supprimer">{text.account.delete}</a>
+</section>
 
 <style>
   section {
@@ -137,22 +135,13 @@
     margin: 0;
   }
 
-  dialog {
-    box-sizing: border-box;
-    width: calc(100% - 2.5rem);
-    max-width: 25rem;
-    padding: 1.5rem;
-    border: 2px solid var(--action);
-    border-radius: var(--corner);
-    background: var(--paper);
-    color: inherit;
+  .links {
+    display: grid;
+    justify-items: start;
+    margin: 0.25rem 0;
   }
 
-  dialog::backdrop {
-    background: rgb(10 15 50 / 60%);
-  }
-
-  dialog h2 {
-    margin-top: 0;
+  .links a {
+    padding: 0.6rem 0;
   }
 </style>

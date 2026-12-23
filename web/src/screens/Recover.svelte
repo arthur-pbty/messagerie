@@ -22,7 +22,7 @@
   }
 </script>
 
-<a href={connectedId ? '#accueil' : '#connexion'}>{text.back}</a>
+<a href={connectedId ? '#compte' : '#connexion'}>{text.back}</a>
 <Title text={connectedId ? text.recover.titleChange : text.recover.titleForgotten} />
 <p>{text.recover.intro}</p>
 <Form
