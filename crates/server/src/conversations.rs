@@ -1,7 +1,7 @@
 //! Discussions entre deux comptes : où en est chacun, et ce qu'il doit apprendre.
 
 use messagerie_proto::{
-    AccountId, Bytes, ConversationId,
+    AccountId, Bytes, ConversationId, DeviceId,
     api::{Changes, ListedConversation, ReceivedCard, SaveContact, Status},
 };
 use rusqlite::{Connection, OptionalExtension, Row, params, types::Type};
@@ -117,6 +117,13 @@ pub fn touch(db: &Connection, id: &ConversationId, account: &AccountId) -> rusql
     let sql = "UPDATE participants SET version = ?3 WHERE conversation_id = ?1 AND account_id = ?2";
     db.execute(sql, params![id.as_bytes(), account, version])?;
     Ok(())
+}
+
+/// La version du compte de cet appareil. `None` s'il n'est plus connecté.
+pub fn version(db: &Connection, device: &DeviceId) -> rusqlite::Result<Option<u64>> {
+    let sql = "SELECT version FROM devices JOIN accounts ON accounts.id = account_id
+        WHERE devices.id = ?1";
+    db.query_row(sql, [device.as_bytes()], |row| row.get(0)).optional()
 }
 
 /// Les discussions qui ont changé depuis cette version.

@@ -8,8 +8,8 @@ pub use self::{messages::Page, sync::Update};
 
 use self::friends::Friends;
 use crate::{
-    Device, DeviceState, Error, Record, Storage, Transport, account, device, invitation::Pending,
-    sealed::encode,
+    Device, DeviceState, Error, Record, Storage, Transport, Waiter, account, device,
+    invitation::Pending, sealed::encode,
 };
 
 const STATE: &str = "state";
@@ -57,6 +57,15 @@ impl<T: Transport, S: Storage> Client<T, S> {
 
     pub fn account(&self) -> Option<&DeviceState> {
         self.state.as_ref()
+    }
+
+    /// De quoi attendre la suite de ce que `sync` a rendu. `None` sans compte.
+    pub fn waiter(&self) -> Option<Waiter<T>>
+    where
+        T: Clone,
+    {
+        let state = self.state.as_ref()?;
+        Some(Waiter::new(self.transport.clone(), state, self.friends.version))
     }
 
     /// Le disque refuse d'écrire : tout marche encore, mais fermer l'app ferait

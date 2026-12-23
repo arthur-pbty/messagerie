@@ -22,6 +22,7 @@ mod storage;
 mod thread;
 mod transport;
 mod vault;
+mod waiter;
 
 pub use account::{login, recover, register};
 pub use client::{Client, Page, Update};
@@ -37,3 +38,4 @@ pub use state::DeviceState;
 pub use storage::{Record, Storage, StorageError};
 pub use transport::{Method, NetworkError, Request, Response, Transport};
 pub use vault::Vault;
+pub use waiter::Waiter;

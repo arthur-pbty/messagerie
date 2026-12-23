@@ -24,7 +24,7 @@ use crate::{
 /// l'app redemande tout.
 #[derive(Default)]
 pub(super) struct Friends {
-    version: u64,
+    pub(super) version: u64,
     pub(super) conversations: BTreeMap<ConversationId, Conversation>,
     /// Les discussions où il y a à lire ou à envoyer.
     pub(super) todo: BTreeSet<ConversationId>,

@@ -31,6 +31,7 @@ ciborium.workspace = true
 openmls.workspace = true
 openmls_rust_crypto.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
 zeroize.workspace = true
 

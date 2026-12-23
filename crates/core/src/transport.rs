@@ -59,7 +59,11 @@ pub(crate) fn visitor(transport: &dyn Transport) -> Connection<'_> {
 }
 
 pub(crate) fn session<'a>(transport: &'a dyn Transport, state: &'a DeviceState) -> Connection<'a> {
-    Connection { transport, token: Some(&state.token) }
+    with_token(transport, &state.token)
+}
+
+pub(crate) fn with_token<'a>(transport: &'a dyn Transport, token: &'a str) -> Connection<'a> {
+    Connection { transport, token: Some(token) }
 }
 
 impl Connection<'_> {

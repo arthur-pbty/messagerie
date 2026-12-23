@@ -1,15 +1,21 @@
 //! Démarrage et arrêt du serveur.
 
-use std::{io::IsTerminal, net::SocketAddr, process::ExitCode, sync::Arc, time::Duration};
+use std::{
+    future::pending, io::IsTerminal, net::SocketAddr, process::ExitCode, sync::Arc, time::Duration,
+};
 
 use messagerie_server::{Config, SystemClock, app};
 use tokio::{
     net::TcpListener,
     signal::unix::{SignalKind, signal},
-    time::interval,
+    sync::oneshot,
+    time::{interval, sleep},
 };
 
 const BETWEEN_CLEANUPS: Duration = Duration::from_secs(3_600);
+/// Le temps de finir ce qui est en cours. Les apps qui attendent des nouveautés,
+/// elles, recommenceront ailleurs.
+const LONGEST_STOP: Duration = Duration::from_secs(5);
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -40,15 +46,26 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
+    let (stopping, stopped) = oneshot::channel();
     let stop = async move {
         tokio::select! {
             _ = terminate.recv() => {}
             _ = interrupt.recv() => {}
         }
         tracing::info!("arrêt demandé");
+        let _ = stopping.send(());
     };
-    axum::serve(listener, service.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(stop)
-        .await?;
+    let too_long = async {
+        match stopped.await {
+            Ok(()) => sleep(LONGEST_STOP).await,
+            Err(_) => pending().await,
+        }
+    };
+    let served = axum::serve(listener, service.into_make_service_with_connect_info::<SocketAddr>())
+        .with_graceful_shutdown(stop);
+    tokio::select! {
+        served = served => served?,
+        () = too_long => {}
+    }
     Ok(())
 }

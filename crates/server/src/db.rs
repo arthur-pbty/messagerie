@@ -8,6 +8,7 @@ use std::{
 };
 
 use rusqlite::Connection;
+use tokio::sync::watch;
 
 use crate::error::{ApiError, StartError};
 
@@ -19,7 +20,12 @@ const MIGRATIONS: [&str; 2] = [
 ];
 
 #[derive(Clone)]
-pub struct Db(Arc<Mutex<Connection>>);
+pub struct Db(Arc<Shared>);
+
+struct Shared {
+    connection: Mutex<Connection>,
+    written: watch::Sender<()>,
+}
 
 impl Db {
     pub fn open(dir: &Path) -> Result<Self, StartError> {
@@ -29,7 +35,8 @@ impl Db {
         connection.pragma_update(None, "synchronous", "FULL")?;
         connection.pragma_update(None, "foreign_keys", true)?;
         migrate(&mut connection)?;
-        Ok(Self(Arc::new(Mutex::new(connection))))
+        let (written, _) = watch::channel(());
+        Ok(Self(Arc::new(Shared { connection: Mutex::new(connection), written })))
     }
 
     /// Travaille sur la base sans bloquer les autres demandes en cours.
@@ -38,15 +45,30 @@ impl Db {
         work: impl FnOnce(&mut Connection) -> Result<T, ApiError> + Send + 'static,
     ) -> Result<T, ApiError> {
         let db = self.clone();
-        tokio::task::spawn_blocking(move || work(&mut db.lock()))
-            .await
-            .expect("le travail sur la base ne panique pas")
+        let work = move || {
+            let mut connection = db.lock();
+            let before = connection.total_changes();
+            let result = work(&mut connection);
+            let written = connection.total_changes() != before;
+            drop(connection);
+            if written {
+                db.0.written.send_replace(());
+            }
+            result
+        };
+        tokio::task::spawn_blocking(work).await.expect("le travail sur la base ne panique pas")
+    }
+
+    /// Prévient après chaque écriture, d'où qu'elle vienne. S'abonner avant de
+    /// lire, sinon une écriture entre les deux passerait inaperçue.
+    pub fn writes(&self) -> watch::Receiver<()> {
+        self.0.written.subscribe()
     }
 
     /// Bloque tant que la base est occupée : hors du démarrage, passer par `call`.
     pub fn lock(&self) -> MutexGuard<'_, Connection> {
         // Après une panique, SQLite a annulé la transaction : la base reste saine.
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.0.connection.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

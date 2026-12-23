@@ -57,6 +57,12 @@ pub struct Changes {
     pub conversations: Vec<ListedConversation>,
 }
 
+/// Où en est le compte : autre chose que ce que l'app connaît, il y a du nouveau.
+#[derive(Serialize, Deserialize)]
+pub struct Latest {
+    pub version: u64,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct ReceivedCard {
     pub card: Bytes,

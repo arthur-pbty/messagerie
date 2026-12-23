@@ -69,6 +69,7 @@ pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<App, StartError> {
         .route("/v1/invitations/{id}", get(invitations::find))
         .route("/v1/invitations/{id}/accept", post(invitations::accept))
         .route("/v1/changes", get(changes::list))
+        .route("/v1/wait", get(changes::wait))
         .route("/v1/conversations/{id}", delete(conversations::leave))
         .route("/v1/conversations/{id}/contact", post(conversations::save_contact))
         .route("/v1/conversations/{id}/group", get(conversations::group))
