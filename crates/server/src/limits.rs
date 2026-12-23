@@ -20,6 +20,8 @@ pub enum Action {
     Recover,
     OpenInvitation,
     Invite,
+    /// Un message ou un changement de clés.
+    Write,
 }
 
 /// `burst` essais d'un coup, puis un de plus toutes les `seconds` secondes.
@@ -34,6 +36,7 @@ impl Action {
             Self::Register | Self::Invite => Rate { burst: 20, seconds: 300 },
             Self::Login | Self::Recover => Rate { burst: 20, seconds: 60 },
             Self::OpenInvitation => Rate { burst: 60, seconds: 10 },
+            Self::Write => Rate { burst: 100, seconds: 1 },
         }
     }
 }

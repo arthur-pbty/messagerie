@@ -1,11 +1,13 @@
 //! Messages échangés entre les apps et le serveur, en JSON.
 
 mod account;
+mod conversations;
 mod friends;
 
 use serde::{Deserialize, Serialize};
 
 pub use account::*;
+pub use conversations::*;
 pub use friends::*;
 
 /// Corps de toute réponse d'erreur.

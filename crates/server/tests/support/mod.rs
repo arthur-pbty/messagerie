@@ -22,7 +22,7 @@ use axum::{
 use messagerie_core::{
     Client, Method, NetworkError, Record, Request, Response, Storage, StorageError, Transport,
 };
-use messagerie_server::{Clock, Config, app};
+use messagerie_server::{App, Clock, Config, app};
 use serde_json::Value;
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -32,7 +32,7 @@ pub struct TestServer {
     pub clock: Arc<ManualClock>,
     pub data_dir: TempDir,
     trust_proxy: bool,
-    router: Router,
+    app: App,
 }
 
 impl TestServer {
@@ -47,8 +47,8 @@ impl TestServer {
     fn with(trust_proxy: bool) -> Self {
         let clock = Arc::new(ManualClock(AtomicI64::new(1_800_000_000)));
         let data_dir = tempfile::tempdir().unwrap();
-        let router = router(data_dir.path(), None, trust_proxy, clock.clone());
-        Self { clock, data_dir, trust_proxy, router }
+        let app = start(data_dir.path(), None, trust_proxy, clock.clone());
+        Self { clock, data_dir, trust_proxy, app }
     }
 
     /// Le site est dans le dossier des données, à un `..` de la base.
@@ -60,13 +60,18 @@ impl TestServer {
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, content).unwrap();
         }
-        server.router = router(server.data_dir.path(), Some(site), false, server.clock.clone());
+        server.app = start(server.data_dir.path(), Some(site), false, server.clock.clone());
         server
     }
 
     /// Comme après une mise à jour : la mémoire est perdue, la base reste.
     pub fn restart(&mut self) {
-        self.router = router(self.data_dir.path(), None, self.trust_proxy, self.clock.clone());
+        self.app = start(self.data_dir.path(), None, self.trust_proxy, self.clock.clone());
+    }
+
+    /// Le ménage que le serveur fait toutes les heures.
+    pub async fn cleanup(&self) {
+        self.app.cleanup().await;
     }
 
     pub fn visitor(&self, ip: &str) -> InProcess {
@@ -75,7 +80,7 @@ impl TestServer {
 
     pub fn seen_from(&self, ip: &str) -> Router {
         let peer = SocketAddr::new(ip.parse().unwrap(), 50_000);
-        self.router.clone().layer(MockConnectInfo(peer))
+        self.app.router.clone().layer(MockConnectInfo(peer))
     }
 
     pub fn database(&self) -> rusqlite::Connection {
@@ -83,12 +88,12 @@ impl TestServer {
     }
 }
 
-fn router(
+fn start(
     data_dir: &Path,
     web_dir: Option<PathBuf>,
     trust_proxy: bool,
     clock: Arc<ManualClock>,
-) -> Router {
+) -> App {
     let listen = "127.0.0.1:0".parse().unwrap();
     app(&Config { data_dir: data_dir.to_owned(), listen, web_dir, trust_proxy }, clock).unwrap()
 }

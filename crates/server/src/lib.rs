@@ -3,16 +3,18 @@
 
 mod app;
 mod auth;
+mod cleanup;
 mod clock;
 mod config;
 mod conversations;
 mod db;
 mod error;
 mod expiring;
+mod journal;
 mod limits;
 mod routes;
 mod web;
 
-pub use app::app;
+pub use app::{App, app};
 pub use clock::{Clock, SystemClock};
 pub use config::Config;

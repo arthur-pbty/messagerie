@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AccountId, Bytes, ConversationId, InvitationId};
+use super::ListedConversation;
+use crate::{AccountId, Bytes, InvitationId};
 
 /// Un nouveau lien. Son secret n'arrive au serveur que scellé par la clé du
 /// compte, pour que ses autres appareils puissent lire la carte reçue en réponse.
@@ -54,19 +55,6 @@ pub struct Changes {
     /// Toute la liste est là : ce qui n'y est pas n'existe plus.
     pub complete: bool,
     pub conversations: Vec<ListedConversation>,
-}
-
-#[derive(Serialize, Deserialize)]
-pub struct ListedConversation {
-    pub id: ConversationId,
-    pub friend: AccountId,
-    pub status: Status,
-    /// Scellée par la clé du compte.
-    pub contact: Option<Bytes>,
-    /// À transformer en fiche par le premier appareil qui la voit.
-    pub received: Option<ReceivedCard>,
-    pub last_seq: u64,
-    pub unread: u32,
 }
 
 #[derive(Serialize, Deserialize)]

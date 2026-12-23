@@ -6,6 +6,8 @@ use messagerie_proto::{
 };
 use rusqlite::{Connection, OptionalExtension, Row, params, types::Type};
 
+use crate::journal;
+
 /// Deux comptes deviennent amis. S'ils le sont déjà, rien ne change.
 ///
 /// Si l'un d'eux a gardé une fiche de l'autre, elle reste : on y trouve le
@@ -108,7 +110,7 @@ fn erase_if_abandoned(db: &Connection, id: &ConversationId) -> rusqlite::Result<
 }
 
 /// Ce compte a quelque chose à apprendre sur cette discussion.
-fn touch(db: &Connection, id: &ConversationId, account: &AccountId) -> rusqlite::Result<()> {
+pub fn touch(db: &Connection, id: &ConversationId, account: &AccountId) -> rusqlite::Result<()> {
     let account = account.to_string();
     let sql = "UPDATE accounts SET version = version + 1 WHERE id = ?1 RETURNING version";
     let version: u64 = db.query_row(sql, [&account], |row| row.get(0))?;
@@ -119,9 +121,8 @@ fn touch(db: &Connection, id: &ConversationId, account: &AccountId) -> rusqlite:
 
 /// Les discussions qui ont changé depuis cette version.
 pub fn changes(db: &Connection, account: &AccountId, since: u64) -> rusqlite::Result<Changes> {
-    let account = account.to_string();
     let sql = "SELECT version FROM accounts WHERE id = ?1";
-    let version: u64 = db.query_row(sql, [&account], |row| row.get(0))?;
+    let version: u64 = db.query_row(sql, [account.to_string()], |row| row.get(0))?;
     // Une version plus grande que la nôtre date d'avant une panne : la base a
     // été ramenée en arrière, et l'app doit repartir de ce qu'elle contient.
     let complete = since == 0 || since > version;
@@ -134,8 +135,12 @@ pub fn changes(db: &Connection, account: &AccountId, since: u64) -> rusqlite::Re
          FROM participants JOIN conversations ON id = conversation_id
          WHERE account_id = ?1 AND version > ?2",
     )?;
-    let conversations = statement.query_map(params![account, since], listed)?;
-    Ok(Changes { version, complete, conversations: conversations.collect::<Result<_, _>>()? })
+    let conversations = statement.query_map(params![account.to_string(), since], listed)?;
+    let mut conversations: Vec<_> = conversations.collect::<Result<_, _>>()?;
+    for conversation in &mut conversations {
+        conversation.last = journal::latest(db, &conversation.id, account)?;
+    }
+    Ok(Changes { version, complete, conversations })
 }
 
 fn listed(row: &Row<'_>) -> rusqlite::Result<ListedConversation> {
@@ -158,10 +163,11 @@ fn listed(row: &Row<'_>) -> rusqlite::Result<ListedConversation> {
         received,
         last_seq: row.get(6)?,
         unread: row.get(7)?,
+        last: None,
     })
 }
 
-fn account_id(row: &Row<'_>, column: usize) -> rusqlite::Result<AccountId> {
+pub fn account_id(row: &Row<'_>, column: usize) -> rusqlite::Result<AccountId> {
     row.get::<_, String>(column)?.parse().map_err(|error| {
         rusqlite::Error::FromSqlConversionFailure(column, Type::Text, Box::new(error))
     })

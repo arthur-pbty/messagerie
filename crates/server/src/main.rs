@@ -1,12 +1,15 @@
 //! Démarrage et arrêt du serveur.
 
-use std::{io::IsTerminal, net::SocketAddr, process::ExitCode, sync::Arc};
+use std::{io::IsTerminal, net::SocketAddr, process::ExitCode, sync::Arc, time::Duration};
 
 use messagerie_server::{Config, SystemClock, app};
 use tokio::{
     net::TcpListener,
     signal::unix::{SignalKind, signal},
+    time::interval,
 };
+
+const BETWEEN_CLEANUPS: Duration = Duration::from_secs(3_600);
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -22,9 +25,18 @@ async fn main() -> ExitCode {
 
 async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let config = Config::from_env()?;
-    let service = app(&config, Arc::new(SystemClock))?;
+    let app = app(&config, Arc::new(SystemClock))?;
+    let service = app.router.clone();
     let listener = TcpListener::bind(config.listen).await?;
     tracing::info!("prêt sur http://{}", listener.local_addr()?);
+
+    tokio::spawn(async move {
+        let mut hourly = interval(BETWEEN_CLEANUPS);
+        loop {
+            hourly.tick().await;
+            app.cleanup().await;
+        }
+    });
 
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;

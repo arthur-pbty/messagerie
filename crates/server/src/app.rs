@@ -21,7 +21,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::{
-    Clock, Config,
+    Clock, Config, cleanup,
     db::Db,
     error::{ApiError, StartError},
     expiring::Expiring,
@@ -35,10 +35,27 @@ use crate::{
 };
 
 const LARGEST_BODY: usize = 64 * 1024;
+/// Le plus long message, chiffré pour le groupe et recopié pour chaque compte.
+const LARGEST_ENTRY: usize = 128 * 1024;
 const STEP_SECONDS: i64 = 5 * 60;
 
-pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<Router, StartError> {
+pub struct App {
+    pub router: Router,
+    state: AppState,
+}
+
+impl App {
+    /// Efface ce qui ne sert plus. À faire de temps en temps.
+    pub async fn cleanup(&self) {
+        let now = self.state.now();
+        // L'erreur est déjà dans le journal, et le prochain passage rattrapera.
+        let _ = self.state.db.call(move |db| Ok(cleanup::run(db, now)?)).await;
+    }
+}
+
+pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<App, StartError> {
     let state = AppState::new(config, clock)?;
+    let entry = DefaultBodyLimit::max(LARGEST_ENTRY);
     let api = Router::new()
         .route("/v1/register/start", post(register::start))
         .route("/v1/register/finish", post(register::finish))
@@ -54,13 +71,21 @@ pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<Router, StartError>
         .route("/v1/changes", get(changes::list))
         .route("/v1/conversations/{id}", delete(conversations::leave))
         .route("/v1/conversations/{id}/contact", post(conversations::save_contact))
+        .route("/v1/conversations/{id}/group", get(conversations::group))
+        .route("/v1/conversations/{id}/changes", post(conversations::change).layer(entry))
+        .route(
+            "/v1/conversations/{id}/messages",
+            get(conversations::history).post(conversations::send).layer(entry),
+        )
+        .route("/v1/conversations/{id}/entries", get(conversations::entries))
+        .route("/v1/conversations/{id}/read", post(conversations::read))
         .route("/v1", any(not_found))
         .route("/v1/", any(not_found))
         .route("/v1/{*unknown}", any(not_found))
         .layer(DefaultBodyLimit::max(LARGEST_BODY))
         .layer(map_response(web::never_stored))
-        .with_state(state);
-    let app = match &config.web_dir {
+        .with_state(state.clone());
+    let router = match &config.web_dir {
         Some(dir) if !dir.join("index.html").is_file() => {
             let dir = dir.display();
             return Err(format!("MESSAGERIE_WEB_DIR : le site n'est pas dans {dir}").into());
@@ -68,7 +93,7 @@ pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<Router, StartError>
         Some(dir) => api.merge(web::site(dir)),
         None => api.fallback(not_found),
     };
-    Ok(app.layer(map_response(web::secured)))
+    Ok(App { router: router.layer(map_response(web::secured)), state })
 }
 
 async fn not_found() -> ApiError {

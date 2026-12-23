@@ -6,7 +6,7 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use messagerie_proto::{
-    AccountId, Fixed,
+    AccountId, DeviceId, Fixed,
     api::{DeviceAdded, ErrorCode, NewDevice},
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -23,6 +23,7 @@ const LAST_SEEN_PRECISION: i64 = 60;
 /// Preuve que la demande vient d'un appareil connecté à ce compte.
 pub struct Session {
     pub account_id: AccountId,
+    pub device_id: DeviceId,
 }
 
 impl FromRequestParts<AppState> for Session {
@@ -32,16 +33,17 @@ impl FromRequestParts<AppState> for Session {
         let token = bearer(&parts.headers).ok_or(ErrorCode::SessionRevoked)?;
         let (token_hash, now) = (token_hash(token), app.now());
         let session = app.db.call(move |db| {
-            let sql = "SELECT account_id, last_seen_at FROM devices WHERE token_hash = ?1";
-            let found = db.query_row(sql, [token_hash], |row| Ok((row.get(0)?, row.get(1)?)));
-            let (account_id, last_seen_at): (String, i64) =
+            let sql = "SELECT account_id, id, last_seen_at FROM devices WHERE token_hash = ?1";
+            let found =
+                db.query_row(sql, [token_hash], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
+            let (account_id, device_id, last_seen_at): (String, _, i64) =
                 found.optional()?.ok_or(ErrorCode::SessionRevoked)?;
             if now - last_seen_at >= LAST_SEEN_PRECISION {
                 let sql = "UPDATE devices SET last_seen_at = ?2 WHERE token_hash = ?1";
                 db.execute(sql, params![token_hash, now])?;
             }
             let account_id = account_id.parse().map_err(|_| ErrorCode::Internal)?;
-            Ok(Self { account_id })
+            Ok(Self { account_id, device_id: DeviceId::from_bytes(device_id) })
         });
         let session: Self = session.await?;
         let ClientIp(ip) = ClientIp::from_request_parts(parts, app).await?;

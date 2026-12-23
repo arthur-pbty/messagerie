@@ -60,6 +60,8 @@ CREATE TABLE entries (
     UNIQUE (conversation_id, message_id)
 ) STRICT;
 
+CREATE INDEX entries_to_empty ON entries (created_at) WHERE mls IS NOT NULL;
+
 -- Une copie de chaque message par compte, scellée pour lui seul.
 CREATE TABLE copies (
     conversation_id BLOB NOT NULL,
