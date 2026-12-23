@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { text } from './lib/messages.ts';
   import { Session } from './lib/session.svelte.ts';
   import Envelope from './parts/Envelope.svelte';
   import Elsewhere from './screens/Elsewhere.svelte';
@@ -33,6 +34,7 @@
 />
 <main>
   <p role="status" class={['notice', { hidden: !session.notice }]}>{session.notice}</p>
+  {#if session.account?.unsaved}<p role="alert" class="notice">{text.unsaved}</p>{/if}
   {#if screen === 'welcome'}<Welcome />
   {:else if screen === 'signUp'}<SignUp {session} />
   {:else if screen === 'saveCode'}<SaveCode {session} />

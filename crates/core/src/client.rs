@@ -1,40 +1,44 @@
 //! L'app telle qu'une interface la pilote : connectée à un compte, ou non.
 
-use zeroize::Zeroizing;
+use crate::{Device, DeviceState, Error, Record, Storage, Transport, account, device};
 
-use crate::{Device, DeviceState, Error, Transport, account, device};
+const STATE: &str = "state";
 
-pub struct Client<T> {
+pub struct Client<T, S> {
     transport: T,
+    storage: S,
     state: Option<DeviceState>,
-    revision: u32,
-    /// La connexion que `recover` vient de remplacer sur cet appareil.
-    replaced: Option<DeviceState>,
+    /// Ce qu'il reste à écrire pour que le disque corresponde à `state`.
+    unsaved: Option<Change>,
+    /// Les anciennes connexions de cet appareil, à fermer une fois la nouvelle
+    /// enregistrée : si l'app se fermait entre les deux, il ne resterait rien.
+    replaced: Vec<DeviceState>,
 }
 
-impl<T: Transport> Client<T> {
-    /// Reprend l'état enregistré. Un état illisible compte comme une app neuve.
-    pub fn open(transport: T, saved: Option<&[u8]>) -> Self {
-        Self {
-            transport,
-            state: saved.and_then(DeviceState::from_bytes),
-            revision: 0,
-            replaced: None,
-        }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Change {
+    /// Le même compte : ses autres données restent.
+    State,
+    /// Un autre compte, ou plus aucun : rien de l'ancien ne doit rester.
+    Everything,
+}
+
+impl<T: Transport, S: Storage> Client<T, S> {
+    /// Reprend ce qui est enregistré. Un état illisible compte comme une app neuve.
+    pub async fn open(transport: T, storage: S) -> Result<Self, Error> {
+        let saved = storage.read(STATE).await?;
+        let state = saved.and_then(|saved| DeviceState::from_bytes(&saved));
+        Ok(Self { transport, storage, state, unsaved: None, replaced: Vec::new() })
     }
 
     pub fn account(&self) -> Option<&DeviceState> {
         self.state.as_ref()
     }
 
-    /// Ce que l'app doit enregistrer, chiffré, dès que `revision` change.
-    /// `None` veut dire : tout effacer.
-    pub fn saved(&self) -> Option<Zeroizing<Vec<u8>>> {
-        self.state.as_ref().map(DeviceState::to_bytes)
-    }
-
-    pub fn revision(&self) -> u32 {
-        self.revision
+    /// Le disque refuse d'écrire : tout marche encore, mais fermer l'app ferait
+    /// perdre ce qui a changé. Chaque appel suivant réessaie.
+    pub fn unsaved(&self) -> bool {
+        self.unsaved.is_some()
     }
 
     pub async fn register(
@@ -44,15 +48,15 @@ impl<T: Transport> Client<T> {
         device_name: &str,
     ) -> Result<(), Error> {
         let state = account::register(&self.transport, name, password, device_name).await?;
-        self.replace(Some(state));
+        self.enter(state).await;
         Ok(())
     }
 
     /// La personne a noté son code : l'appareil n'a plus à le garder.
-    pub fn confirm_code(&mut self) {
+    pub async fn confirm_code(&mut self) {
         if let Some(state) = &mut self.state {
             state.unconfirmed_code = None;
-            self.revision += 1;
+            self.changed(Change::State).await;
         }
     }
 
@@ -63,12 +67,11 @@ impl<T: Transport> Client<T> {
         device_name: &str,
     ) -> Result<(), Error> {
         let state = account::login(&self.transport, account_id, password, device_name).await?;
-        self.replace(Some(state));
+        self.enter(state).await;
         Ok(())
     }
 
     /// Sert aussi à changer de mot de passe depuis un appareil déjà connecté.
-    /// Une fois le nouvel état enregistré, appeler `close_replaced`.
     pub async fn recover(
         &mut self,
         account_id: &str,
@@ -78,33 +81,24 @@ impl<T: Transport> Client<T> {
     ) -> Result<(), Error> {
         let state =
             account::recover(&self.transport, account_id, code, new_password, device_name).await?;
-        let account_id = state.account_id;
-        let previous = self.replace(Some(state));
-        self.replaced = previous.filter(|previous| previous.account_id == account_id);
+        self.enter(state).await;
         Ok(())
-    }
-
-    /// Ferme l'ancienne connexion de cet appareil. Pas avant que la nouvelle soit
-    /// sur le disque : si l'app se fermait entre les deux, il ne resterait rien.
-    pub async fn close_replaced(&mut self) {
-        if let Some(replaced) = self.replaced.take() {
-            // Si ça échoue, cet appareil apparaît deux fois dans la liste, sans plus.
-            let _ = device::disconnect(&self.transport, &replaced, &replaced.device.id).await;
-        }
     }
 
     /// Les appareils connectés : celui-ci d'abord, puis du plus récent au plus ancien.
     pub async fn devices(&mut self) -> Result<Vec<Device>, Error> {
+        self.save().await;
         let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
         let listed = device::devices(&self.transport, state).await;
-        self.forget_if_revoked(listed)
+        self.forget_if_revoked(listed).await
     }
 
     pub async fn disconnect(&mut self, id: &str) -> Result<(), Error> {
+        self.save().await;
         let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
         let id = id.parse().map_err(|_| Error::Server)?;
         let disconnected = device::disconnect(&self.transport, state, &id).await;
-        self.forget_if_revoked(disconnected)
+        self.forget_if_revoked(disconnected).await
     }
 
     /// Déconnecte cet appareil, même s'il l'a déjà été depuis un autre.
@@ -112,23 +106,66 @@ impl<T: Transport> Client<T> {
         let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
         match device::disconnect(&self.transport, state, &state.device.id).await {
             Ok(()) | Err(Error::SessionRevoked) => {
-                self.replace(None);
+                self.forget().await;
                 Ok(())
             }
             Err(error) => Err(error),
         }
     }
 
+    async fn enter(&mut self, state: DeviceState) {
+        let account_id = state.account_id;
+        let previous = self.state.replace(state);
+        let other_account =
+            previous.as_ref().is_some_and(|previous| previous.account_id != account_id);
+        if other_account {
+            self.replaced.clear();
+            self.changed(Change::Everything).await;
+        } else {
+            self.replaced.extend(previous);
+            self.changed(Change::State).await;
+        }
+    }
+
     /// Seul le serveur peut faire oublier un compte : une panne n'efface rien.
-    fn forget_if_revoked<R>(&mut self, result: Result<R, Error>) -> Result<R, Error> {
+    async fn forget_if_revoked<R>(&mut self, result: Result<R, Error>) -> Result<R, Error> {
         if matches!(result, Err(Error::SessionRevoked)) {
-            self.replace(None);
+            self.forget().await;
         }
         result
     }
 
-    fn replace(&mut self, state: Option<DeviceState>) -> Option<DeviceState> {
-        self.revision += 1;
-        std::mem::replace(&mut self.state, state)
+    async fn forget(&mut self) {
+        self.state = None;
+        self.replaced.clear();
+        self.changed(Change::Everything).await;
+    }
+
+    async fn changed(&mut self, change: Change) {
+        if self.unsaved != Some(Change::Everything) {
+            self.unsaved = Some(change);
+        }
+        self.save().await;
+    }
+
+    /// Un échec n'arrête rien : cacher à quelqu'un son nouveau code de secours
+    /// parce que son disque est plein serait bien pire.
+    async fn save(&mut self) {
+        let Some(change) = self.unsaved else { return };
+        let state = self.state.iter();
+        let records =
+            state.map(|state| Record { key: STATE.to_owned(), value: Some(state.to_bytes()) });
+        let saved = match change {
+            Change::State => self.storage.write(records.collect()).await,
+            Change::Everything => self.storage.replace(records.collect()).await,
+        };
+        if saved.is_err() {
+            return;
+        }
+        self.unsaved = None;
+        for replaced in std::mem::take(&mut self.replaced) {
+            // Si ça échoue, cet appareil apparaît deux fois dans la liste, sans plus.
+            let _ = device::disconnect(&self.transport, &replaced, &replaced.device.id).await;
+        }
     }
 }

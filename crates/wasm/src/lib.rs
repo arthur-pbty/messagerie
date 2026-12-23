@@ -3,6 +3,7 @@
 //! Les erreurs sont lancées sous forme de texte : le code de `Error::code`.
 #![cfg(target_arch = "wasm32")]
 
+mod disk;
 mod fetch;
 
 use messagerie_core::{Client, Error};
@@ -10,7 +11,7 @@ use serde_json::json;
 use wasm_bindgen::prelude::*;
 use zeroize::Zeroizing;
 
-use crate::fetch::Fetch;
+use crate::{disk::Disk, fetch::Fetch};
 
 #[wasm_bindgen(start)]
 fn start() {
@@ -21,24 +22,12 @@ fn start() {
 
 /// Une seule méthode à la fois : attendre la fin de chacune avant la suivante.
 #[wasm_bindgen]
-pub struct Core(Client<Fetch>);
+pub struct Core(Client<Fetch, Disk>);
 
 #[wasm_bindgen]
 impl Core {
-    #[wasm_bindgen(constructor)]
-    pub fn new(saved: Option<Vec<u8>>) -> Self {
-        let saved = saved.map(Zeroizing::new);
-        Self(Client::open(Fetch, saved.as_ref().map(|saved| saved.as_slice())))
-    }
-
-    /// Change dès qu'il faut de nouveau enregistrer `saved()`.
-    #[wasm_bindgen(getter)]
-    pub fn revision(&self) -> u32 {
-        self.0.revision()
-    }
-
-    pub fn saved(&self) -> Option<Vec<u8>> {
-        self.0.saved().map(|saved| saved.to_vec())
+    pub async fn open(disk: Disk) -> Result<Self, JsValue> {
+        Client::open(Fetch, disk).await.map(Self).map_err(code)
     }
 
     /// Le compte en JSON, ou `null`.
@@ -48,6 +37,7 @@ impl Core {
                 "id": state.account_id,
                 "name": state.name,
                 "unconfirmedCode": state.unconfirmed_code,
+                "unsaved": self.0.unsaved(),
             })
         });
         json!(account).to_string()
@@ -64,8 +54,8 @@ impl Core {
     }
 
     #[wasm_bindgen(js_name = confirmCode)]
-    pub fn confirm_code(&mut self) {
-        self.0.confirm_code();
+    pub async fn confirm_code(&mut self) {
+        self.0.confirm_code().await;
     }
 
     pub async fn login(
@@ -88,12 +78,6 @@ impl Core {
         let (recovery_code, new_password) =
             (Zeroizing::new(recovery_code), Zeroizing::new(new_password));
         self.0.recover(&id, &recovery_code, &new_password, &device_name).await.map_err(code)
-    }
-
-    /// À appeler une fois l'état enregistré après `recover`.
-    #[wasm_bindgen(js_name = closeReplaced)]
-    pub async fn close_replaced(&mut self) {
-        self.0.close_replaced().await;
     }
 
     /// Les appareils en JSON.

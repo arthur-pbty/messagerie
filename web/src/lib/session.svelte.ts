@@ -100,7 +100,10 @@ export class Session {
 
   async #ask<T>(request: (client: Client) => Promise<T>): Promise<T> {
     try {
-      return await request(this.#client!);
+      const answer = await request(this.#client!);
+      // Chaque demande retente aussi l'enregistrement.
+      if (this.account?.unsaved) this.account = await this.#client!.account();
+      return answer;
     } catch (error) {
       if (error instanceof CoreError && error.code === 'session_revoked') {
         this.account = null;

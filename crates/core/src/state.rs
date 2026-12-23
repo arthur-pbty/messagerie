@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use messagerie_proto::AccountId;
+use messagerie_proto::{AccountId, DeviceCertificate};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -22,6 +22,9 @@ pub struct DeviceState {
     /// Présent tant que la personne n'a pas confirmé l'avoir noté.
     pub unconfirmed_code: Option<RecoveryCode>,
     pub(crate) device: DeviceKeys,
+    /// Prouve à nos amis que cet appareil est bien à nous.
+    #[zeroize(skip)]
+    pub(crate) certificate: DeviceCertificate,
     pub(crate) account_keys: Vec<Key>,
     pub(crate) token: String,
 }

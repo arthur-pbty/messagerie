@@ -9,9 +9,7 @@ const NAME = 'messagerie';
 const TAKE_OVER_MILLISECONDS = 5_000;
 
 const tabs = new BroadcastChannel(NAME);
-let storage: DeviceStorage;
 let core: Core;
-let savedRevision: number;
 
 const methods = {
   /** `false` si un autre onglet tient déjà le compte. */
@@ -24,27 +22,25 @@ const methods = {
     } else if (!(await claim({ ifAvailable: true }))) {
       return false;
     }
-    [storage] = await Promise.all([DeviceStorage.open(), init()]);
-    core = new Core(await storage.read());
-    savedRevision = core.revision;
+    const [storage] = await Promise.all([DeviceStorage.open(), init()]);
+    core = await Core.open(storage);
     return true;
   },
 
   account: (): Account | null => JSON.parse(core.account()),
 
   async register(name: string, password: string, deviceName: string): Promise<Account> {
-    await saving(core.register(name, password, deviceName));
+    await core.register(name, password, deviceName);
     return connected();
   },
 
   async confirmCode(): Promise<Account> {
-    core.confirmCode();
-    await save();
+    await core.confirmCode();
     return connected();
   },
 
   async login(id: string, password: string, deviceName: string): Promise<Account> {
-    await saving(core.login(id, password, deviceName));
+    await core.login(id, password, deviceName);
     return connected();
   },
 
@@ -54,16 +50,13 @@ const methods = {
     newPassword: string,
     deviceName: string,
   ): Promise<Account> {
-    await saving(core.recover(id, code, newPassword, deviceName));
-    // Si l'enregistrement a échoué, seule l'ancienne connexion marchera au
-    // prochain lancement : on la garde.
-    if (core.revision === savedRevision) await core.closeReplaced();
+    await core.recover(id, code, newPassword, deviceName);
     return connected();
   },
 
-  devices: async (): Promise<Device[]> => JSON.parse(await saving(core.devices())),
-  disconnect: (id: string): Promise<void> => saving(core.disconnect(id)),
-  logout: (): Promise<void> => saving(core.logout()),
+  devices: async (): Promise<Device[]> => JSON.parse(await core.devices()),
+  disconnect: (id: string): Promise<void> => core.disconnect(id),
+  logout: (): Promise<void> => core.logout(),
 };
 
 export type Methods = typeof methods;
@@ -95,31 +88,6 @@ function connected(): Account {
   const account = methods.account();
   if (!account) throw new Error('aucun compte sur cet appareil');
   return account;
-}
-
-/** Enregistre ce qui a changé avant de répondre, même après un échec. */
-async function saving<T>(operation: Promise<T>): Promise<T> {
-  try {
-    return await operation;
-  } finally {
-    await save();
-  }
-}
-
-async function save(): Promise<void> {
-  if (core.revision === savedRevision) return;
-  const { revision } = core;
-  const state = core.saved() as Uint8Array<ArrayBuffer> | undefined;
-  try {
-    await (state ? storage.write(state) : storage.erase());
-    savedRevision = revision;
-  } catch (error) {
-    // Disque plein, par exemple. Le compte marche encore dans cet onglet, et
-    // cacher à la personne son nouveau code de secours serait bien pire.
-    console.error(error);
-  } finally {
-    state?.fill(0);
-  }
 }
 
 /**

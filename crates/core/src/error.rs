@@ -1,6 +1,6 @@
 //! Ce qui peut mal se passer, dit de façon utile à une interface.
 
-use crate::WeakPassword;
+use crate::{StorageError, WeakPassword};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
@@ -27,6 +27,8 @@ pub enum Error {
     /// Le serveur est en panne, ou ce qu'il a renvoyé est incohérent.
     #[error("réponse du serveur inutilisable")]
     Server,
+    #[error("impossible d'enregistrer sur cet appareil")]
+    Storage,
 }
 
 impl Error {
@@ -46,6 +48,13 @@ impl Error {
             Self::RateLimited => "rate_limited",
             Self::Network => "network",
             Self::Server => "server",
+            Self::Storage => "storage",
         }
+    }
+}
+
+impl From<StorageError> for Error {
+    fn from(StorageError: StorageError) -> Self {
+        Self::Storage
     }
 }

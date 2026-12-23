@@ -1,7 +1,7 @@
 //! Parcours d'un compte.
 
 use messagerie_proto::{
-    AccountId, Bytes, Fixed,
+    AccountId, Bytes, DeviceCertificate, Fixed,
     api::{
         AddDevice, DeviceAdded, LoginFinish, LoginFinished, LoginStart, LoginStarted, NewDevice,
         RecoverFinish, RecoverStart, RecoverStarted, RegisterFinish, RegisterStart,
@@ -38,6 +38,7 @@ pub async fn register(
 
     let (vault, code) = (Vault::generate(), RecoveryCode::generate());
     let (device, new_device) = new_device(&vault, &account_id, device_name);
+    let certificate = new_device.certificate.clone();
     let request = RegisterFinish {
         account_id,
         opaque: Bytes(upload),
@@ -48,7 +49,7 @@ pub async fn register(
         device: new_device,
     };
     let added: DeviceAdded = post(transport, "/v1/register/finish", &request).await?;
-    let mut state = connected(account_id, name.to_owned(), &vault, device, added);
+    let mut state = connected(name.to_owned(), &vault, device, certificate, added);
     state.unconfirmed_code = Some(code);
     Ok(state)
 }
@@ -73,9 +74,10 @@ pub async fn login(
     let name = open_text(vault.account_key(), PROFILE, &account_id, &profile.0)?;
 
     let (device, new_device) = new_device(&vault, &account_id, device_name);
+    let certificate = new_device.certificate.clone();
     let request = AddDevice { ticket, device: new_device };
     let added = post(transport, "/v1/devices", &request).await?;
-    Ok(connected(account_id, name, &vault, device, added))
+    Ok(connected(name, &vault, device, certificate, added))
 }
 
 /// Choisit un nouveau mot de passe grâce au code de secours, et connecte cet
@@ -102,6 +104,7 @@ pub async fn recover(
 
     let (upload, export_key) = registering.finish(&account_id, &opaque.0)?;
     let (device, new_device) = new_device(&vault, &account_id, device_name);
+    let certificate = new_device.certificate.clone();
     let request = RecoverFinish {
         ticket,
         opaque: Bytes(upload),
@@ -109,7 +112,7 @@ pub async fn recover(
         device: new_device,
     };
     let added = post(transport, "/v1/recover/finish", &request).await?;
-    Ok(connected(account_id, name, &vault, device, added))
+    Ok(connected(name, &vault, device, certificate, added))
 }
 
 fn parse_id(text: &str) -> Result<AccountId, Error> {
@@ -118,18 +121,19 @@ fn parse_id(text: &str) -> Result<AccountId, Error> {
 
 /// La clé d'identité n'est pas gardée : seule sa partie publique l'est.
 fn connected(
-    account_id: AccountId,
     name: String,
     vault: &Vault,
     device: DeviceKeys,
+    certificate: DeviceCertificate,
     DeviceAdded { token }: DeviceAdded,
 ) -> DeviceState {
     DeviceState {
-        account_id,
+        account_id: certificate.account_id,
         name,
         identity_key: vault.identity_key(),
         unconfirmed_code: None,
         device,
+        certificate,
         account_keys: vault.account_keys().to_vec(),
         token,
     }

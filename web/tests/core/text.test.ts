@@ -17,6 +17,7 @@ const CODES = [
   'rate_limited',
   'network',
   'server',
+  'storage',
   'unavailable',
   'stopped',
 ];

@@ -1,7 +1,8 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { commands } from 'vitest/browser';
 import type { Client } from '../../src/core/types.ts';
 import init, { Core } from '../../src/core/pkg/messagerie_wasm.js';
+import { DeviceStorage } from '../../src/core/storage.ts';
 import { openTab, resetBrowser, type Tab } from './tab.ts';
 
 const PASSWORD = 'trois chats dorment';
@@ -9,7 +10,10 @@ const SERVER = '**/v1/**';
 const ONE_DEVICE = '**/v1/devices/*';
 const EXTRACTABLE_KEY = 'clé extractible';
 
-afterEach(resetBrowser);
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await resetBrowser();
+});
 
 async function ready(tab: Tab): Promise<Client> {
   const opened = await tab.openClient();
@@ -60,10 +64,11 @@ test('the same account opens on another device, then changes its password', asyn
   await resetBrowser();
 
   const client = await ready(await openTab());
-  expect(await client.login(id, PASSWORD)).toEqual({ id, name: 'Léa', unconfirmedCode: null });
+  const connected = { id, name: 'Léa', unconfirmedCode: null, unsaved: false };
+  expect(await client.login(id, PASSWORD)).toEqual(connected);
   expect(await client.devices()).toHaveLength(2);
   const recovered = await client.recover(id, unconfirmedCode!, 'quatre chiens courent');
-  expect(recovered).toEqual({ id, name: 'Léa', unconfirmedCode: null });
+  expect(recovered).toEqual(connected);
   await client.logout();
   expect(await client.account()).toBeNull();
   await expect(client.login(id, PASSWORD)).rejects.toMatchObject({ code: 'invalid_credentials' });
@@ -103,16 +108,85 @@ test('revoked session clears this device', async () => {
   const { id } = await client.register('Léa', PASSWORD);
 
   await init();
-  const elsewhere = new Core();
+  const elsewhere = await Core.open(nowhere);
   await elsewhere.login(id, PASSWORD, 'Un autre appareil');
   const [, lost] = JSON.parse(await elsewhere.devices());
   await elsewhere.disconnect(lost.id);
 
   await expect(client.devices()).rejects.toMatchObject({ code: 'session_revoked' });
   expect(await client.account()).toBeNull();
-  expect(await everythingStored()).toBe('');
+  expect(await storedNames()).toEqual(['owner']);
   tab.close();
   expect(await (await ready(await openTab())).account()).toBeNull();
+});
+
+test('a full disk is reported', async () => {
+  const client = await ready(await openTab());
+  const owner = await stored('owner');
+  // Une écriture refusée, quelle qu'en soit la raison, arrive au même endroit.
+  await store('owner', 'un autre onglet');
+  expect((await client.register('Léa', PASSWORD)).unsaved).toBe(true);
+  expect(await storedNames()).toEqual(['owner']);
+
+  await store('owner', owner);
+  await client.devices();
+  expect((await client.account())?.unsaved).toBe(false);
+  expect(await storedNames()).toContain('state');
+});
+
+test('a frozen tab cannot write over the new one', async () => {
+  const frozen = await DeviceStorage.open();
+  await frozen.write(new Map([['state', bytes('avant')]]));
+  const current = await DeviceStorage.open();
+  await current.write(new Map([['state', bytes('après')]]));
+
+  await expect(frozen.write(new Map([['state', bytes('trop tard')]]))).rejects.toThrow();
+  await expect(frozen.replace(new Map())).rejects.toThrow();
+  expect(await current.read('state')).toEqual(bytes('après'));
+});
+
+test('a full device still opens, then saves once there is room', async () => {
+  await (await DeviceStorage.open()).write(new Map([['state', bytes('avant')]]));
+  // `add` échoue sur ce qui existe déjà : toute la transaction est annulée.
+  const full = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    value,
+    key,
+  ) {
+    return this.add(value, key);
+  });
+  const storage = await DeviceStorage.open();
+  expect(await storage.read('state')).toEqual(bytes('avant'));
+  await expect(storage.write(new Map([['state', bytes('perdu')]]))).rejects.toThrow();
+
+  full.mockRestore();
+  await storage.write(new Map([['state', bytes('après')]]));
+  expect(await storage.read('state')).toEqual(bytes('après'));
+});
+
+test('a swapped record is refused', async () => {
+  const storage = await DeviceStorage.open();
+  await storage.write(new Map([['a', bytes('un')], ['b', bytes('deux')]]));
+  const [a, b] = [await stored('a'), await stored('b')];
+  await store('a', b);
+  await store('b', a);
+  expect([await storage.read('a'), await storage.read('b')]).toEqual([undefined, undefined]);
+  await store('a', a);
+  expect(await storage.read('a')).toEqual(bytes('un'));
+});
+
+test('replacing leaves nothing behind, not even the key', async () => {
+  const storage = await DeviceStorage.open();
+  await storage.write(new Map([['a', bytes('un')], ['b', bytes('deux')]]));
+  const old = await stored('a');
+  await storage.replace(new Map([['c', bytes('trois')]]));
+  expect(await storedNames()).toEqual(['c', 'key', 'owner']);
+  await store('a', old);
+  expect(await storage.read('a')).toBeUndefined();
+  expect(await storage.read('c')).toEqual(bytes('trois'));
+
+  await storage.write(new Map([['c', undefined]]));
+  expect(await storage.read('c')).toBeUndefined();
 });
 
 test('network failure keeps this device', async () => {
@@ -192,6 +266,27 @@ async function everythingStored(): Promise<string> {
   }
   return stored + JSON.stringify(Object.entries(localStorage)).slice(2, -2);
 }
+
+/** Un appareil qui n'enregistre rien. */
+const nowhere = {
+  read: async () => undefined,
+  write: async () => {},
+  replace: async () => {},
+} as unknown as DeviceStorage;
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+async function deviceStore(mode: IDBTransactionMode): Promise<IDBObjectStore> {
+  const database = await result(indexedDB.open('messagerie'));
+  const store = database.transaction('device', mode).objectStore('device');
+  store.transaction.oncomplete = () => database.close();
+  return store;
+}
+
+const storedNames = async () => result((await deviceStore('readonly')).getAllKeys());
+const stored = async (name: string) => result((await deviceStore('readonly')).get(name));
+const store = async (name: string, value: unknown) =>
+  result((await deviceStore('readwrite')).put(value, name));
 
 function flatten(value: unknown): string {
   if (value instanceof CryptoKey) return value.extractable ? EXTRACTABLE_KEY : '';

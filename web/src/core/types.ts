@@ -5,6 +5,8 @@ export type Account = {
   name: string;
   /** Présent tant que la personne n'a pas confirmé l'avoir noté. */
   unconfirmedCode: string | null;
+  /** L'appareil refuse d'enregistrer : l'app oubliera ce compte en se fermant. */
+  unsaved: boolean;
 };
 
 export type Device = {

@@ -11,6 +11,8 @@ export const text = {
   copied: 'Copié',
   showPassword: { label: 'Afficher', name: 'Afficher le mot de passe' },
   hidePassword: { label: 'Masquer', name: 'Masquer le mot de passe' },
+  unsaved:
+    "Cet appareil n'a plus de place. Libères-en, sinon l'app oubliera ton compte en se fermant.",
 
   welcome: {
     title: 'Parle à tes proches, et à eux seuls',
@@ -113,6 +115,7 @@ const errors: Record<string, string> = {
   rate_limited: "Trop d'essais. Attends quelques minutes et réessaie.",
   network: 'Pas de connexion au serveur. Vérifie ta connexion et réessaie.',
   server: 'Le serveur a un problème. Réessaie dans quelques minutes.',
+  storage: "Cet appareil n'a plus de place. Libères-en et réessaie.",
   unavailable: "L'app s'est arrêtée. Recharge la page.",
   stopped: "L'app est déjà ouverte dans un autre onglet.",
 };

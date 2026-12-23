@@ -11,6 +11,7 @@ mod password;
 mod recovery;
 mod sealed;
 mod state;
+mod storage;
 mod transport;
 mod vault;
 
@@ -21,5 +22,6 @@ pub use error::Error;
 pub use password::{WeakPassword, check as check_password};
 pub use recovery::RecoveryCode;
 pub use state::DeviceState;
+pub use storage::{Record, Storage, StorageError};
 pub use transport::{Method, NetworkError, Request, Response, Transport};
 pub use vault::Vault;

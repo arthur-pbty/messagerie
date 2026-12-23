@@ -2,12 +2,13 @@
 #![allow(dead_code, reason = "chaque fichier de tests n'en utilise qu'une partie")]
 
 use std::{
+    collections::BTreeMap,
     fs, io,
     net::SocketAddr,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicI64, Ordering},
+        atomic::{AtomicBool, AtomicI64, Ordering},
     },
 };
 
@@ -18,11 +19,14 @@ use axum::{
     extract::connect_info::MockConnectInfo,
     http::{self, header},
 };
-use messagerie_core::{Method, NetworkError, Request, Response, Transport};
+use messagerie_core::{
+    Method, NetworkError, Record, Request, Response, Storage, StorageError, Transport,
+};
 use messagerie_server::{Clock, Config, app};
 use serde_json::Value;
 use tempfile::TempDir;
 use tower::ServiceExt;
+use zeroize::Zeroizing;
 
 pub struct TestServer {
     pub clock: Arc<ManualClock>,
@@ -142,6 +146,64 @@ impl Transport for InProcess {
     }
 }
 
+/// Le disque d'un appareil : il survit à la fermeture de l'app.
+#[derive(Clone, Default)]
+pub struct Disk {
+    records: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
+    full: Arc<AtomicBool>,
+}
+
+impl Disk {
+    pub fn with(records: impl IntoIterator<Item = (String, Vec<u8>)>) -> Self {
+        let records = Arc::new(Mutex::new(records.into_iter().collect()));
+        Self { records, full: Arc::default() }
+    }
+
+    pub fn records(&self) -> BTreeMap<String, Vec<u8>> {
+        self.records.lock().unwrap().clone()
+    }
+
+    pub fn set(&self, key: &str, value: Option<&[u8]>) {
+        let mut records = self.records.lock().unwrap();
+        match value {
+            Some(value) => records.insert(key.to_owned(), value.to_vec()),
+            None => records.remove(key),
+        };
+    }
+
+    pub fn refuse_writes(&self, refuse: bool) {
+        self.full.store(refuse, Ordering::Relaxed);
+    }
+
+    fn change(&self, records: Vec<Record>, keep_others: bool) -> Result<(), StorageError> {
+        if self.full.load(Ordering::Relaxed) {
+            return Err(StorageError);
+        }
+        if !keep_others {
+            self.records.lock().unwrap().clear();
+        }
+        for Record { key, value } in records {
+            self.set(&key, value.as_ref().map(|value| value.as_slice()));
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl Storage for Disk {
+    async fn read(&self, key: &str) -> Result<Option<Zeroizing<Vec<u8>>>, StorageError> {
+        Ok(self.records().remove(key).map(Zeroizing::new))
+    }
+
+    async fn write(&self, records: Vec<Record>) -> Result<(), StorageError> {
+        self.change(records, true)
+    }
+
+    async fn replace(&self, records: Vec<Record>) -> Result<(), StorageError> {
+        self.change(records, false)
+    }
+}
+
 /// Tout le journal du serveur, jusqu'aux détails qu'il n'écrit pas d'habitude.
 #[derive(Clone, Default)]
 pub struct Journal(Arc<Mutex<Vec<u8>>>);
@@ -173,14 +235,15 @@ impl io::Write for Journal {
 }
 
 /// Garde tout ce qui passe.
+#[derive(Clone)]
 pub struct Recording {
     inner: InProcess,
-    exchanges: Mutex<Vec<(Request, Response)>>,
+    exchanges: Arc<Mutex<Vec<(Request, Response)>>>,
 }
 
 impl Recording {
     pub fn new(inner: InProcess) -> Self {
-        Self { inner, exchanges: Mutex::default() }
+        Self { inner, exchanges: Arc::default() }
     }
 
     pub fn exchanges(&self) -> Vec<(Request, Response)> {

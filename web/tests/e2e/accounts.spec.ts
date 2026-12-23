@@ -40,6 +40,24 @@ test('closing before saving the code shows it again', async ({ page }) => {
   await expect(heading(page, 'Léa')).toBeVisible();
 });
 
+test('a full device says that it will forget the account', async ({ page }) => {
+  await page.goto('/');
+  await expect(link(page, 'Créer un compte')).toBeVisible();
+  // Une écriture refusée, quelle qu'en soit la raison, arrive au même endroit.
+  const owner = await changeOwner(page, 'un autre onglet');
+  const { code } = await signUp(page);
+  expect(code).toMatch(/^[2-9A-Z]{4}(-[2-9A-Z]{4}){5}$/);
+  const warning = page.getByText("Cet appareil n'a plus de place. Libères-en, sinon l'app oubliera ton compte en se fermant.");
+  await expect(warning).toBeVisible();
+
+  await changeOwner(page, owner);
+  await confirmCode(page);
+  await expect(heading(page, 'Léa')).toBeVisible();
+  await expect(warning).toBeHidden();
+  await page.reload();
+  await expect(heading(page, 'Léa')).toBeVisible();
+});
+
 test('log in from another browser with ID and password', async ({ page, otherPage }) => {
   const { id } = await signUp(page, 'Zoé');
   await logIn(otherPage, id.toLowerCase().replace('-', ' '), PASSWORD);
@@ -263,4 +281,20 @@ async function fits(page: Page): Promise<void> {
   );
   expect(overflowing).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+}
+
+/** Dit à l'app quel onglet a écrit en dernier. Rend le précédent. */
+function changeOwner(page: Page, owner: string): Promise<string> {
+  return page.evaluate(async (owner) => {
+    const done = <T>(request: IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    const database = await done(indexedDB.open('messagerie'));
+    const store = database.transaction('device', 'readwrite').objectStore('device');
+    const [previous] = await Promise.all([done(store.get('owner')), done(store.put(owner, 'owner'))]);
+    database.close();
+    return previous;
+  }, owner);
 }
