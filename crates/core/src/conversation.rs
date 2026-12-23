@@ -7,8 +7,11 @@ use messagerie_proto::{
 use sha2::{Digest, Sha256};
 
 use crate::{
-    DeviceState,
+    DeviceState, Message,
     contact::{Card, Contact},
+    group::Person,
+    message::Copies,
+    thread::{Thread, Waiting},
 };
 
 pub struct Conversation {
@@ -23,16 +26,29 @@ pub struct Conversation {
     pub unread: u32,
     /// Le même chez l'ami si personne ne s'est glissé entre nous.
     pub verification_code: String,
+    /// Le dernier message, même s'il attend encore de partir.
+    pub last: Option<Message>,
     identity_key: [u8; 32],
-    history_key: [u8; 32],
+    pub(crate) history_key: [u8; 32],
+    /// Le dernier message que le serveur a reçu.
+    pub(crate) last_sent: Option<Message>,
+    /// La dernière entrée du serveur, et la dernière que cet appareil a lue.
+    last_seq: u64,
+    pub(crate) seq: u64,
+    waiting: bool,
 }
 
 impl Conversation {
-    pub(crate) fn new(state: &DeviceState, listed: &ListedConversation, contact: Contact) -> Self {
+    pub(crate) fn new(
+        state: &DeviceState,
+        listed: &ListedConversation,
+        contact: Contact,
+        thread: &Thread,
+    ) -> Self {
         let me = (&state.account_id, &Card::of(state));
         let verification_code = verification_code(me, (&listed.friend, &contact.card));
         let Contact { card: Card { name, identity_key, history_key }, nickname } = contact;
-        Self {
+        let mut conversation = Self {
             id: listed.id,
             friend: listed.friend,
             status: listed.status,
@@ -40,9 +56,48 @@ impl Conversation {
             nickname,
             unread: listed.unread,
             verification_code,
+            last: None,
             identity_key,
             history_key,
-        }
+            last_sent: None,
+            last_seq: listed.last_seq,
+            seq: 0,
+            waiting: false,
+        };
+        let copies = Copies::of(state, &conversation);
+        conversation.last_sent = listed.last.as_ref().and_then(|last| copies.message(last));
+        conversation.follow(thread);
+        conversation
+    }
+
+    /// Où en est cet appareil, après avoir lu, écrit ou envoyé.
+    pub(crate) fn follow(&mut self, thread: &Thread) {
+        self.seq = thread.seq;
+        self.waiting = thread.is_waiting();
+        self.last = thread.outbox.last().map(Waiting::shown).or_else(|| self.last_sent.clone());
+    }
+
+    /// Il y a quelque chose à lire ou à envoyer.
+    pub(crate) fn needs_attention(&self) -> bool {
+        self.last_seq != self.seq || self.waiting
+    }
+
+    /// Ceux dont les appareils ont leur place dans cette discussion.
+    pub(crate) fn people(&self, state: &DeviceState) -> [Person; 2] {
+        [
+            Person { account: state.account_id, identity_key: state.identity_key },
+            Person { account: self.friend, identity_key: self.identity_key },
+        ]
+    }
+
+    /// Une nouvelle amie d'abord, puis la discussion la plus récente. Ce qui
+    /// attend de partir n'a pas encore d'heure : il vient d'être écrit.
+    pub(crate) fn rank(&self) -> (i64, &str) {
+        let rank = match &self.last {
+            None => i64::MIN,
+            Some(last) => last.at.map_or(i64::MIN + 1, |at| -at),
+        };
+        (rank, self.shown_name())
     }
 
     pub(crate) fn card(&self) -> Card {
@@ -50,7 +105,7 @@ impl Conversation {
         Card { name: name.clone(), identity_key: *identity_key, history_key: *history_key }
     }
 
-    pub(crate) fn shown_name(&self) -> &str {
+    fn shown_name(&self) -> &str {
         self.nickname.as_ref().unwrap_or(&self.name)
     }
 }

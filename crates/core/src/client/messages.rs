@@ -1,0 +1,113 @@
+//! Écrire, relire, et marquer comme lu.
+
+use messagerie_proto::{
+    ConversationId, MessageId,
+    api::{ErrorCode, History, ReadUpTo, Status},
+};
+
+use super::Client;
+use crate::{
+    Error, Message, Storage, Transport,
+    content::Content,
+    message::Copies,
+    thread::{Thread, Waiting},
+    transport::{Failed, session},
+};
+
+/// Une page d'historique, du plus ancien message au plus récent.
+pub struct Page {
+    pub messages: Vec<Message>,
+    /// Il y en a de plus anciens.
+    pub more: bool,
+}
+
+impl<T: Transport, S: Storage> Client<T, S> {
+    /// Enregistre un message, sans réseau : `sync` l'enverra.
+    pub async fn compose(&mut self, id: &ConversationId, text: &str) -> Result<Message, Error> {
+        let content = Content::text(text)?;
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let conversation = self.friends.conversations.get_mut(id);
+        let conversation = conversation
+            .filter(|conversation| conversation.status == Status::Friends)
+            .ok_or(Error::NotFriends)?;
+        let mut thread = Thread::load(&self.storage, state, id).await?;
+        let waiting = Waiting { id: MessageId::random(), content, refused: false };
+        let message = waiting.shown();
+        thread.outbox.push(waiting);
+        thread.save(&self.storage, id).await?;
+        conversation.follow(&thread);
+        self.friends.todo.insert(*id);
+        Ok(message)
+    }
+
+    /// La page qui précède l'entrée `before`, ou la dernière, avec ce qui attend
+    /// encore de partir.
+    pub async fn messages(
+        &mut self,
+        id: &ConversationId,
+        before: Option<u64>,
+    ) -> Result<Page, Error> {
+        self.save().await;
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let conversation = self.friends.conversations.get(id).ok_or(Error::NotFriends)?;
+        let mut path = format!("/v1/conversations/{id}/messages");
+        if let Some(before) = before {
+            path.push_str(&format!("?before={before}"));
+        }
+        let history = session(&self.transport, state).get(&path).await.map_err(left);
+        let History { entries, more } = match history {
+            Ok(history) => history,
+            Err(error) => return self.forget_if_revoked(Err(error)).await,
+        };
+        let copies = Copies::of(state, conversation);
+        let messages = entries.iter().rev().filter_map(|entry| copies.message(entry));
+        let mut messages: Vec<_> = messages.collect();
+        if before.is_none() {
+            let thread = Thread::load(&self.storage, state, id).await?;
+            // Un message peut être arrivé sans que cet appareil le sache encore.
+            let arrived = |id| messages.iter().any(|message| message.id == id);
+            let waiting = thread.outbox.iter().filter(|waiting| !arrived(waiting.id));
+            let waiting: Vec<_> = waiting.map(Waiting::shown).collect();
+            messages.extend(waiting);
+        }
+        Ok(Page { messages, more })
+    }
+
+    /// Tout ce que cet appareil a reçu de cette discussion est lu.
+    pub async fn mark_read(&mut self, id: &ConversationId) -> Result<(), Error> {
+        self.save().await;
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let conversation = self.friends.conversations.get(id).ok_or(Error::NotFriends)?;
+        if conversation.unread == 0 {
+            return Ok(());
+        }
+        let (path, read) =
+            (format!("/v1/conversations/{id}/read"), ReadUpTo { seq: conversation.seq });
+        let marked: Result<(), _> = session(&self.transport, state).post(&path, &read).await;
+        self.forget_if_revoked(marked.map_err(left)).await?;
+        if let Some(conversation) = self.friends.conversations.get_mut(id) {
+            conversation.unread = 0;
+        }
+        Ok(())
+    }
+
+    /// Efface un message refusé. Un message qui attend encore reste : il est
+    /// peut-être déjà arrivé.
+    pub async fn discard(&mut self, id: &ConversationId, message: &MessageId) -> Result<(), Error> {
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let conversation = self.friends.conversations.get_mut(id).ok_or(Error::NotFriends)?;
+        let mut thread = Thread::load(&self.storage, state, id).await?;
+        thread.outbox.retain(|waiting| waiting.id != *message || !waiting.refused);
+        thread.save(&self.storage, id).await?;
+        conversation.follow(&thread);
+        Ok(())
+    }
+}
+
+/// Quittée depuis un autre appareil.
+fn left(failed: Failed) -> Error {
+    match failed {
+        Failed::Refused(ErrorCode::NotFound) => Error::NotFriends,
+        failed => failed.into(),
+    }
+}

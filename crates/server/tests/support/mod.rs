@@ -321,6 +321,60 @@ impl Transport for Cut {
     }
 }
 
+/// Le réseau d'un appareil : on peut le couper, le rétablir, et relire ce qui y
+/// est passé.
+#[derive(Clone)]
+pub struct Link {
+    inner: Arc<Mutex<InProcess>>,
+    cut: Arc<Mutex<Option<Fault>>>,
+    sent: Arc<Mutex<Vec<Request>>>,
+}
+
+#[derive(Clone, Copy)]
+struct Fault {
+    concerns: fn(&Request) -> bool,
+    delivered: bool,
+}
+
+impl Link {
+    pub fn new(inner: InProcess) -> Self {
+        Self { inner: Arc::new(Mutex::new(inner)), cut: Arc::default(), sent: Arc::default() }
+    }
+
+    /// Le serveur a redémarré.
+    pub fn connect(&self, inner: InProcess) {
+        *self.inner.lock().unwrap() = inner;
+    }
+
+    /// Coupe ces demandes : `delivered` dit si le serveur les reçoit quand même.
+    pub fn cut(&self, concerns: fn(&Request) -> bool, delivered: bool) {
+        *self.cut.lock().unwrap() = Some(Fault { concerns, delivered });
+    }
+
+    pub fn repair(&self) {
+        *self.cut.lock().unwrap() = None;
+    }
+
+    /// Ce qui a été envoyé depuis la dernière fois.
+    pub fn sent(&self) -> Vec<Request> {
+        std::mem::take(&mut self.sent.lock().unwrap())
+    }
+}
+
+#[async_trait]
+impl Transport for Link {
+    async fn send(&self, request: Request) -> Result<Response, NetworkError> {
+        self.sent.lock().unwrap().push(request.clone());
+        let fault = self.cut.lock().unwrap().filter(|fault| (fault.concerns)(&request));
+        if fault.is_some_and(|fault| !fault.delivered) {
+            return Err(NetworkError);
+        }
+        let inner = self.inner.lock().unwrap().clone();
+        let response = inner.send(request).await?;
+        if fault.is_some() { Err(NetworkError) } else { Ok(response) }
+    }
+}
+
 /// Une app trafiquée : modifie les demandes dont l'adresse contient `path`.
 pub struct Tampers<F> {
     pub inner: InProcess,

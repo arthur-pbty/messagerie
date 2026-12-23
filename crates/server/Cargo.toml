@@ -27,6 +27,9 @@ tracing-subscriber.workspace = true
 messagerie-core.workspace = true
 
 async-trait.workspace = true
+ciborium.workspace = true
+openmls.workspace = true
+openmls_rust_crypto.workspace = true
 tempfile.workspace = true
 tower.workspace = true
 zeroize.workspace = true

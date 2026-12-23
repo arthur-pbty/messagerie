@@ -1,0 +1,1044 @@
+//! Écrire et recevoir, avec plusieurs appareils, des coupures et des disques pleins.
+
+#![allow(clippy::unwrap_used, reason = "un test qui échoue doit s'arrêter net")]
+
+mod support;
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+use messagerie_core::{
+    Body, Client, DeviceKeys, Error, Message, Method, Request, SendState, Status, Vault,
+};
+use messagerie_proto::{AccountId, ConversationId};
+use openmls::prelude::{
+    BasicCredential, CredentialWithKey, MlsGroup, MlsGroupJoinConfig, MlsMessageBodyIn,
+    MlsMessageIn, OpenMlsProvider,
+    tls_codec::{DeserializeBytes, Serialize as _},
+};
+use openmls_rust_crypto::OpenMlsRustCrypto;
+use rusqlite::params;
+use support::{Disk, Journal, Link, TestServer, open};
+use tokio::runtime::Builder;
+
+const PASSWORD: &str = "trois chats dorment";
+const NEW_PASSWORD: &str = "quatre chiens courent";
+const DAY: i64 = 24 * 3_600;
+
+/// Un appareil, et ce que son écran montre.
+struct Phone {
+    link: Link,
+    disk: Disk,
+    app: Client<Link, Disk>,
+    screen: BTreeMap<ConversationId, Vec<Message>>,
+    /// L'app vient de s'ouvrir : rien n'est encore affiché.
+    blank: bool,
+    /// Les textes que cette personne n'a pas encore vus partir.
+    waiting: BTreeSet<String>,
+}
+
+impl Phone {
+    async fn new(server: &TestServer) -> Self {
+        let (link, disk) = (Link::new(server.visitor("203.0.113.1")), Disk::default());
+        let app = open(link.clone(), &disk).await;
+        let (screen, waiting) = (BTreeMap::new(), BTreeSet::new());
+        Self { link, disk, app, screen, blank: false, waiting }
+    }
+
+    async fn new_account(server: &TestServer, name: &str) -> Self {
+        let mut phone = Self::new(server).await;
+        phone.app.register(name, PASSWORD, "Chrome").await.unwrap();
+        phone
+    }
+
+    /// Un autre appareil du même compte.
+    async fn second(&self, server: &TestServer) -> Self {
+        let mut phone = Self::new(server).await;
+        phone.login(self.account()).await;
+        phone
+    }
+
+    async fn login(&mut self, account: AccountId) {
+        self.app.login(&account.to_string(), PASSWORD, "Safari").await.unwrap();
+    }
+
+    fn account(&self) -> AccountId {
+        self.app.account().unwrap().account_id
+    }
+
+    /// L'app est fermée, puis rouverte.
+    async fn reopen(&mut self) {
+        self.app = open(self.link.clone(), &self.disk).await;
+        self.screen.clear();
+        self.blank = true;
+    }
+
+    /// Fait tout ce qu'il y a à faire, comme l'interface quand elle est réveillée.
+    async fn sync(&mut self) -> Result<(), Error> {
+        for _ in 0..200 {
+            let update = self.app.sync().await?;
+            let before = self.screen.clone();
+            for id in update.reload {
+                self.load(&id).await?;
+            }
+            for (id, message) in update.messages {
+                self.show(&id, message);
+            }
+            let quiet = !update.more && self.screen == before;
+            if quiet && self.blank {
+                let shown = self.app.conversations();
+                for id in shown.iter().map(|shown| shown.id).collect::<Vec<_>>() {
+                    self.load(&id).await?;
+                }
+                self.blank = false;
+            } else if quiet {
+                return Ok(());
+            }
+        }
+        panic!("cet appareil n'arrive pas au repos");
+    }
+
+    /// Toute la discussion, page par page.
+    async fn load(&mut self, id: &ConversationId) -> Result<(), Error> {
+        let mut page = self.app.messages(id, None).await?;
+        let mut messages = page.messages;
+        while page.more {
+            page = self.app.messages(id, messages[0].seq).await?;
+            messages.splice(0..0, page.messages);
+        }
+        messages.iter().for_each(|message| self.follow(message));
+        self.screen.insert(*id, messages);
+        Ok(())
+    }
+
+    fn follow(&mut self, message: &Message) {
+        if let (true, Body::Text(text)) = (message.from_me, &message.body) {
+            match message.state {
+                SendState::Pending => drop(self.waiting.insert(text.clone())),
+                _ => drop(self.waiting.remove(text)),
+            }
+        }
+    }
+
+    fn show(&mut self, id: &ConversationId, message: Message) {
+        self.follow(&message);
+        let messages = self.screen.entry(*id).or_default();
+        messages.retain(|shown| shown.id != message.id);
+        messages.push(message);
+        messages.sort_by_key(|message| message.seq.unwrap_or(u64::MAX));
+    }
+
+    async fn write(&mut self, id: &ConversationId, text: &str) {
+        let message = self.app.compose(id, text).await.unwrap();
+        self.show(id, message);
+    }
+
+    /// Écrit et envoie.
+    async fn send(&mut self, id: &ConversationId, text: &str) {
+        self.write(id, text).await;
+        self.sync().await.unwrap();
+    }
+
+    fn texts(&self, id: &ConversationId) -> Vec<String> {
+        self.screen.get(id).into_iter().flatten().map(text).collect()
+    }
+
+    /// Les demandes qui changent quelque chose sur le serveur.
+    fn posts(&self) -> Vec<String> {
+        let posts = self.link.sent().into_iter();
+        posts.filter(|sent| sent.method == Method::Post).map(|sent| sent.path).collect()
+    }
+}
+
+/// « > » pour moi, « < » pour l'autre, puis l'état s'il n'est pas envoyé.
+fn text(message: &Message) -> String {
+    let from = if message.from_me { '>' } else { '<' };
+    let body = match &message.body {
+        Body::Text(text) => text,
+        Body::Unknown => "[inconnu]",
+        Body::Unreadable => "[illisible]",
+    };
+    let state = match message.state {
+        SendState::Sent => "",
+        SendState::Pending => " (en attente)",
+        SendState::Refused => " (refusé)",
+    };
+    assert_eq!(message.seq.is_some(), message.state == SendState::Sent);
+    assert_eq!(message.at.is_some(), message.state == SendState::Sent);
+    format!("{from} {body}{state}")
+}
+
+/// Le même écran, vu de l'autre compte.
+fn seen_by_the_other(texts: &[String]) -> Vec<String> {
+    let flip = |text: &String| match text.split_at(1) {
+        (">", rest) => format!("<{rest}"),
+        (_, rest) => format!(">{rest}"),
+    };
+    texts.iter().map(flip).collect()
+}
+
+async fn befriend(inviter: &mut Phone, invited: &mut Phone) -> ConversationId {
+    let secret = inviter.app.invite().await.unwrap().secret;
+    invited.app.open_invitation(&secret).await.unwrap();
+    invited.app.accept_invitation().await.unwrap()
+}
+
+/// Léa et Zoé, amies, avec un appareil chacune.
+async fn friends(server: &TestServer) -> (Phone, Phone, ConversationId) {
+    let mut lea = Phone::new_account(server, "Léa").await;
+    let mut zoe = Phone::new_account(server, "Zoé").await;
+    let id = befriend(&mut lea, &mut zoe).await;
+    settle(&mut [&mut lea, &mut zoe]).await;
+    (lea, zoe, id)
+}
+
+/// Laisse chacun apprendre ce que les autres viennent de faire.
+async fn settle(phones: &mut [&mut Phone]) {
+    for _ in 0..3 {
+        for phone in phones.iter_mut() {
+            phone.sync().await.unwrap();
+        }
+    }
+}
+
+/// Les deux peuvent s'écrire, et chacun lit l'autre.
+async fn they_can_talk(lea: &mut Phone, zoe: &mut Phone, id: &ConversationId, about: &str) {
+    lea.send(id, &format!("{about}, ça va ?")).await;
+    zoe.sync().await.unwrap();
+    zoe.send(id, &format!("{about}, oui")).await;
+    lea.sync().await.unwrap();
+    let expected = [format!("> {about}, ça va ?"), format!("< {about}, oui")];
+    assert!(lea.texts(id).ends_with(&expected), "{:?}", lea.texts(id));
+    assert!(zoe.texts(id).ends_with(&seen_by_the_other(&expected)), "{:?}", zoe.texts(id));
+    assert_eq!(seen_by_the_other(&lea.texts(id)), zoe.texts(id));
+}
+
+fn is_message(request: &Request) -> bool {
+    request.method == Method::Post && request.path.ends_with("/messages")
+}
+
+fn is_change(request: &Request) -> bool {
+    request.method == Method::Post && request.path.ends_with("/changes")
+}
+
+fn everything(_: &Request) -> bool {
+    true
+}
+
+fn count(server: &TestServer, condition: &str) -> i64 {
+    let sql = format!("SELECT count(*) FROM entries WHERE {condition}");
+    server.database().query_row(&sql, [], |row| row.get(0)).unwrap()
+}
+
+#[tokio::test]
+async fn a_message_reaches_every_device() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    let mut tablet = lea.second(&server).await;
+    let mut computer = zoe.second(&server).await;
+    settle(&mut [&mut tablet, &mut computer, &mut lea, &mut zoe]).await;
+
+    lea.send(&id, "  bonjour \n").await;
+    computer.sync().await.unwrap();
+    computer.send(&id, "salut").await;
+    for phone in [&mut lea, &mut tablet, &mut zoe, &mut computer] {
+        phone.sync().await.unwrap();
+    }
+    for phone in [&lea, &tablet] {
+        assert_eq!(phone.texts(&id), ["> bonjour", "< salut"]);
+    }
+    for phone in [&mut zoe, &mut computer] {
+        assert_eq!(phone.texts(&id), ["< bonjour", "> salut"]);
+        let [shown] = phone.app.conversations()[..] else { panic!("un seul ami") };
+        assert_eq!(shown.unread, 1);
+        assert_eq!(text(shown.last.as_ref().unwrap()), "> salut");
+    }
+    computer.link.sent();
+    computer.send(&id, "tu fais quoi ?").await;
+    let sent = computer.link.sent();
+    let read = sent.iter().filter(|request| request.path.contains("/entries"));
+    assert_eq!(read.count(), 1, "son propre message n'est pas à relire");
+    zoe.app.mark_read(&id).await.unwrap();
+    assert_eq!(zoe.app.conversations()[0].unread, 0);
+    computer.sync().await.unwrap();
+    assert_eq!(computer.app.conversations()[0].unread, 0, "lu sur un autre appareil");
+}
+
+#[tokio::test]
+async fn the_last_to_write_comes_first() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, with_zoe) = friends(&server).await;
+    let mut max = Phone::new_account(&server, "Max").await;
+    let mut ana = Phone::new_account(&server, "Ana").await;
+    let with_max = befriend(&mut lea, &mut max).await;
+    zoe.send(&with_zoe, "premier").await;
+    server.clock.advance(60);
+    max.send(&with_max, "deuxième").await;
+    let with_ana = befriend(&mut lea, &mut ana).await;
+    lea.sync().await.unwrap();
+    let order = |phone: &Phone| -> Vec<_> {
+        phone.app.conversations().iter().map(|conversation| conversation.id).collect()
+    };
+    assert_eq!(order(&lea), [with_ana, with_max, with_zoe], "une nouvelle amie est en haut");
+
+    server.clock.advance(60);
+    lea.write(&with_zoe, "troisième").await;
+    assert_eq!(order(&lea)[1], with_zoe, "sans attendre l'envoi");
+    lea.sync().await.unwrap();
+    assert_eq!(order(&lea), [with_ana, with_zoe, with_max]);
+}
+
+#[tokio::test]
+async fn the_server_learns_nothing() {
+    let journal = Journal::start();
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Le code du portail est 4271").await;
+
+    let mut seen = Vec::new();
+    let mut tokens = Vec::new();
+    for phone in [&lea, &zoe] {
+        for request in phone.link.sent() {
+            seen.extend(request.body);
+            tokens.extend(request.token);
+        }
+    }
+    for file in ["messagerie.db", "messagerie.db-wal"] {
+        seen.extend(fs::read(server.data_dir.path().join(file)).unwrap());
+    }
+    for secret in ["portail", "4271", "Léa", "Zoé"] {
+        assert!(!seen.windows(secret.len()).any(|bytes| bytes == secret.as_bytes()), "{secret}");
+    }
+    let journal = journal.text();
+    let ids = [lea.account().to_string(), zoe.account().to_string(), id.to_string()];
+    assert!(tokens.len() > 10);
+    for personal in ids.iter().chain(&tokens) {
+        assert!(!journal.contains(personal), "{personal} dans : {journal}");
+    }
+}
+
+#[tokio::test]
+async fn history_opens_on_a_new_device() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    for n in 0..30 {
+        lea.send(&id, &format!("{n} de Léa")).await;
+        zoe.send(&id, &format!("{n} de Zoé")).await;
+    }
+    lea.sync().await.unwrap();
+
+    let mut new = lea.second(&server).await;
+    new.sync().await.unwrap();
+    let latest = new.app.messages(&id, None).await.unwrap();
+    assert_eq!((latest.messages.len(), latest.more), (50, true));
+    let oldest = new.app.messages(&id, latest.messages[0].seq).await.unwrap();
+    assert_eq!((oldest.messages.len(), oldest.more), (10, false));
+    let all: Vec<_> = oldest.messages.iter().chain(&latest.messages).map(text).collect();
+    let expected = (0..30).flat_map(|n| [format!("> {n} de Léa"), format!("< {n} de Zoé")]);
+    assert_eq!(all, expected.collect::<Vec<_>>());
+    assert_eq!(new.texts(&id), all);
+    assert_eq!(lea.texts(&id), all);
+}
+
+#[tokio::test]
+async fn a_phone_off_for_two_months() {
+    for new_keys_meanwhile in [false, true] {
+        let server = TestServer::start();
+        let (mut lea, mut zoe, id) = friends(&server).await;
+        they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+        if new_keys_meanwhile {
+            lea.second(&server).await.sync().await.unwrap();
+        }
+        for n in 0..40 {
+            lea.send(&id, &format!("jour {n}")).await;
+        }
+        server.clock.advance(61 * DAY);
+        server.cleanup().await;
+        assert_eq!(count(&server, "mls IS NOT NULL"), 0);
+
+        zoe.reopen().await;
+        zoe.sync().await.unwrap();
+        zoe.load(&id).await.unwrap();
+        assert_eq!(zoe.texts(&id).len(), 42);
+        assert_eq!(zoe.texts(&id)[41], "< jour 39");
+        they_can_talk(&mut lea, &mut zoe, &id, "Après").await;
+    }
+}
+
+// Trop de retard : relire une à une des centaines d'entrées serait trop long.
+#[tokio::test]
+async fn a_phone_far_behind() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    for n in 0..5 {
+        lea.send(&id, &n.to_string()).await;
+        zoe.sync().await.unwrap();
+    }
+    for n in 5..230 {
+        server.clock.advance(1);
+        lea.send(&id, &n.to_string()).await;
+    }
+    zoe.link.sent();
+    zoe.sync().await.unwrap();
+    let entered = zoe.link.sent().iter().filter(|sent| sent.path.ends_with("/group")).count();
+    assert_eq!(entered, 1);
+    assert_eq!(zoe.texts(&id), (0..230).map(|n| format!("< {n}")).collect::<Vec<_>>());
+    they_can_talk(&mut lea, &mut zoe, &id, "Rattrapé").await;
+}
+
+#[tokio::test]
+async fn both_write_at_once() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    for n in 0..20 {
+        lea.write(&id, &format!("{n} de Léa")).await;
+        zoe.write(&id, &format!("{n} de Zoé")).await;
+        let (first, second) = tokio::join!(lea.sync(), zoe.sync());
+        first.unwrap();
+        second.unwrap();
+    }
+    settle(&mut [&mut lea, &mut zoe]).await;
+    let texts = lea.texts(&id);
+    assert_eq!(texts.len(), 40);
+    assert_eq!(seen_by_the_other(&texts), zoe.texts(&id));
+    for name in ["Léa", "Zoé"] {
+        let of: Vec<_> = texts.iter().filter(|text| text.contains(name)).collect();
+        let expected = (0..20).map(|n| format!("{n} de {name}"));
+        assert!(of.iter().zip(expected).all(|(text, expected)| text.ends_with(&expected)));
+        assert_eq!(of.len(), 20);
+    }
+}
+
+#[tokio::test]
+async fn a_cut_while_sending() {
+    type Concerns = fn(&Request) -> bool;
+    let cases: [(Concerns, bool, usize); 3] =
+        [(is_message, false, 1), (is_message, true, 0), (is_change, true, 2)];
+    for (concerns, delivered, still_to_send) in cases {
+        let server = TestServer::start();
+        let (mut lea, mut zoe, id) = friends(&server).await;
+        lea.link.cut(concerns, delivered);
+        lea.write(&id, "bonjour").await;
+        assert_eq!(lea.sync().await, Err(Error::Network));
+        if !delivered {
+            assert_eq!(lea.sync().await, Err(Error::Network), "toujours coupé");
+        }
+        assert_eq!(lea.texts(&id), ["> bonjour (en attente)"]);
+
+        lea.link.repair();
+        lea.link.sent();
+        lea.sync().await.unwrap();
+        assert_eq!(lea.texts(&id), ["> bonjour"]);
+        assert_eq!(lea.posts().len(), still_to_send, "ce qui est arrivé ne repart pas");
+        zoe.sync().await.unwrap();
+        assert_eq!(zoe.texts(&id), ["< bonjour"]);
+        they_can_talk(&mut lea, &mut zoe, &id, "Rétabli").await;
+        assert_eq!(count(&server, "kind = 'message'"), 3);
+    }
+}
+
+#[tokio::test]
+async fn news_survive_a_cut() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+    lea.send(&id, "reçu juste avant la coupure").await;
+    zoe.link.cut(is_message, false);
+    zoe.write(&id, "à envoyer").await;
+    assert_eq!(zoe.sync().await, Err(Error::Network));
+    zoe.link.repair();
+    zoe.sync().await.unwrap();
+    assert_eq!(zoe.texts(&id)[2..], ["< reçu juste avant la coupure", "> à envoyer"]);
+}
+
+#[tokio::test]
+async fn a_cut_after_entering_does_not_change_keys_twice() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+    let mut tablet = lea.second(&server).await;
+    let before = count(&server, "kind = 'change'");
+    tablet.link.cut(|request| request.path.contains("/entries"), false);
+    assert_eq!(tablet.sync().await, Err(Error::Network));
+    tablet.reopen().await;
+    tablet.link.repair();
+    tablet.sync().await.unwrap();
+    assert_eq!(count(&server, "kind = 'change'"), before + 1);
+    assert_eq!(tablet.texts(&id), lea.texts(&id));
+}
+
+#[tokio::test]
+async fn closing_between_saving_and_sending() {
+    for delivered in [false, true] {
+        let server = TestServer::start();
+        let (mut lea, mut zoe, id) = friends(&server).await;
+        they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+        lea.link.cut(is_message, delivered);
+        lea.write(&id, "un").await;
+        lea.write(&id, "deux").await;
+        lea.sync().await.unwrap_err();
+
+        lea.link.repair();
+        lea.reopen().await;
+        lea.app.refresh().await.unwrap();
+        lea.load(&id).await.unwrap();
+        let sent = if delivered { "> un" } else { "> un (en attente)" };
+        assert_eq!(lea.texts(&id)[2..], [sent, "> deux (en attente)"]);
+        assert_eq!(text(lea.app.conversations()[0].last.as_ref().unwrap()), "> deux (en attente)");
+        lea.sync().await.unwrap();
+        zoe.sync().await.unwrap();
+        for (phone, expected) in [(&lea, ["> un", "> deux"]), (&zoe, ["< un", "< deux"])] {
+            assert_eq!(phone.texts(&id)[2..], expected);
+        }
+        assert_eq!(count(&server, "kind = 'message'"), 4);
+    }
+}
+
+#[tokio::test]
+async fn nothing_leaves_unsaved() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    lea.disk.refuse_writes(true);
+    assert!(matches!(lea.app.compose(&id, "perdu").await, Err(Error::Storage)));
+    lea.disk.refuse_writes(false);
+    lea.sync().await.unwrap();
+    lea.load(&id).await.unwrap();
+    assert!(lea.texts(&id).is_empty());
+
+    for about in ["sans clés", "avec des clés"] {
+        lea.write(&id, about).await;
+        lea.disk.refuse_writes(true);
+        lea.link.sent();
+        lea.sync().await.unwrap();
+        assert_eq!(lea.posts(), [""; 0], "{about}");
+        assert_eq!(lea.texts(&id).last().unwrap(), &format!("> {about} (en attente)"));
+        lea.disk.refuse_writes(false);
+        lea.sync().await.unwrap();
+        assert_eq!(lea.texts(&id).last().unwrap(), &format!("> {about}"));
+        settle(&mut [&mut zoe, &mut lea]).await;
+    }
+
+    // Un disque plein n'empêche pas de lire.
+    lea.disk.refuse_writes(true);
+    zoe.send(&id, "tu me lis ?").await;
+    lea.sync().await.unwrap();
+    assert_eq!(lea.texts(&id).last().unwrap(), "< tu me lis ?");
+    lea.disk.refuse_writes(false);
+    they_can_talk(&mut lea, &mut zoe, &id, "De la place").await;
+
+    let mut full = zoe.second(&server).await;
+    full.disk.refuse_writes(true);
+    full.link.sent();
+    full.sync().await.unwrap();
+    assert_eq!(full.posts(), [""; 0]);
+    assert_eq!(full.texts(&id), zoe.texts(&id));
+}
+
+#[tokio::test]
+async fn a_disconnected_device_is_shut_out() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    let mut stolen = zoe.second(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+    settle(&mut [&mut stolen, &mut lea, &mut zoe]).await;
+    let (before, database) = (stolen.disk.records(), server.database());
+    let member = "SELECT count(*) FROM group_members WHERE device_id = ?1";
+    let device: Vec<u8> = database
+        .query_row("SELECT id FROM devices ORDER BY rowid DESC LIMIT 1", [], |row| row.get(0))
+        .unwrap();
+    let is_member = |_: ()| -> i64 { database.query_row(member, [&device], |r| r.get(0)).unwrap() };
+    assert_eq!(is_member(()), 1);
+    database.execute_batch("CREATE TABLE kept AS SELECT * FROM devices").unwrap();
+
+    let listed = zoe.app.devices().await.unwrap();
+    zoe.app.disconnect(&listed[1].id.to_string()).await.unwrap();
+    assert_eq!(stolen.sync().await, Err(Error::SessionRevoked));
+    assert!(stolen.app.account().is_none() && stolen.disk.records().is_empty());
+
+    lea.send(&id, "secret").await;
+    assert_eq!(is_member(()), 0, "exclu avant le premier message");
+
+    // Même avec une copie de son disque et un serveur complice, sans les copies.
+    database.execute_batch("INSERT OR IGNORE INTO devices SELECT * FROM kept").unwrap();
+    database.execute_batch("UPDATE copies SET content = x'00'").unwrap();
+    stolen.disk = Disk::with(before);
+    stolen.reopen().await;
+    stolen.link.cut(is_change, false);
+    let _ = stolen.sync().await;
+    let _ = stolen.load(&id).await;
+    assert!(!stolen.texts(&id).iter().any(|text| text.contains("secret")));
+}
+
+#[tokio::test]
+async fn lost_keys_heal() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Au début").await;
+    let key = format!("conversation/{id}");
+    assert!(lea.disk.records().contains_key(&key));
+    lea.disk.set(&key, None);
+    they_can_talk(&mut lea, &mut zoe, &id, "Effacées").await;
+    lea.disk.set(&key, Some(b"n'importe quoi"));
+    zoe.disk.set(&key, Some(b"n'importe quoi"));
+    they_can_talk(&mut lea, &mut zoe, &id, "Abîmées").await;
+}
+
+#[tokio::test]
+async fn a_damaged_block_does_not_lose_the_message() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+    for text in ["copie abîmée", "bloc effacé", "bloc abîmé", "rien ne reste", "intact"] {
+        lea.send(&id, text).await;
+    }
+    let database = server.database();
+    let first: i64 =
+        database.query_row("SELECT max(seq) - 4 FROM entries", [], |row| row.get(0)).unwrap();
+    for (sql, entry) in [
+        ("UPDATE copies SET content = x'00' WHERE seq = ?1", 0),
+        ("UPDATE entries SET mls = NULL WHERE seq = ?1", 1),
+    ] {
+        database.execute(sql, [first + entry]).unwrap();
+    }
+    zoe.sync().await.unwrap();
+    let expected =
+        ["< copie abîmée", "< bloc effacé", "< bloc abîmé", "< rien ne reste", "< intact"];
+    assert_eq!(zoe.texts(&id)[2..], expected);
+
+    let mut later = zoe.second(&server).await;
+    later.sync().await.unwrap();
+    assert_eq!(later.texts(&id)[2], "< [illisible]", "l'historique n'a que les copies");
+    assert_eq!(later.texts(&id)[3..], expected[1..]);
+
+    lea.sync().await.unwrap();
+    lea.send(&id, "encore un bloc abîmé").await;
+    database
+        .execute("UPDATE entries SET mls = x'00' WHERE seq = (SELECT max(seq) FROM entries)", [])
+        .unwrap();
+    zoe.sync().await.unwrap();
+    assert_eq!(zoe.texts(&id).last().unwrap(), "< encore un bloc abîmé");
+    zoe.load(&id).await.unwrap();
+    lea.load(&id).await.unwrap();
+    database.execute_batch("UPDATE copies SET content = x'00' WHERE seq = 3").unwrap();
+    they_can_talk(&mut lea, &mut zoe, &id, "Après").await;
+}
+
+/// L'état d'un groupe où quelqu'un s'est ajouté lui-même, avec un certificat au
+/// nom de `account` que ce compte n'a pas signé.
+struct Intruder {
+    provider: OpenMlsRustCrypto,
+    group: MlsGroup,
+}
+
+impl Intruder {
+    /// Rend aussi le changement et l'état public à déposer sur le serveur.
+    fn enter(account: AccountId, group_info: &[u8]) -> (Self, Vec<u8>, Vec<u8>) {
+        let (keys, provider) = (DeviceKeys::generate(), OpenMlsRustCrypto::default());
+        let certificate = Vault::generate().certify(&account, &keys);
+        let mut identity = Vec::new();
+        ciborium::into_writer(&certificate, &mut identity).unwrap();
+        let credential = CredentialWithKey {
+            credential: BasicCredential::new(identity).into(),
+            signature_key: keys.public_key().to_vec().into(),
+        };
+        let message = MlsMessageIn::tls_deserialize_exact_bytes(group_info).unwrap();
+        let MlsMessageBodyIn::GroupInfo(group_info) = message.extract() else { panic!() };
+        let config = MlsGroupJoinConfig::builder().use_ratchet_tree_extension(true).build();
+        let (group, commit) = MlsGroup::external_commit_builder()
+            .with_config(config)
+            .build_group(&provider, group_info, credential)
+            .unwrap()
+            .load_psks(provider.storage())
+            .unwrap()
+            .build(provider.rand(), provider.crypto(), &keys, |_| true)
+            .unwrap()
+            .finalize(&provider)
+            .unwrap();
+        let change = commit.into_commit().tls_serialize_detached().unwrap();
+        let group_info = group.export_group_info(provider.crypto(), &keys, true).unwrap();
+        (Self { provider, group }, change, group_info.tls_serialize_detached().unwrap())
+    }
+
+    fn opens(&mut self, mls: &[u8]) -> bool {
+        let message = MlsMessageIn::tls_deserialize_exact_bytes(mls).unwrap();
+        let message = message.try_into_protocol_message().unwrap();
+        self.group.process_message(&self.provider, message).is_ok()
+    }
+}
+
+#[tokio::test]
+async fn a_forged_member_is_never_trusted() {
+    // Au nom de Zoé, au nom de Léa, ou d'un inconnu.
+    for who in 0..3 {
+        let server = TestServer::start();
+        let (mut lea, mut zoe, id) = friends(&server).await;
+        they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+        let database = server.database();
+        let group_info: Vec<u8> = database
+            .query_row("SELECT group_info FROM conversations", [], |row| row.get(0))
+            .unwrap();
+        let name = [zoe.account(), lea.account(), AccountId::random()][who];
+        let (mut intruder, change, group_info) = Intruder::enter(name, &group_info);
+        let seq: i64 = database
+            .query_row(
+                "UPDATE conversations SET last_seq = last_seq + 1, last_change = last_seq + 1,
+                    group_info = ?1 RETURNING last_seq",
+                [group_info],
+                |row| row.get(0),
+            )
+            .unwrap();
+        database
+            .execute(
+                "INSERT INTO entries SELECT id, ?1, 'change', ?2, zeroblob(16), NULL, ?3, 0
+                 FROM conversations",
+                params![seq, zoe.account().to_string(), change],
+            )
+            .unwrap();
+        for sql in [
+            "UPDATE accounts SET version = version + 1",
+            "UPDATE participants SET version =
+                (SELECT version FROM accounts WHERE id = account_id)",
+        ] {
+            database.execute(sql, []).unwrap();
+        }
+
+        settle(&mut [&mut lea, &mut zoe]).await;
+        they_can_talk(&mut lea, &mut zoe, &id, "Après").await;
+        let mut statement =
+            database.prepare("SELECT mls FROM entries WHERE seq > ?1 AND mls IS NOT NULL").unwrap();
+        let blocks = statement.query_map([seq], |row| row.get(0)).unwrap();
+        let blocks: Vec<Vec<u8>> = blocks.map(Result::unwrap).collect();
+        assert!(blocks.len() >= 2);
+        assert!(!blocks.iter().any(|block| intruder.opens(block)), "rien n'est chiffré pour lui");
+    }
+}
+
+#[tokio::test]
+async fn a_restored_backup() {
+    // Avec 4 messages, la discussion a la même longueur qu'avant la panne. Et les
+    // clés perdues portent le même numéro que les nouvelles, un autre, ou n'ont
+    // pas changé.
+    for (messages_before_zoe_returns, new_keys_at) in
+        [(0, Some(0)), (0, None), (4, Some(0)), (4, Some(1)), (10, Some(0))]
+    {
+        let mut server = TestServer::start();
+        let (mut lea, mut zoe, id) = friends(&server).await;
+        they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+        settle(&mut [&mut lea, &mut zoe]).await;
+        let backup = server.data_dir.path().join("sauvegarde.db");
+        server.database().execute("VACUUM INTO ?1", [backup.to_str().unwrap()]).unwrap();
+
+        // Quatre messages, et parfois un changement de clés : tout sera perdu.
+        for step in 0..4 {
+            if new_keys_at == Some(step) {
+                lea.disk.set(&format!("conversation/{id}"), None);
+                lea.send(&id, "perdu").await;
+            } else {
+                zoe.send(&id, "perdu").await;
+            }
+            settle(&mut [&mut zoe, &mut lea]).await;
+        }
+
+        for file in ["messagerie.db", "messagerie.db-wal", "messagerie.db-shm"] {
+            let _ = fs::remove_file(server.data_dir.path().join(file));
+        }
+        fs::rename(&backup, server.data_dir.path().join("messagerie.db")).unwrap();
+        server.restart();
+        for phone in [&lea, &zoe] {
+            phone.link.connect(server.visitor("203.0.113.1"));
+        }
+
+        lea.sync().await.unwrap();
+        for n in 0..messages_before_zoe_returns {
+            lea.send(&id, &n.to_string()).await;
+        }
+        zoe.sync().await.unwrap();
+        settle(&mut [&mut lea, &mut zoe]).await;
+        they_can_talk(&mut zoe, &mut lea, &id, "Après").await;
+        assert_eq!(zoe.texts(&id).len(), 4 + messages_before_zoe_returns);
+        they_can_talk(&mut lea, &mut zoe, &id, "Dans l'autre sens").await;
+    }
+}
+
+#[tokio::test]
+async fn the_first_messages_wait_for_the_friend() {
+    let server = TestServer::start();
+    let mut lea = Phone::new_account(&server, "Léa").await;
+    let mut zoe = Phone::new_account(&server, "Zoé").await;
+    let id = befriend(&mut lea, &mut zoe).await;
+    zoe.send(&id, "coucou").await;
+    zoe.send(&id, "c'est Zoé").await;
+    lea.reopen().await;
+    lea.sync().await.unwrap();
+    assert_eq!(lea.texts(&id), ["< coucou", "< c'est Zoé"]);
+    they_can_talk(&mut lea, &mut zoe, &id, "Ensemble").await;
+}
+
+#[tokio::test]
+async fn refused_messages_stay_visible() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+    lea.write(&id, "trop tard").await;
+    lea.write(&id, "vraiment").await;
+    zoe.app.remove_friend(&id).await.unwrap();
+    assert!(!zoe.disk.records().contains_key(&format!("conversation/{id}")));
+    lea.sync().await.unwrap();
+    let refused = ["> trop tard (refusé)", "> vraiment (refusé)"];
+    assert_eq!(lea.texts(&id)[2..], refused);
+    assert_eq!(lea.app.conversations()[0].status, Status::Removed);
+    assert!(matches!(lea.app.compose(&id, "allô ?").await, Err(Error::NotFriends)));
+
+    lea.reopen().await;
+    lea.sync().await.unwrap();
+    lea.load(&id).await.unwrap();
+    assert_eq!(lea.texts(&id)[2..], refused);
+    for left in [1, 0] {
+        let message = lea.screen[&id].last().unwrap().id;
+        lea.app.discard(&id, &message).await.unwrap();
+        lea.load(&id).await.unwrap();
+        assert_eq!(lea.texts(&id).len(), 2 + left);
+    }
+    assert_eq!(text(lea.app.conversations()[0].last.as_ref().unwrap()), "< Avant, oui");
+    assert_eq!(count(&server, "kind = 'message'"), 2);
+
+    // Zoé retirée puis revenue : tout repart.
+    befriend(&mut lea, &mut zoe).await;
+    settle(&mut [&mut lea, &mut zoe]).await;
+    lea.send(&id, "te revoilà").await;
+    zoe.sync().await.unwrap();
+    assert_eq!(zoe.texts(&id), ["< te revoilà"], "elle avait tout effacé");
+}
+
+#[tokio::test]
+async fn a_message_still_waiting_is_not_discarded() {
+    let server = TestServer::start();
+    let (mut lea, _, id) = friends(&server).await;
+    lea.write(&id, "attends").await;
+    let message = lea.screen[&id][0].id;
+    lea.app.discard(&id, &message).await.unwrap();
+    lea.sync().await.unwrap();
+    assert_eq!(lea.texts(&id), ["> attends"]);
+}
+
+#[tokio::test]
+async fn a_new_device_after_the_friendship() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+    zoe.app.remove_friend(&id).await.unwrap();
+    let mut new = lea.second(&server).await;
+    new.sync().await.unwrap();
+    assert_eq!(new.texts(&id), lea.texts(&id));
+    assert_eq!(new.app.conversations()[0].status, Status::Removed);
+    new.reopen().await;
+    new.sync().await.unwrap();
+}
+
+#[tokio::test]
+async fn keys_are_renewed() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Au début").await;
+    let changes = || count(&server, "kind = 'change'");
+    let before = changes();
+    let database = server.database();
+    let last_of_lea: i64 = database
+        .query_row(
+            "SELECT max(seq) FROM entries WHERE kind != 'message' AND account_id = ?1",
+            [lea.account().to_string()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let last_seq = || -> i64 {
+        database.query_row("SELECT last_seq FROM conversations", [], |row| row.get(0)).unwrap()
+    };
+    while last_seq() < last_of_lea + 50 {
+        assert_eq!(changes(), before);
+        lea.send(&id, "encore").await;
+    }
+    assert_eq!(changes(), before);
+    lea.send(&id, "avec de nouvelles clés").await;
+    assert_eq!(changes(), before + 1);
+    they_can_talk(&mut lea, &mut zoe, &id, "Toujours").await;
+}
+
+#[tokio::test]
+async fn a_new_password_keeps_waiting_messages() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+    lea.link.cut(is_message, false);
+    lea.write(&id, "bientôt").await;
+    lea.sync().await.unwrap_err();
+    lea.link.repair();
+
+    let code = lea.app.account().unwrap().unconfirmed_code.as_ref().unwrap().reveal();
+    let account = lea.account().to_string();
+    lea.app.recover(&account, &code, NEW_PASSWORD, "Chrome").await.unwrap();
+    lea.sync().await.unwrap();
+    zoe.sync().await.unwrap();
+    assert_eq!(zoe.texts(&id).last().unwrap(), "< bientôt");
+    they_can_talk(&mut lea, &mut zoe, &id, "Après").await;
+}
+
+// L'ancienne connexion n'a pas pu être fermée : ses clés ne servent plus pour autant.
+#[tokio::test]
+async fn a_new_password_means_new_keys() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+    let code = lea.app.account().unwrap().unconfirmed_code.as_ref().unwrap().reveal();
+    let account = lea.account().to_string();
+    lea.link.cut(|request| request.method == Method::Delete, false);
+    lea.app.recover(&account, &code, NEW_PASSWORD, "Chrome").await.unwrap();
+    let by_zoe = format!("kind = 'change' AND account_id = '{}'", zoe.account());
+    let before = count(&server, &by_zoe);
+    they_can_talk(&mut lea, &mut zoe, &id, "Après").await;
+    assert_eq!(count(&server, &by_zoe), before, "Zoé a suivi sans rien refaire");
+}
+
+#[tokio::test]
+async fn another_account_starts_from_nothing() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+    let max = Phone::new_account(&server, "Max").await;
+    let code = max.app.account().unwrap().unconfirmed_code.as_ref().unwrap().reveal();
+    let account = max.account().to_string();
+    lea.app.recover(&account, &code, NEW_PASSWORD, "Chrome").await.unwrap();
+    assert!(lea.app.conversations().is_empty());
+    assert!(!lea.disk.records().contains_key(&format!("conversation/{id}")));
+    lea.sync().await.unwrap();
+    assert!(matches!(lea.app.compose(&id, "allô ?").await, Err(Error::NotFriends)));
+}
+
+/// Un hasard rejouable.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, sides: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % sides as u64).unwrap()
+    }
+}
+
+/// `STORMS` et `FIRST_STORM` choisissent combien de tirages, et le premier.
+#[test]
+fn nothing_is_lost_in_a_storm() {
+    let setting = |name, default| std::env::var(name).map_or(default, |n| n.parse().unwrap());
+    let (storms, first): (u64, u64) = (setting("STORMS", 30), setting("FIRST_STORM", 1));
+    let next = AtomicU64::new(first);
+    std::thread::scope(|threads| {
+        for _ in 0..4 {
+            threads.spawn(|| {
+                let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+                loop {
+                    let seed = next.fetch_add(1, Ordering::Relaxed);
+                    if seed >= first + storms {
+                        break;
+                    }
+                    runtime.block_on(storm(seed));
+                }
+            });
+        }
+    });
+}
+
+async fn storm(seed: u64) {
+    let server = TestServer::start();
+    let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let (lea, zoe, id) = friends(&server).await;
+    let (tablet, computer) = (lea.second(&server).await, zoe.second(&server).await);
+    let mut phones = [lea, zoe, tablet, computer];
+    let accounts = phones.each_ref().map(Phone::account);
+    let key = format!("conversation/{id}");
+    let (mut written, mut maybe_lost) = (Vec::new(), BTreeSet::new());
+
+    for step in 0..300 {
+        server.clock.advance(1);
+        let index = dice.roll(4);
+        let phone = &mut phones[index];
+        if phone.app.account().is_none() {
+            // Déconnecté depuis un autre appareil : ce qui attendait est effacé.
+            maybe_lost.append(&mut phone.waiting);
+            phone.disk.refuse_writes(false);
+            phone.link.repair();
+            phone.login(accounts[index]).await;
+            phone.screen.clear();
+            continue;
+        }
+        match dice.roll(40) {
+            0..16 => {
+                let text = format!("{step} de {index}");
+                if let Ok(message) = phone.app.compose(&id, &text).await {
+                    phone.show(&id, message);
+                    written.push(text);
+                }
+            }
+            16..25 => drop(phone.sync().await),
+            25..30 => {
+                let [first, .., last] = &mut phones;
+                let _ = tokio::join!(first.sync(), last.sync());
+            }
+            30..32 => phone.link.cut([everything, is_message, is_change][dice.roll(3)], false),
+            32..34 => phone.link.cut([everything, is_message, is_change][dice.roll(3)], true),
+            34..36 => phone.reopen().await,
+            36..38 => phone.disk.refuse_writes(dice.roll(2) == 0),
+            38 => {
+                maybe_lost.append(&mut phone.waiting);
+                phone.disk.set(&key, None);
+            }
+            _ => {
+                let other = (index + 2) % 4;
+                phones[index].link.repair();
+                let listed = phones[index].app.devices().await;
+                let mine = phones[other].app.account().map(|state| state.account_id);
+                if let (Ok(listed), Some(_), 2) =
+                    (&listed, mine, listed.as_ref().map_or(0, Vec::len))
+                {
+                    phones[index].app.disconnect(&listed[1].id.to_string()).await.unwrap();
+                }
+            }
+        }
+        for phone in &phones {
+            if dice.roll(6) == 0 {
+                phone.link.repair();
+                phone.disk.refuse_writes(false);
+            }
+        }
+    }
+
+    for (phone, account) in phones.iter_mut().zip(accounts) {
+        phone.link.repair();
+        phone.disk.refuse_writes(false);
+        if phone.sync().await == Err(Error::SessionRevoked) {
+            maybe_lost.append(&mut phone.waiting);
+            phone.screen.clear();
+            phone.login(account).await;
+        }
+    }
+    let [a, b, c, d] = &mut phones;
+    settle(&mut [a, b, c, d]).await;
+    let mut witness = phones[0].second(&server).await;
+    witness.sync().await.unwrap();
+    let truth = witness.texts(&id);
+    let other_side = seen_by_the_other(&truth);
+    for (index, phone) in phones.iter_mut().enumerate() {
+        let expected = if index % 2 == 0 { &truth } else { &other_side };
+        assert_eq!(&phone.texts(&id), expected, "tirage {seed}, appareil {index}, à l'écran");
+        phone.load(&id).await.unwrap();
+        assert_eq!(&phone.texts(&id), expected, "tirage {seed}, appareil {index}, relu");
+    }
+    for text in &written {
+        let times = truth.iter().filter(|shown| shown[2..] == **text).count();
+        let lost = times == 0 && maybe_lost.contains(text);
+        assert!(times == 1 || lost, "tirage {seed} : « {text} » {times} fois");
+    }
+    assert!(truth.len() > 50, "tirage {seed} : {} messages", truth.len());
+}

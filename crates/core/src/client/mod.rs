@@ -1,6 +1,10 @@
 //! L'app telle qu'une interface la pilote : connectée à un compte, ou non.
 
 mod friends;
+mod messages;
+mod sync;
+
+pub use self::{messages::Page, sync::Update};
 
 use self::friends::Friends;
 use crate::{

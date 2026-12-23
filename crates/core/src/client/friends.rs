@@ -1,6 +1,6 @@
 //! Amis : liens, cartes et surnoms.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use messagerie_proto::{
     Bytes, ConversationId,
@@ -10,12 +10,13 @@ use messagerie_proto::{
     },
 };
 
-use super::{Change, Client};
+use super::{Change, Client, sync::Update};
 use crate::{
     Conversation, DeviceState, Error, Invitation, Invited, Storage, Transport,
     contact::{Card, Contact},
     invitation::{Pending, Role, Secret, open_received},
     name,
+    thread::{Thread, erased},
     transport::{Connection, Failed, session, visitor},
 };
 
@@ -24,7 +25,11 @@ use crate::{
 #[derive(Default)]
 pub(super) struct Friends {
     version: u64,
-    conversations: BTreeMap<ConversationId, Conversation>,
+    pub(super) conversations: BTreeMap<ConversationId, Conversation>,
+    /// Les discussions où il y a à lire ou à envoyer.
+    pub(super) todo: BTreeSet<ConversationId>,
+    /// Ce que l'interface n'a pas encore appris : une panne a pu couper l'étape.
+    pub(super) update: Update,
 }
 
 impl<T: Transport, S: Storage> Client<T, S> {
@@ -111,11 +116,11 @@ impl<T: Transport, S: Storage> Client<T, S> {
     /// Demande au serveur ce qui a changé, et lit les cartes reçues.
     pub async fn refresh(&mut self) -> Result<(), Error> {
         self.save().await;
-        let refreshed = self.update_friends().await;
+        let refreshed = self.list().await;
         self.forget_if_revoked(refreshed).await
     }
 
-    async fn update_friends(&mut self) -> Result<(), Error> {
+    pub(super) async fn list(&mut self) -> Result<(), Error> {
         let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
         let server = session(&self.transport, state);
         let path = format!("/v1/changes?since={}", self.friends.version);
@@ -125,12 +130,23 @@ impl<T: Transport, S: Storage> Client<T, S> {
             if listed.id != ConversationId::between(&state.account_id, &listed.friend) {
                 return Err(Error::Server);
             }
-            let contact = contact(server, state, listed).await?;
-            let conversation = contact.map(|contact| Conversation::new(state, listed, contact));
+            let conversation = match contact(server, state, listed).await? {
+                Some(contact) => {
+                    let thread = Thread::load(&self.storage, state, &listed.id).await?;
+                    Some(Conversation::new(state, listed, contact, &thread))
+                }
+                None => None,
+            };
             updated.push((listed.id, conversation));
         }
+        let hidden = updated.iter().filter(|(_, conversation)| conversation.is_none());
+        let erased: Vec<_> = hidden.map(|(id, _)| erased(id)).collect();
+        if !erased.is_empty() {
+            // Un échec se rattrape : à l'ouverture, la liste entière revient.
+            let _ = self.storage.write(erased).await;
+        }
 
-        let Friends { version: known, conversations } = &mut self.friends;
+        let Friends { version: known, conversations, .. } = &mut self.friends;
         if complete {
             conversations.clear();
         }
@@ -146,7 +162,7 @@ impl<T: Transport, S: Storage> Client<T, S> {
 
     pub fn conversations(&self) -> Vec<&Conversation> {
         let mut conversations: Vec<_> = self.friends.conversations.values().collect();
-        conversations.sort_by_key(|conversation| conversation.shown_name());
+        conversations.sort_by_key(|conversation| conversation.rank());
         conversations
     }
 
@@ -186,6 +202,7 @@ impl<T: Transport, S: Storage> Client<T, S> {
         let left = leave(session(&self.transport, state), id).await;
         self.forget_if_revoked(left.map_err(Error::from)).await?;
         self.friends.conversations.remove(id);
+        let _ = self.storage.write(vec![erased(id)]).await;
         Ok(())
     }
 

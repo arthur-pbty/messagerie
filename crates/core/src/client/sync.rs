@@ -1,0 +1,363 @@
+//! Recevoir et envoyer, une étape à la fois : la liste des discussions, puis
+//! chacune de celles où il y a quelque chose à faire.
+
+use messagerie_proto::{
+    Bytes, ConversationId, DeviceId, MessageId,
+    api::{
+        ChangeAccepted, ChangeKind, Entries, Entry, EntryKind, ErrorCode, GroupState,
+        MessageAccepted, NewChange, NewMessage, Status,
+    },
+};
+use serde_bytes::ByteBuf;
+
+use super::{Client, friends::Friends};
+use crate::{
+    Body, Conversation, DeviceState, Error, Message, Storage, Transport,
+    group::{Change, Group, Person, Read},
+    message::Copies,
+    thread::{Thread, Waiting},
+    transport::{Connection, Failed, session},
+};
+
+/// Un autre appareil a pu écrire entre notre lecture et notre envoi. Au-delà,
+/// quelque chose ne va pas : mieux vaut réessayer plus tard.
+const ATTEMPTS: usize = 5;
+/// Un appareil renouvelle ses clés quand il n'y a pas touché depuis autant
+/// d'entrées : une clé volée ne sert pas longtemps.
+const RENEWED_EVERY: u64 = 50;
+
+/// Ce que l'interface doit montrer après une étape.
+#[derive(Default)]
+pub struct Update {
+    /// Reçus, envoyés ou refusés. Un message déjà montré est à remplacer.
+    pub messages: Vec<(ConversationId, Message)>,
+    /// Les discussions à relire avec `Client::messages`.
+    pub reload: Vec<ConversationId>,
+    /// Il reste des étapes.
+    pub more: bool,
+}
+
+impl<T: Transport, S: Storage> Client<T, S> {
+    /// Fait une étape. En cas d'erreur, rien n'est perdu : l'étape sera refaite.
+    pub async fn sync(&mut self) -> Result<Update, Error> {
+        self.save().await;
+        let done = match self.friends.todo.pop_first() {
+            Some(id) => self.exchange(&id).await,
+            None => self.look_around().await,
+        };
+        self.forget_if_revoked(done).await?;
+        let mut update = std::mem::take(&mut self.friends.update);
+        update.more = !self.friends.todo.is_empty();
+        Ok(update)
+    }
+
+    async fn look_around(&mut self) -> Result<(), Error> {
+        self.list().await?;
+        let Friends { conversations, todo, .. } = &mut self.friends;
+        let busy = conversations.values().filter(|conversation| conversation.needs_attention());
+        *todo = busy.map(|conversation| conversation.id).collect();
+        Ok(())
+    }
+
+    async fn exchange(&mut self, id: &ConversationId) -> Result<(), Error> {
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let Friends { conversations, update, .. } = &mut self.friends;
+        let Some(conversation) = conversations.get_mut(id) else { return Ok(()) };
+        let thread = Thread::load(&self.storage, state, id).await?;
+        let mut exchange = Exchange {
+            server: session(&self.transport, state),
+            storage: &self.storage,
+            state,
+            people: conversation.people(state),
+            copies: Copies::of(state, conversation),
+            conversation,
+            update,
+            group: thread.group.as_ref().and_then(|group| Group::from_bytes(group)),
+            thread,
+            changed: false,
+        };
+        let done = exchange.run().await;
+        let Exchange { conversation, thread, .. } = exchange;
+        conversation.follow(&thread);
+        Ok(done?)
+    }
+}
+
+/// Une étape sur une discussion.
+struct Exchange<'a, S> {
+    server: Connection<'a>,
+    storage: &'a S,
+    state: &'a DeviceState,
+    people: [Person; 2],
+    copies: Copies,
+    conversation: &'a mut Conversation,
+    update: &'a mut Update,
+    thread: Thread,
+    group: Option<Group>,
+    /// `thread` ou `group` ne sont plus ce qu'il y a sur le disque.
+    changed: bool,
+}
+
+enum Stop {
+    /// Quelqu'un a changé la discussion entre-temps, ou nos clés ne la suivent
+    /// plus : à reprendre depuis le début.
+    Again,
+    Failed(Failed),
+}
+
+impl From<Failed> for Stop {
+    fn from(failed: Failed) -> Self {
+        match failed {
+            Failed::Refused(ErrorCode::Outdated) => Self::Again,
+            failed => Self::Failed(failed),
+        }
+    }
+}
+
+impl<S: Storage> Exchange<'_, S> {
+    async fn run(&mut self) -> Result<(), Failed> {
+        let done = self.attempts().await;
+        // Même après une coupure : refaire des clés déjà adoptées dérangerait
+        // tous les autres appareils.
+        if self.changed {
+            self.save().await;
+        }
+        done
+    }
+
+    async fn attempts(&mut self) -> Result<(), Failed> {
+        for _ in 0..ATTEMPTS {
+            match self.attempt().await {
+                Ok(()) => return Ok(()),
+                Err(Stop::Again) => {}
+                Err(Stop::Failed(Failed::Refused(ErrorCode::NotFriends))) => {
+                    self.conversation.status = Status::Removed;
+                }
+                // Quittée depuis un autre appareil : la liste va le dire.
+                Err(Stop::Failed(Failed::Refused(ErrorCode::NotFound))) => return Ok(()),
+                Err(Stop::Failed(failed)) => return Err(failed),
+            }
+        }
+        Err(Failed::Unreadable)
+    }
+
+    async fn attempt(&mut self) -> Result<(), Stop> {
+        if self.group.is_none() {
+            self.enter().await?;
+        }
+        let gone = self.read().await?;
+        // Sans disque, on peut lire, mais rien ne part : une clé dont l'usage
+        // n'est pas enregistré servirait deux fois.
+        if self.changed && !self.save().await {
+            return Ok(());
+        }
+        self.send(&gone).await
+    }
+
+    fn is_friend(&self) -> bool {
+        self.conversation.status == Status::Friends
+    }
+
+    fn path(&self, end: &str) -> String {
+        format!("/v1/conversations/{}/{end}", self.conversation.id)
+    }
+
+    /// Entre dans le groupe, ou en commence un s'il y a quelque chose à dire. Ce
+    /// qui précède se lit dans l'historique.
+    async fn enter(&mut self) -> Result<(), Stop> {
+        let GroupState { last_seq, group_info } = self.server.get(&self.path("group")).await?;
+        let id = self.conversation.id;
+        if !self.update.reload.contains(&id) {
+            self.update.reload.push(id);
+        }
+        self.thread.seq = last_seq;
+        self.changed = true;
+        // Entrer change les clés de tout le monde : inutile si le disque ne peut
+        // pas garder les nôtres.
+        if !self.is_friend() || !self.save().await {
+            return Ok(());
+        }
+        let joined = group_info
+            .and_then(|group_info| Group::join(&id, self.state, &self.people, &group_info.0).ok());
+        if let Some((group, change)) = joined {
+            self.publish(ChangeKind::Change, group, change).await
+        } else if self.thread.is_waiting() {
+            let (group, change) = Group::start(&id, self.state);
+            self.publish(ChangeKind::Start, group, change).await
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Adopte ces clés si le serveur accepte le changement.
+    async fn publish(
+        &mut self,
+        kind: ChangeKind,
+        group: Group,
+        change: Change,
+    ) -> Result<(), Stop> {
+        let Change { mls, group_info, members } = change;
+        let (mls, group_info) = (mls.map(Bytes), Bytes(group_info));
+        let change = NewChange { kind, after: self.thread.seq, mls, group_info, members };
+        let ChangeAccepted { seq } = self.server.post(&self.path("changes"), &change).await?;
+        self.group = Some(group);
+        self.thread.seq = seq;
+        self.thread.last_change = seq;
+        self.thread.changed_at = seq;
+        self.changed = true;
+        Ok(())
+    }
+
+    /// Lit la suite, et rend les appareils à exclure.
+    async fn read(&mut self) -> Result<Vec<DeviceId>, Stop> {
+        let path = self.path(&format!("entries?after={}", self.thread.seq));
+        let Entries { entries, more, last_seq, last_change, gone } = self.server.get(&path).await?;
+        // Trop de retard, ou une base ramenée en arrière : l'historique ira plus vite.
+        let follows = !more
+            && last_seq >= self.thread.seq
+            && entries.iter().all(|entry| self.read_entry(entry))
+            && (self.group.is_none() || last_change == self.thread.last_change);
+        if follows { Ok(gone) } else { Err(self.lost()) }
+    }
+
+    /// Nos clés ne suivent plus : il faut entrer à nouveau.
+    fn lost(&mut self) -> Stop {
+        self.group = None;
+        self.changed = true;
+        Stop::Again
+    }
+
+    /// `false` si nos clés ne suivent plus.
+    fn read_entry(&mut self, entry: &Entry) -> bool {
+        let follows = match (entry.kind, entry.message_id) {
+            (EntryKind::Start, _) => false,
+            (EntryKind::Change, _) => self.read_change(entry),
+            (EntryKind::Message, Some(id)) => self.read_message(entry, id),
+            (EntryKind::Message, None) => true,
+        };
+        if follows {
+            self.thread.seq = entry.seq;
+            self.changed = true;
+        }
+        follows
+    }
+
+    /// Nos propres blocs ne se relisent pas.
+    fn is_from_here(&self, entry: &Entry) -> bool {
+        entry.device_id == self.state.device.id
+    }
+
+    fn read_change(&mut self, entry: &Entry) -> bool {
+        // Le nôtre, mais l'app s'est arrêtée avant d'enregistrer les clés.
+        if self.is_from_here(entry) {
+            return false;
+        }
+        let (Some(group), Some(mls)) = (&mut self.group, &entry.mls) else { return false };
+        let follows = matches!(group.read(&self.people, &mls.0), Ok(Read::Changed));
+        if follows {
+            self.thread.last_change = entry.seq;
+        }
+        follows
+    }
+
+    fn read_message(&mut self, entry: &Entry, id: MessageId) -> bool {
+        let from_me = entry.from == self.state.account_id;
+        if from_me {
+            self.thread.outbox.retain(|waiting| waiting.id != id);
+        }
+        let from_here = self.is_from_here(entry);
+        let mut content = None;
+        if let (Some(group), Some(mls), false) = (&mut self.group, &entry.mls, from_here) {
+            match group.read(&self.people, &mls.0) {
+                Ok(Read::Message { from, id: read, content: found })
+                    if from == entry.from && read == id =>
+                {
+                    content = Some(found);
+                }
+                // Le serveur ne laisse écrire qu'avec les clés du moment : les
+                // nôtres n'en sont pas.
+                _ => return false,
+            }
+        }
+        let body = Body::read(content.or_else(|| self.copies.open(entry)));
+        self.show(Message::sent(id, entry.seq, entry.at, from_me, body));
+        true
+    }
+
+    fn show(&mut self, message: Message) {
+        self.conversation.last_sent = Some(message.clone());
+        self.update.messages.push((self.conversation.id, message));
+    }
+
+    async fn send(&mut self, gone: &[DeviceId]) -> Result<(), Stop> {
+        if !self.is_friend() {
+            self.refuse();
+        } else if self.thread.is_waiting() {
+            self.renew(gone).await?;
+        }
+        while let Some(waiting) = self.next_waiting() {
+            let Some(group) = &mut self.group else { return Ok(()) };
+            let content = waiting.content.to_bytes();
+            let Ok(mls) = group.encrypt(self.state, &waiting.id, &content) else {
+                return Err(self.lost());
+            };
+            if !self.save().await {
+                return Ok(());
+            }
+            let message = NewMessage {
+                message_id: waiting.id,
+                last_change: self.thread.last_change,
+                mls: Bytes(mls),
+                copies: self.copies.seal(waiting.id, &content).ok_or(Failed::Unreadable)?,
+            };
+            let sent = self.server.post(&self.path("messages"), &message).await?;
+            self.sent(waiting, sent);
+        }
+        Ok(())
+    }
+
+    fn next_waiting(&self) -> Option<Waiting> {
+        self.thread.outbox.iter().find(|waiting| !waiting.refused).cloned()
+    }
+
+    /// Exclut les appareils déconnectés avant de leur écrire, et renouvelle de
+    /// temps en temps les clés de celui-ci.
+    async fn renew(&mut self, gone: &[DeviceId]) -> Result<(), Stop> {
+        let old = self.thread.seq.saturating_sub(self.thread.changed_at) >= RENEWED_EVERY;
+        let Some(group) = self.group.as_ref().filter(|_| old || !gone.is_empty()) else {
+            return Ok(());
+        };
+        match group.change(self.state, gone) {
+            Ok((group, change)) => self.publish(ChangeKind::Change, group, change).await,
+            Err(_) => Err(self.lost()),
+        }
+    }
+
+    fn sent(&mut self, waiting: Waiting, MessageAccepted { seq, at }: MessageAccepted) {
+        self.thread.outbox.retain(|other| other.id != waiting.id);
+        // Sinon, quelqu'un d'autre a écrit juste avant : on relira les deux.
+        if seq == self.thread.seq + 1 {
+            self.thread.seq = seq;
+        }
+        self.changed = true;
+        self.show(Message::sent(waiting.id, seq, at, true, waiting.content.into()));
+    }
+
+    fn refuse(&mut self) {
+        for waiting in self.thread.outbox.iter_mut().filter(|waiting| !waiting.refused) {
+            waiting.refused = true;
+            self.changed = true;
+            self.update.messages.push((self.conversation.id, waiting.shown()));
+        }
+    }
+
+    /// `false` si le disque refuse.
+    async fn save(&mut self) -> bool {
+        self.thread.forget_group();
+        self.thread.group =
+            self.group.as_ref().map(|group| ByteBuf::from(std::mem::take(&mut *group.to_bytes())));
+        let saved = self.thread.save(self.storage, &self.conversation.id).await.is_ok();
+        self.changed &= !saved;
+        saved
+    }
+}
