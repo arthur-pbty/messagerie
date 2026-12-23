@@ -31,6 +31,13 @@ impl HistoryKeys {
     }
 }
 
+/// Une app trafiquée peut annoncer une clé avec laquelle rien ne se scelle.
+pub(crate) fn is_usable(public: &[u8; 32]) -> bool {
+    let from = HistoryKeys::derive(b"");
+    let (to, from) = (HpkePublicKey::from(&public[..]), Some(from.0.private_key()));
+    hpke().seal(&to, COPY, b"", b"", None, None, from).is_ok()
+}
+
 /// À quoi appartient une copie. Mise ailleurs, elle ne s'ouvre pas.
 #[derive(Clone, Copy)]
 pub(crate) struct Label {
@@ -159,7 +166,14 @@ mod tests {
     // Une app trafiquée peut annoncer n'importe quelle clé.
     #[test]
     fn a_useless_key_is_refused() {
-        assert!(seal_copy(&HistoryKeys::derive(b"lea"), &[0; 32], &label(), b"oui").is_none());
+        let lea = HistoryKeys::derive(b"lea");
+        let mut one = [0; 32];
+        one[0] = 1;
+        for useless in [[0; 32], one] {
+            assert!(seal_copy(&lea, &useless, &label(), b"oui").is_none());
+            assert!(!is_usable(&useless));
+        }
+        assert!(is_usable(&lea.public()));
     }
 
     // La changer rendrait tout l'historique illisible.

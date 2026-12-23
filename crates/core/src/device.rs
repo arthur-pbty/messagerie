@@ -7,15 +7,7 @@ use messagerie_proto::{DeviceId, api::ConnectedDevice};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-use crate::{
-    DeviceState, Error, Method, Request, Transport,
-    key::Key,
-    sealed::open_text,
-    transport::{accept, read},
-};
-
-/// Déconnecté depuis un autre appareil : c'est bien ce qui était demandé.
-const ALREADY_GONE: u16 = 404;
+use crate::{DeviceState, Error, Transport, key::Key, sealed::open_text, transport::session};
 
 /// Appareil connecté au compte.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,8 +25,7 @@ pub struct Device {
 
 /// Les appareils connectés : celui-ci d'abord, puis du plus récent au plus ancien.
 pub async fn devices(transport: &dyn Transport, state: &DeviceState) -> Result<Vec<Device>, Error> {
-    let request = request(state, Method::Get, "/v1/devices".to_owned());
-    let connected: Vec<ConnectedDevice> = read(&accept(transport.send(request).await?)?)?;
+    let connected: Vec<ConnectedDevice> = session(transport, state).get("/v1/devices").await?;
     let mut devices: Vec<_> = connected.iter().map(|device| check(state, device)).collect();
     devices.sort_by_key(|device| (!device.current, Reverse(device.last_seen_at)));
     Ok(devices)
@@ -45,16 +36,7 @@ pub async fn disconnect(
     state: &DeviceState,
     id: &DeviceId,
 ) -> Result<(), Error> {
-    let request = request(state, Method::Delete, format!("/v1/devices/{id}"));
-    let response = transport.send(request).await?;
-    if response.status == ALREADY_GONE {
-        return Ok(());
-    }
-    accept(response).map(drop)
-}
-
-fn request(state: &DeviceState, method: Method, path: String) -> Request {
-    Request { method, path, token: Some(state.token.clone()), body: Vec::new() }
+    Ok(session(transport, state).delete(&format!("/v1/devices/{id}")).await?)
 }
 
 /// Ne croit pas le serveur sur parole : il pourrait ajouter un appareil à lui.

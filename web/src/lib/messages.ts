@@ -110,6 +110,11 @@ const errors: Record<string, string> = {
   invalid_recovery_code:
     "Ce code n'est pas complet, ou un caractère est faux. Il en a 24, sans la lettre O ni le chiffre 0.",
   invalid_message: 'Un message fait de 1 à 4 000 caractères.',
+  expired_invitation:
+    "Ce lien ne marche plus : il a déjà servi, ou ses 10 minutes sont passées. Demande un nouveau lien à la personne qui te l'a envoyé.",
+  own_invitation: "C'est ton propre lien. Envoie-le à la personne que tu veux ajouter.",
+  already_friends: 'Vous êtes déjà amis.',
+  not_friends: "Vous n'êtes plus amis.",
   invalid_credentials: `ID ou mot de passe incorrect. L'ID n'est pas ton nom : il ressemble à ${EXAMPLE_ID}.`,
   session_revoked: 'Cet appareil a été déconnecté. Reconnecte-toi pour continuer.',
   expired: 'Ça a pris trop de temps. Réessaie.',

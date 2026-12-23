@@ -8,16 +8,12 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use messagerie_core::{Client, Error, Method, NetworkError, Request, Response, Transport};
-use support::{Cut, Disk, InProcess, Recording, TestServer};
+use support::{Cut, Disk, InProcess, Recording, TestServer, open};
 
 const PASSWORD: &str = "trois chats dorment";
 const NEW_PASSWORD: &str = "quatre chiens courent";
 const LINUX: &str = "Chrome sur Linux";
 const IPHONE: &str = "Safari sur iPhone";
-
-async fn open<T: Transport>(connection: T, disk: &Disk) -> Client<T, Disk> {
-    Client::open(connection, disk.clone()).await.unwrap()
-}
 
 /// Une app où Léa vient de créer son compte, avec son ID et son code.
 async fn registered(
@@ -205,10 +201,10 @@ async fn recovering_another_account_erases_the_first() {
     let (_, other_id, other_code) = registered(&home, &Disk::default()).await;
     let disk = Disk::default();
     let (mut client, id, code) = registered(&home, &disk).await;
-    disk.set("invitation", Some(b"en attente"));
+    disk.set("conversation/x", Some(b"des messages"));
 
     client.recover(&id, &code, NEW_PASSWORD, LINUX).await.unwrap();
-    assert!(disk.records().contains_key("invitation"), "même compte : rien n'est perdu");
+    assert!(disk.records().contains_key("conversation/x"), "même compte : rien n'est perdu");
     client.recover(&other_id, &other_code, NEW_PASSWORD, LINUX).await.unwrap();
     assert_eq!(disk.records().keys().collect::<Vec<_>>(), ["state"]);
     assert_eq!(client.account().unwrap().account_id.to_string(), other_id);

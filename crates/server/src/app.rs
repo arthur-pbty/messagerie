@@ -27,7 +27,7 @@ use crate::{
     expiring::Expiring,
     limits::Limits,
     routes::{
-        devices,
+        changes, conversations, devices, invitations,
         login::{self, Login, Ticket},
         recover, register,
     },
@@ -48,6 +48,12 @@ pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<Router, StartError>
         .route("/v1/devices/{id}", delete(devices::disconnect))
         .route("/v1/recover/start", post(recover::start))
         .route("/v1/recover/finish", post(recover::finish))
+        .route("/v1/invitations", post(invitations::create))
+        .route("/v1/invitations/{id}", get(invitations::find))
+        .route("/v1/invitations/{id}/accept", post(invitations::accept))
+        .route("/v1/changes", get(changes::list))
+        .route("/v1/conversations/{id}", delete(conversations::leave))
+        .route("/v1/conversations/{id}/contact", post(conversations::save_contact))
         .route("/v1", any(not_found))
         .route("/v1/", any(not_found))
         .route("/v1/{*unknown}", any(not_found))
@@ -139,6 +145,11 @@ impl<T: Serialize> IntoResponse for Json<T> {
         axum::Json(self.0).into_response()
     }
 }
+
+/// Ce qui suit le `?` dans l'adresse, avec nos erreurs au lieu de celles d'axum.
+#[derive(FromRequestParts)]
+#[from_request(via(axum::extract::Query), rejection(ApiError))]
+pub struct Query<T>(pub T);
 
 /// Adresse du visiteur. Elle ne sert qu'à limiter les essais, et reste en mémoire.
 pub struct ClientIp(pub IpAddr);

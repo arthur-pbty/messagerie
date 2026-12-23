@@ -15,7 +15,7 @@ use crate::{
     name,
     password::{self, LoggingIn, Registering},
     sealed::{open_text, seal_text},
-    transport::post,
+    transport::visitor,
 };
 
 const PROFILE: &str = "messagerie/v1/account/profile";
@@ -32,7 +32,7 @@ pub async fn register(
 
     let (registering, request) = Registering::start(password)?;
     let request = RegisterStart { opaque: Bytes(request) };
-    let started: RegisterStarted = post(transport, "/v1/register/start", &request).await?;
+    let started: RegisterStarted = visitor(transport).post("/v1/register/start", &request).await?;
     let account_id = started.account_id;
     let (upload, export_key) = registering.finish(&account_id, &started.opaque.0)?;
 
@@ -48,7 +48,7 @@ pub async fn register(
         profile: Bytes(seal_text(vault.account_key(), PROFILE, &account_id, name)),
         device: new_device,
     };
-    let added: DeviceAdded = post(transport, "/v1/register/finish", &request).await?;
+    let added: DeviceAdded = visitor(transport).post("/v1/register/finish", &request).await?;
     let mut state = connected(name.to_owned(), &vault, device, certificate, added);
     state.unconfirmed_code = Some(code);
     Ok(state)
@@ -64,11 +64,11 @@ pub async fn login(
     let account_id = parse_id(account_id)?;
     let (logging_in, request) = LoggingIn::start(password)?;
     let request = LoginStart { account_id, opaque: Bytes(request) };
-    let started: LoginStarted = post(transport, "/v1/login/start", &request).await?;
+    let started: LoginStarted = visitor(transport).post("/v1/login/start", &request).await?;
     let (proof, export_key) = logging_in.finish(&account_id, &started.opaque.0)?;
 
     let request = LoginFinish { login_id: started.login_id, opaque: Bytes(proof) };
-    let finished: LoginFinished = post(transport, "/v1/login/finish", &request).await?;
+    let finished: LoginFinished = visitor(transport).post("/v1/login/finish", &request).await?;
     let LoginFinished { ticket, vault, key_by_password, profile } = finished;
     let vault = Vault::open_with_password(&account_id, &vault.0, &key_by_password.0, &export_key)?;
     let name = open_text(vault.account_key(), PROFILE, &account_id, &profile.0)?;
@@ -76,7 +76,7 @@ pub async fn login(
     let (device, new_device) = new_device(&vault, &account_id, device_name);
     let certificate = new_device.certificate.clone();
     let request = AddDevice { ticket, device: new_device };
-    let added = post(transport, "/v1/devices", &request).await?;
+    let added = visitor(transport).post("/v1/devices", &request).await?;
     Ok(connected(name, &vault, device, certificate, added))
 }
 
@@ -96,7 +96,7 @@ pub async fn recover(
     let (registering, request) = Registering::start(new_password)?;
     let request =
         RecoverStart { account_id, recovery_proof: Fixed(code.proof()), opaque: Bytes(request) };
-    let started: RecoverStarted = post(transport, "/v1/recover/start", &request).await?;
+    let started: RecoverStarted = visitor(transport).post("/v1/recover/start", &request).await?;
     let RecoverStarted { ticket, opaque, vault, key_by_recovery, profile } = started;
     let vault = Vault::open_with_recovery(&account_id, &vault.0, &key_by_recovery.0, &code)?;
     let name = open_text(vault.account_key(), PROFILE, &account_id, &profile.0)?;
@@ -111,7 +111,7 @@ pub async fn recover(
         vault: vault.seal(&account_id, &export_key, &code),
         device: new_device,
     };
-    let added = post(transport, "/v1/recover/finish", &request).await?;
+    let added = visitor(transport).post("/v1/recover/finish", &request).await?;
     Ok(connected(name, &vault, device, certificate, added))
 }
 

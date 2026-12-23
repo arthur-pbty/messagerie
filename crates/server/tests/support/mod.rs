@@ -20,7 +20,7 @@ use axum::{
     http::{self, header},
 };
 use messagerie_core::{
-    Method, NetworkError, Record, Request, Response, Storage, StorageError, Transport,
+    Client, Method, NetworkError, Record, Request, Response, Storage, StorageError, Transport,
 };
 use messagerie_server::{Clock, Config, app};
 use serde_json::Value;
@@ -144,6 +144,11 @@ impl Transport for InProcess {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec();
         Ok(Response { status, body })
     }
+}
+
+/// L'app d'un appareil, telle qu'elle s'ouvre avec ce qu'il y a sur son disque.
+pub async fn open<T: Transport>(connection: T, disk: &Disk) -> Client<T, Disk> {
+    Client::open(connection, disk.clone()).await.unwrap()
 }
 
 /// Le disque d'un appareil : il survit à la fermeture de l'app.
@@ -282,25 +287,25 @@ impl Transport for Waits {
     }
 }
 
-/// Le réseau coupe sur une demande précise : `delivered` dit si le serveur l'a
-/// quand même reçue.
+/// Le réseau coupe sur les demandes dont l'adresse contient `path` : `delivered`
+/// dit si le serveur les a quand même reçues.
 pub struct Cut {
     pub inner: InProcess,
     pub path: &'static str,
     pub delivered: bool,
-    pub lost: Mutex<Option<Request>>,
+    pub lost: Arc<Mutex<Option<Request>>>,
 }
 
 impl Cut {
     pub fn new(inner: InProcess, path: &'static str, delivered: bool) -> Self {
-        Self { inner, path, delivered, lost: Mutex::default() }
+        Self { inner, path, delivered, lost: Arc::default() }
     }
 }
 
 #[async_trait]
 impl Transport for Cut {
     async fn send(&self, request: Request) -> Result<Response, NetworkError> {
-        if request.path != self.path {
+        if !request.path.contains(self.path) {
             return self.inner.send(request).await;
         }
         if self.delivered {
@@ -311,7 +316,7 @@ impl Transport for Cut {
     }
 }
 
-/// Une app trafiquée : modifie une demande avant de l'envoyer.
+/// Une app trafiquée : modifie les demandes dont l'adresse contient `path`.
 pub struct Tampers<F> {
     pub inner: InProcess,
     pub path: &'static str,
@@ -321,7 +326,7 @@ pub struct Tampers<F> {
 #[async_trait]
 impl<F: Fn(&mut Value) + Send + Sync> Transport for Tampers<F> {
     async fn send(&self, mut request: Request) -> Result<Response, NetworkError> {
-        if request.path == self.path {
+        if request.path.contains(self.path) {
             let mut body = serde_json::from_slice(&request.body).unwrap();
             (self.edit)(&mut body);
             request.body = serde_json::to_vec(&body).unwrap();

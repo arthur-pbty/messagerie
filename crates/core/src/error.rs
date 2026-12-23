@@ -1,5 +1,7 @@
 //! Ce qui peut mal se passer, dit de façon utile à une interface.
 
+use messagerie_proto::ConversationId;
+
 use crate::{StorageError, WeakPassword};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -14,6 +16,16 @@ pub enum Error {
     InvalidRecoveryCode,
     #[error("message vide ou trop long")]
     InvalidMessage,
+    /// Inconnu, trop ancien ou déjà utilisé : le serveur ne sait pas lequel.
+    #[error("lien d'ami inutilisable")]
+    ExpiredInvitation,
+    #[error("lien créé par ce compte")]
+    OwnInvitation,
+    /// Le lien reste valable pour quelqu'un d'autre.
+    #[error("déjà amis")]
+    AlreadyFriends(ConversationId),
+    #[error("plus amis")]
+    NotFriends,
     /// Mauvais mot de passe, mauvais code ou compte inconnu : on ne dit pas lequel.
     #[error("identifiants incorrects")]
     InvalidCredentials,
@@ -45,6 +57,10 @@ impl Error {
             Self::InvalidAccountId => "invalid_account_id",
             Self::InvalidRecoveryCode => "invalid_recovery_code",
             Self::InvalidMessage => "invalid_message",
+            Self::ExpiredInvitation => "expired_invitation",
+            Self::OwnInvitation => "own_invitation",
+            Self::AlreadyFriends(_) => "already_friends",
+            Self::NotFriends => "not_friends",
             Self::InvalidCredentials => "invalid_credentials",
             Self::SessionRevoked => "session_revoked",
             Self::Expired => "expired",

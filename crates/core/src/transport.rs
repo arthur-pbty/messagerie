@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use messagerie_proto::api::{ErrorCode, Failure};
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::Error;
+use crate::{DeviceState, Error};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -38,45 +38,95 @@ pub trait Transport {
     async fn send(&self, request: Request) -> Result<Response, NetworkError>;
 }
 
-pub(crate) async fn post<T: DeserializeOwned>(
-    transport: &dyn Transport,
-    path: &str,
-    body: &impl Serialize,
-) -> Result<T, Error> {
-    let body = serde_json::to_vec(body).expect("nos messages s'écrivent toujours en JSON");
-    let request = Request { method: Method::Post, path: path.to_owned(), token: None, body };
-    read(&accept(transport.send(request).await?)?)
+/// Pourquoi une demande n'a pas abouti. Les interfaces reçoivent un `Error`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Failed {
+    Network,
+    Refused(ErrorCode),
+    /// Un proxy en panne répond n'importe quoi.
+    Unreadable,
 }
 
-/// Le corps de la réponse, si le serveur a accepté la demande.
-pub(crate) fn accept(response: Response) -> Result<Vec<u8>, Error> {
-    if (200..300).contains(&response.status) {
-        Ok(response.body)
-    } else {
-        Err(refusal(&response.body))
+/// Les demandes d'un visiteur, ou d'un appareil connecté.
+#[derive(Clone, Copy)]
+pub(crate) struct Connection<'a> {
+    transport: &'a dyn Transport,
+    token: Option<&'a str>,
+}
+
+pub(crate) fn visitor(transport: &dyn Transport) -> Connection<'_> {
+    Connection { transport, token: None }
+}
+
+pub(crate) fn session<'a>(transport: &'a dyn Transport, state: &'a DeviceState) -> Connection<'a> {
+    Connection { transport, token: Some(&state.token) }
+}
+
+impl Connection<'_> {
+    pub(crate) async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Failed> {
+        self.send(Method::Get, path, Vec::new()).await
+    }
+
+    pub(crate) async fn post<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &impl Serialize,
+    ) -> Result<T, Failed> {
+        let body = serde_json::to_vec(body).expect("nos messages s'écrivent toujours en JSON");
+        self.send(Method::Post, path, body).await
+    }
+
+    /// Déjà effacé, depuis un autre appareil par exemple : c'est bien ce qui
+    /// était demandé.
+    pub(crate) async fn delete(&self, path: &str) -> Result<(), Failed> {
+        match self.send(Method::Delete, path, Vec::new()).await {
+            Err(Failed::Refused(ErrorCode::NotFound)) => Ok(()),
+            deleted => deleted,
+        }
+    }
+
+    async fn send<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Vec<u8>,
+    ) -> Result<T, Failed> {
+        let token = self.token.map(str::to_owned);
+        let request = Request { method, path: path.to_owned(), token, body };
+        let Response { status, body } = self.transport.send(request).await?;
+        if !(200..300).contains(&status) {
+            let failure = serde_json::from_slice(&body);
+            return Err(
+                failure.map_or(Failed::Unreadable, |Failure { code }| Failed::Refused(code))
+            );
+        }
+        let body = if body.is_empty() { b"null" } else { body.as_slice() };
+        serde_json::from_slice(body).map_err(|_| Failed::Unreadable)
     }
 }
 
-pub(crate) fn read<T: DeserializeOwned>(body: &[u8]) -> Result<T, Error> {
-    serde_json::from_slice(body).map_err(|_| Error::Server)
-}
-
-/// Un proxy en panne répond n'importe quoi : c'est alors `Error::Server`.
-fn refusal(body: &[u8]) -> Error {
-    match serde_json::from_slice(body) {
-        Ok(Failure { code: ErrorCode::InvalidCredentials }) => Error::InvalidCredentials,
-        Ok(Failure { code: ErrorCode::SessionRevoked }) => Error::SessionRevoked,
-        Ok(Failure { code: ErrorCode::Expired }) => Error::Expired,
-        Ok(Failure { code: ErrorCode::RateLimited }) => Error::RateLimited,
-        Ok(Failure {
-            code: ErrorCode::InvalidRequest | ErrorCode::NotFound | ErrorCode::Internal,
-        })
-        | Err(_) => Error::Server,
-    }
-}
-
-impl From<NetworkError> for Error {
+impl From<NetworkError> for Failed {
     fn from(NetworkError: NetworkError) -> Self {
         Self::Network
+    }
+}
+
+impl From<Failed> for Error {
+    fn from(failed: Failed) -> Self {
+        match failed {
+            Failed::Network => Self::Network,
+            Failed::Refused(ErrorCode::InvalidCredentials) => Self::InvalidCredentials,
+            Failed::Refused(ErrorCode::SessionRevoked) => Self::SessionRevoked,
+            Failed::Refused(ErrorCode::NotFriends) => Self::NotFriends,
+            Failed::Refused(ErrorCode::Expired) => Self::Expired,
+            Failed::Refused(ErrorCode::RateLimited) => Self::RateLimited,
+            Failed::Refused(
+                ErrorCode::InvalidRequest
+                | ErrorCode::NotFound
+                | ErrorCode::Outdated
+                | ErrorCode::Internal,
+            )
+            | Failed::Unreadable => Self::Server,
+        }
     }
 }

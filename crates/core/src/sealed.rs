@@ -8,7 +8,7 @@ use chacha20poly1305::{
     aead::{Aead, OsRng, Payload},
 };
 use messagerie_proto::AccountId;
-use serde::Serialize;
+use serde::{Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
 
 use crate::{Error, key::Key};
@@ -55,6 +55,30 @@ pub(crate) fn open_text(
     let padded = open(key, context, account, sealed)?;
     let text = std::str::from_utf8(&padded).map_err(|_| Error::Server)?;
     Ok(text.trim_end_matches('\0').to_owned())
+}
+
+/// Chiffre une valeur, complétée à `length` octets pour que sa taille ne dise rien.
+pub(crate) fn seal_value(
+    key: &[u8],
+    context: &str,
+    account: &AccountId,
+    value: &impl Serialize,
+    length: usize,
+) -> Vec<u8> {
+    let mut padded = encode(value);
+    let length = length.max(padded.len());
+    padded.resize(length, 0);
+    seal(key, context, account, &padded)
+}
+
+pub(crate) fn open_value<T: DeserializeOwned>(
+    key: &[u8],
+    context: &str,
+    account: &AccountId,
+    sealed: &[u8],
+) -> Result<T, Error> {
+    let padded = open(key, context, account, sealed)?;
+    ciborium::from_reader(padded.as_slice()).map_err(|_| Error::Server)
 }
 
 /// Écrit des secrets en CBOR, dans une mémoire effacée après usage.

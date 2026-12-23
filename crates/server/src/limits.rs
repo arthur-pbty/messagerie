@@ -18,6 +18,8 @@ pub enum Action {
     Register,
     Login,
     Recover,
+    OpenInvitation,
+    Invite,
 }
 
 /// `burst` essais d'un coup, puis un de plus toutes les `seconds` secondes.
@@ -27,15 +29,17 @@ struct Rate {
 }
 
 impl Action {
-    fn per_address(self) -> Rate {
+    fn rate(self) -> Rate {
         match self {
-            Self::Register => Rate { burst: 20, seconds: 300 },
+            Self::Register | Self::Invite => Rate { burst: 20, seconds: 300 },
             Self::Login | Self::Recover => Rate { burst: 20, seconds: 60 },
+            Self::OpenInvitation => Rate { burst: 60, seconds: 10 },
         }
     }
 }
 
-const PER_ACCOUNT: Rate = Rate { burst: 100, seconds: 36 };
+/// Essais visant un même compte, toutes adresses réunies.
+const AGAINST_ACCOUNT: Rate = Rate { burst: 100, seconds: 36 };
 
 #[derive(Default)]
 pub struct Limits(Mutex<Attempts>);
@@ -62,7 +66,7 @@ impl Limits {
         attempts.known_until.insert((subscriber(ip), account), now + KNOWN_SECONDS);
     }
 
-    /// Compte un essai. L'adresse passe d'abord : une fois bloquée, elle ne peut
+    /// Compte l'essai d'un visiteur. L'adresse passe d'abord : une fois bloquée, elle ne peut
     /// plus user les essais du compte visé. Et là où ce compte a déjà un appareil,
     /// les essais des autres ne comptent pas : personne ne peut le mettre dehors.
     pub fn check(
@@ -74,11 +78,23 @@ impl Limits {
     ) -> Result<(), ApiError> {
         let mut attempts = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         attempts.clean(now);
-        attempts.count((action, Who::Address(subscriber(ip))), &action.per_address(), now)?;
+        attempts.count((action, Who::Address(subscriber(ip))), &action.rate(), now)?;
         if let Some(account) = account.filter(|account| !attempts.knows(ip, account, now)) {
-            attempts.count((action, Who::Account(*account)), &PER_ACCOUNT, now)?;
+            attempts.count((action, Who::Account(*account)), &AGAINST_ACCOUNT, now)?;
         }
         Ok(())
+    }
+
+    /// Compte ce que fait un compte connecté, quelle que soit son adresse.
+    pub fn check_account(
+        &self,
+        action: Action,
+        account: &AccountId,
+        now: i64,
+    ) -> Result<(), ApiError> {
+        let mut attempts = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        attempts.clean(now);
+        attempts.count((action, Who::Account(*account)), &action.rate(), now)
     }
 }
 

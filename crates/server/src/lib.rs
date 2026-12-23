@@ -5,6 +5,7 @@ mod app;
 mod auth;
 mod clock;
 mod config;
+mod conversations;
 mod db;
 mod error;
 mod expiring;

@@ -13,7 +13,10 @@ use crate::error::{ApiError, StartError};
 
 /// Une base existante reçoit les étapes qui lui manquent. Ne jamais modifier
 /// une étape publiée : en ajouter une à la fin.
-const MIGRATIONS: [&str; 1] = [include_str!("../migrations/0001_accounts.sql")];
+const MIGRATIONS: [&str; 2] = [
+    include_str!("../migrations/0001_accounts.sql"),
+    include_str!("../migrations/0002_conversations.sql"),
+];
 
 #[derive(Clone)]
 pub struct Db(Arc<Mutex<Connection>>);

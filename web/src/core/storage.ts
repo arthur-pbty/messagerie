@@ -65,7 +65,7 @@ export class DeviceStorage {
     key: CryptoKey | undefined,
     prepare: (store: IDBObjectStore) => void,
   ): Promise<void> {
-    if (records.size > 0) key ??= await newKey();
+    if ([...records.values()].some((value) => value)) key ??= await newKey();
     const sealed = new Map<string, Sealed | undefined>();
     for (const [name, value] of records) sealed.set(name, value && (await seal(key!, name, value)));
 

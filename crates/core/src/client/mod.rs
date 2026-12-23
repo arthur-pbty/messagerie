@@ -1,14 +1,24 @@
 //! L'app telle qu'une interface la pilote : connectée à un compte, ou non.
 
-use crate::{Device, DeviceState, Error, Record, Storage, Transport, account, device};
+mod friends;
+
+use self::friends::Friends;
+use crate::{
+    Device, DeviceState, Error, Record, Storage, Transport, account, device, invitation::Pending,
+    sealed::encode,
+};
 
 const STATE: &str = "state";
+const INVITATION: &str = "invitation";
 
 pub struct Client<T, S> {
     transport: T,
     storage: S,
     state: Option<DeviceState>,
-    /// Ce qu'il reste à écrire pour que le disque corresponde à `state`.
+    invitation: Option<Pending>,
+    friends: Friends,
+    /// Ce qu'il reste à écrire pour que le disque corresponde à `state` et à
+    /// `invitation`.
     unsaved: Option<Change>,
     /// Les anciennes connexions de cet appareil, à fermer une fois la nouvelle
     /// enregistrée : si l'app se fermait entre les deux, il ne resterait rien.
@@ -28,7 +38,17 @@ impl<T: Transport, S: Storage> Client<T, S> {
     pub async fn open(transport: T, storage: S) -> Result<Self, Error> {
         let saved = storage.read(STATE).await?;
         let state = saved.and_then(|saved| DeviceState::from_bytes(&saved));
-        Ok(Self { transport, storage, state, unsaved: None, replaced: Vec::new() })
+        let saved = storage.read(INVITATION).await?;
+        let invitation = saved.and_then(|saved| ciborium::from_reader(saved.as_slice()).ok());
+        Ok(Self {
+            transport,
+            storage,
+            state,
+            invitation,
+            friends: Friends::default(),
+            unsaved: None,
+            replaced: Vec::new(),
+        })
     }
 
     pub fn account(&self) -> Option<&DeviceState> {
@@ -106,6 +126,7 @@ impl<T: Transport, S: Storage> Client<T, S> {
         let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
         match device::disconnect(&self.transport, state, &state.device.id).await {
             Ok(()) | Err(Error::SessionRevoked) => {
+                self.invitation = None;
                 self.forget().await;
                 Ok(())
             }
@@ -120,6 +141,7 @@ impl<T: Transport, S: Storage> Client<T, S> {
             previous.as_ref().is_some_and(|previous| previous.account_id != account_id);
         if other_account {
             self.replaced.clear();
+            self.friends = Friends::default();
             self.changed(Change::Everything).await;
         } else {
             self.replaced.extend(previous);
@@ -135,8 +157,11 @@ impl<T: Transport, S: Storage> Client<T, S> {
         result
     }
 
+    /// Un lien ouvert n'appartient encore à aucun compte : il reste, pour servir
+    /// à la prochaine connexion.
     async fn forget(&mut self) {
         self.state = None;
+        self.friends = Friends::default();
         self.replaced.clear();
         self.changed(Change::Everything).await;
     }
@@ -152,12 +177,15 @@ impl<T: Transport, S: Storage> Client<T, S> {
     /// parce que son disque est plein serait bien pire.
     async fn save(&mut self) {
         let Some(change) = self.unsaved else { return };
-        let state = self.state.iter();
-        let records =
-            state.map(|state| Record { key: STATE.to_owned(), value: Some(state.to_bytes()) });
+        let state = self.state.as_ref().map(DeviceState::to_bytes);
+        let invitation = self.invitation.as_ref().map(encode);
+        let records = vec![
+            Record { key: STATE.to_owned(), value: state },
+            Record { key: INVITATION.to_owned(), value: invitation },
+        ];
         let saved = match change {
-            Change::State => self.storage.write(records.collect()).await,
-            Change::Everything => self.storage.replace(records.collect()).await,
+            Change::State => self.storage.write(records).await,
+            Change::Everything => self.storage.replace(records).await,
         };
         if saved.is_err() {
             return;

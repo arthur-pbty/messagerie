@@ -1,26 +1,8 @@
-//! Messages échangés entre les apps et le serveur, en JSON.
+//! Comptes et appareils.
 
 use serde::{Deserialize, Serialize};
 
 use crate::{AccountId, Bytes, DeviceCertificate, Fixed, SealedVault};
-
-/// Corps de toute réponse d'erreur.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct Failure {
-    pub code: ErrorCode,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ErrorCode {
-    InvalidRequest,
-    InvalidCredentials,
-    SessionRevoked,
-    NotFound,
-    Expired,
-    RateLimited,
-    Internal,
-}
 
 #[derive(Serialize, Deserialize)]
 pub struct RegisterStart {

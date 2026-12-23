@@ -1,0 +1,247 @@
+//! Amis : liens, cartes et surnoms.
+
+use std::collections::BTreeMap;
+
+use messagerie_proto::{
+    Bytes, ConversationId,
+    api::{
+        AcceptInvitation, Changes, ErrorCode, InvitationCreated, InvitationFound,
+        ListedConversation, NewInvitation, SaveContact, Status,
+    },
+};
+
+use super::{Change, Client};
+use crate::{
+    Conversation, DeviceState, Error, Invitation, Invited, Storage, Transport,
+    contact::{Card, Contact},
+    invitation::{Pending, Role, Secret, open_received},
+    name,
+    transport::{Connection, Failed, session, visitor},
+};
+
+/// Ce que le serveur a dit de nos amis. Jamais enregistré : à chaque ouverture,
+/// l'app redemande tout.
+#[derive(Default)]
+pub(super) struct Friends {
+    version: u64,
+    conversations: BTreeMap<ConversationId, Conversation>,
+}
+
+impl<T: Transport, S: Storage> Client<T, S> {
+    /// Crée un lien à donner à une seule personne.
+    pub async fn invite(&mut self) -> Result<Invitation, Error> {
+        self.save().await;
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let secret = Secret::random();
+        let request = NewInvitation {
+            id: secret.invitation_id(),
+            card: Bytes(secret.seal_card(Role::Inviter, &state.account_id, &Card::of(state))),
+            sealed_secret: Bytes(secret.seal(state)),
+        };
+        let created = session(&self.transport, state).post("/v1/invitations", &request).await;
+        let created = self.forget_if_revoked(created.map_err(Error::from)).await?;
+        let InvitationCreated { expires_in } = created;
+        Ok(Invitation { secret: secret.reveal(), expires_in })
+    }
+
+    /// Lit un lien reçu, même sans compte, et le garde jusqu'à la réponse de la
+    /// personne : elle a le temps de créer son compte.
+    pub async fn open_invitation(&mut self, secret: &str) -> Result<Invited, Error> {
+        let secret = Secret::parse(secret).ok_or(Error::ExpiredInvitation)?;
+        let path = format!("/v1/invitations/{}", secret.invitation_id());
+        let found = visitor(&self.transport).get(&path).await;
+        let InvitationFound { from, card, .. } = found.map_err(link_error)?;
+        let card = secret.open_card(Role::Inviter, &from, &card.0).ok_or(Error::Server)?;
+        let pending = Pending { secret, from, card };
+        let invited = pending.shown();
+        self.keep(Some(pending)).await;
+
+        if let Some(me) = self.state.as_ref().map(|state| state.account_id) {
+            if me == from {
+                self.keep(None).await;
+                return Err(Error::OwnInvitation);
+            }
+            self.refresh().await?;
+            let id = ConversationId::between(&me, &from);
+            if self.is_friend(&id) {
+                self.keep(None).await;
+                return Err(Error::AlreadyFriends(id));
+            }
+        }
+        Ok(invited)
+    }
+
+    /// Le lien ouvert, tant qu'il n'est ni accepté ni refusé.
+    pub fn pending_invitation(&self) -> Option<Invited> {
+        self.invitation.as_ref().map(Pending::shown)
+    }
+
+    /// Refuse l'invitation. Le lien reste valable.
+    pub async fn forget_invitation(&mut self) {
+        self.keep(None).await;
+    }
+
+    pub async fn accept_invitation(&mut self) -> Result<ConversationId, Error> {
+        self.save().await;
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let Pending { secret, from, card } =
+            self.invitation.as_ref().ok_or(Error::ExpiredInvitation)?;
+        if *from == state.account_id {
+            self.keep(None).await;
+            return Err(Error::OwnInvitation);
+        }
+        let id = ConversationId::between(&state.account_id, from);
+        let path = format!("/v1/invitations/{}/accept", secret.invitation_id());
+        let contact = Contact { card: card.clone(), nickname: None };
+        let request = AcceptInvitation {
+            card: Bytes(secret.seal_card(Role::Invitee, &state.account_id, &Card::of(state))),
+            contact: Bytes(contact.seal(state, from)),
+        };
+        let accepted = session(&self.transport, state).post(&path, &request).await;
+        match accepted.map_err(link_error) {
+            // Un lien déjà utilisé l'a peut-être été par nous, si la réponse
+            // s'est perdue : la liste d'amis le dira.
+            Ok(()) | Err(Error::ExpiredInvitation) => self.refresh().await?,
+            Err(error) => self.forget_if_revoked(Err(error)).await?,
+        }
+        self.keep(None).await;
+        self.is_friend(&id).then_some(id).ok_or(Error::ExpiredInvitation)
+    }
+
+    /// Demande au serveur ce qui a changé, et lit les cartes reçues.
+    pub async fn refresh(&mut self) -> Result<(), Error> {
+        self.save().await;
+        let refreshed = self.update_friends().await;
+        self.forget_if_revoked(refreshed).await
+    }
+
+    async fn update_friends(&mut self) -> Result<(), Error> {
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let server = session(&self.transport, state);
+        let path = format!("/v1/changes?since={}", self.friends.version);
+        let Changes { version, complete, conversations: listed } = server.get(&path).await?;
+        let mut updated = Vec::new();
+        for listed in &listed {
+            if listed.id != ConversationId::between(&state.account_id, &listed.friend) {
+                return Err(Error::Server);
+            }
+            let contact = contact(server, state, listed).await?;
+            let conversation = contact.map(|contact| Conversation::new(state, listed, contact));
+            updated.push((listed.id, conversation));
+        }
+
+        let Friends { version: known, conversations } = &mut self.friends;
+        if complete {
+            conversations.clear();
+        }
+        for (id, conversation) in updated {
+            match conversation {
+                Some(conversation) => conversations.insert(id, conversation),
+                None => conversations.remove(&id),
+            };
+        }
+        *known = version;
+        Ok(())
+    }
+
+    pub fn conversations(&self) -> Vec<&Conversation> {
+        let mut conversations: Vec<_> = self.friends.conversations.values().collect();
+        conversations.sort_by_key(|conversation| conversation.shown_name());
+        conversations
+    }
+
+    /// Le nom à montrer à la place de celui que l'ami s'est donné. `None` pour
+    /// revenir au sien.
+    pub async fn set_nickname(
+        &mut self,
+        id: &ConversationId,
+        nickname: Option<&str>,
+    ) -> Result<(), Error> {
+        let nickname = nickname.map(name::check).transpose()?.map(str::to_owned);
+        self.save().await;
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let conversation = self.friends.conversations.get(id).ok_or(Error::NotFriends)?;
+        let contact = Contact { card: conversation.card(), nickname };
+        let sealed = contact.seal(state, &conversation.friend);
+        let saved = save_contact(session(&self.transport, state), id, sealed, false).await;
+        let saved = saved.map_err(|failed| match failed {
+            Failed::Refused(ErrorCode::NotFound) => Error::NotFriends,
+            failed => failed.into(),
+        });
+        self.forget_if_revoked(saved).await?;
+        if let Some(conversation) = self.friends.conversations.get_mut(id) {
+            conversation.nickname = contact.nickname;
+        }
+        Ok(())
+    }
+
+    /// Efface la discussion de tous nos appareils. L'autre garde la sienne, sans
+    /// pouvoir y écrire.
+    pub async fn remove_friend(&mut self, id: &ConversationId) -> Result<(), Error> {
+        self.save().await;
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        if !self.friends.conversations.contains_key(id) {
+            return Err(Error::NotFriends);
+        }
+        let left = leave(session(&self.transport, state), id).await;
+        self.forget_if_revoked(left.map_err(Error::from)).await?;
+        self.friends.conversations.remove(id);
+        Ok(())
+    }
+
+    fn is_friend(&self, id: &ConversationId) -> bool {
+        let conversation = self.friends.conversations.get(id);
+        conversation.is_some_and(|conversation| conversation.status == Status::Friends)
+    }
+
+    async fn keep(&mut self, invitation: Option<Pending>) {
+        self.invitation = invitation;
+        self.changed(Change::State).await;
+    }
+}
+
+/// Ce que nous savons de cet ami. `None` si la discussion n'est pas à montrer.
+async fn contact(
+    server: Connection<'_>,
+    state: &DeviceState,
+    listed: &ListedConversation,
+) -> Result<Option<Contact>, Error> {
+    let ListedConversation { id, friend, status, contact, received, .. } = listed;
+    if *status == Status::Left {
+        return Ok(None);
+    }
+    if let Some(sealed) = contact {
+        return Ok(Contact::open(state, friend, &sealed.0));
+    }
+    let Some(received) = received else { return Ok(None) };
+    let Some(card) = open_received(state, friend, received) else {
+        // Le serveur a échangé deux cartes, ou l'app de l'autre est trafiquée :
+        // impossible de savoir à qui on parlerait.
+        leave(server, id).await?;
+        return Ok(None);
+    };
+    let contact = Contact { card, nickname: None };
+    save_contact(server, id, contact.seal(state, friend), true).await?;
+    Ok(Some(contact))
+}
+
+async fn save_contact(
+    server: Connection<'_>,
+    id: &ConversationId,
+    sealed: Vec<u8>,
+    from_card: bool,
+) -> Result<(), Failed> {
+    let request = SaveContact { contact: Bytes(sealed), from_card };
+    server.post(&format!("/v1/conversations/{id}/contact"), &request).await
+}
+
+async fn leave(server: Connection<'_>, id: &ConversationId) -> Result<(), Failed> {
+    server.delete(&format!("/v1/conversations/{id}")).await
+}
+
+fn link_error(failed: Failed) -> Error {
+    match failed {
+        Failed::Refused(ErrorCode::Expired) => Error::ExpiredInvitation,
+        failed => failed.into(),
+    }
+}
