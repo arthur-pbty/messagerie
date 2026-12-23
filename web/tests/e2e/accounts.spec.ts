@@ -236,6 +236,8 @@ test('usable at 360 px and with keyboard only', async ({ page }) => {
   await tabTo(field(page, 'Mot de passe'));
   await page.keyboard.type('court');
   await page.keyboard.press('Enter');
+  // Il avait déjà le focus : attendre la réponse, pas seulement le focus.
+  await expect(field(page, 'Mot de passe')).toHaveAttribute('aria-invalid', 'true');
   await expect(field(page, 'Mot de passe')).toBeFocused();
   await fits(page);
   await page.keyboard.press('Control+A');

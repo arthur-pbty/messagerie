@@ -1,7 +1,7 @@
 //! L'état de l'app, commun à tous les écrans.
 
 import { openClient } from '../core/client.ts';
-import { CoreError, type Account, type Client, type Opened } from '../core/types.ts';
+import { CoreError, type Account, type Client, type News, type Opened } from '../core/types.ts';
 import { text, messageFor } from './messages.ts';
 
 export type Route = '' | '#inscription' | '#connexion' | '#recuperation';
@@ -15,6 +15,10 @@ export class Session {
   /** Le compte est en train d'être créé ou ouvert. */
   busy = $state(false);
 
+  /** Ce que le noyau a dit en dernier. */
+  #news: News | undefined;
+  /** La personne quitte ce compte elle-même. */
+  #leaving = false;
   #client: Client | undefined;
   #waiting: Opened | undefined;
 
@@ -45,13 +49,32 @@ export class Session {
         this.#waiting = undefined;
         this.stage = 'elsewhere';
       });
-      this.account = await client.account();
+      this.#news = undefined;
+      client.onNews((news) => this.#heard(news));
       this.#client = client;
       this.stage = 'ready';
     } catch (error) {
       console.error(error);
       this.stage = 'unavailable';
     }
+  }
+
+  /** Le noyau parle dès l'ouverture, puis chaque fois que quelque chose change. */
+  #heard(news: News): void {
+    const opening = !this.#news;
+    this.#news = news;
+    if (opening) this.account = news.account;
+    // Sans compte, c'est l'écran en cours qui décide quand entrer.
+    if (!this.account) return;
+    if (news.account) this.account = news.account;
+    else if (!this.#leaving) this.#revoked();
+  }
+
+  /** Cet appareil a été déconnecté depuis un autre. */
+  #revoked(): void {
+    this.account = null;
+    this.#go('#connexion');
+    this.notice = messageFor('session_revoked', 'other');
   }
 
   async register(name: string, password: string): Promise<Account> {
@@ -75,7 +98,12 @@ export class Session {
   disconnect = (id: string) => this.#ask((client) => client.disconnect(id));
 
   async logout(): Promise<void> {
-    await this.#ask((client) => client.logout());
+    this.#leaving = true;
+    try {
+      await this.#ask((client) => client.logout());
+    } finally {
+      this.#leaving = false;
+    }
     this.account = null;
     this.#go('');
   }
@@ -98,20 +126,8 @@ export class Session {
     this.notice = '';
   }
 
-  async #ask<T>(request: (client: Client) => Promise<T>): Promise<T> {
-    try {
-      const answer = await request(this.#client!);
-      // Chaque demande retente aussi l'enregistrement.
-      if (this.account?.unsaved) this.account = await this.#client!.account();
-      return answer;
-    } catch (error) {
-      if (error instanceof CoreError && error.code === 'session_revoked') {
-        this.account = null;
-        this.#go('#connexion');
-        this.notice = messageFor(error.code, 'other');
-      }
-      throw error;
-    }
+  #ask<T>(request: (client: Client) => Promise<T>): Promise<T> {
+    return request(this.#client!);
   }
 }
 
