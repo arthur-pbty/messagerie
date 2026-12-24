@@ -1,6 +1,7 @@
 //! Prépare une photo ou une vidéo avant de l'envoyer.
 
 import type { Details, Prepared } from '../core/types.ts';
+import { isPreview } from './dimensions.ts';
 
 const LARGEST_SIDE = 2_560;
 const QUALITY = 0.85;
@@ -74,9 +75,11 @@ export async function film(file: File): Promise<Prepared | null> {
   }
 }
 
-/** L'image d'un aperçu, à mettre dans `src`. */
+/** L'image d'un aperçu, à mettre dans `src`. Vide si elle est piégée ou abîmée. */
 export function previewUrl(preview: string): string {
-  return `data:image/jpeg;base64,${preview.replaceAll('-', '+').replaceAll('_', '/')}`;
+  const base64 = preview.replaceAll('-', '+').replaceAll('_', '/');
+  const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
+  return isPreview(bytes) ? `data:image/jpeg;base64,${base64}` : '';
 }
 
 /** Le type annoncé peut mentir. */

@@ -459,7 +459,7 @@ test('usable at 360 px, with keyboard only and a screen reader', async ({ page, 
   await page.keyboard.press('Escape');
   await expect(button(page, 'Photo ou vidéo')).toBeHidden();
   await page.keyboard.press('Enter');
-  await tabTo(button(page, 'Fichier'));
+  await tabTo(button(page, 'Photo ou vidéo'));
   const choosing = page.waitForEvent('filechooser');
   await page.keyboard.press('Enter');
   await (await choosing).setFiles(files);
@@ -482,4 +482,80 @@ test('usable at 360 px, with keyboard only and a screen reader', async ({ page, 
   await page.keyboard.press('Escape');
   await expect(viewer(page)).toHaveCount(0);
   await expect(opener(page)).toBeFocused();
+});
+
+test('a photo sent as a file arrives untouched', async ({ page, otherPage }) => {
+  await meet(page, otherPage);
+  const original = await photo(page, 'scan.jpg', 3_000, 400);
+  await choose(page, 'Fichier', [original]);
+  await button(page, 'Envoyer').click();
+  const save = messages(otherPage).getByRole('button', { name: /^Enregistrer scan\.jpg/ });
+  const [name, saved] = await content(otherPage, () => save.click());
+  expect(name).toBe('scan.jpg');
+  expect(saved.equals(original.buffer)).toBe(true);
+});
+
+test('a photo this browser cannot read never leaves without a warning', async ({ page, otherPage }) => {
+  await meet(page, otherPage);
+  const unreadable = { name: 'IMG_7.heic', mimeType: 'image/heic', buffer: Buffer.from('pas lisible') };
+  await field(page, 'Ton message').fill('la plage');
+  await choose(page, 'Photo ou vidéo', [unreadable]);
+  const warning = page.getByRole('alert');
+  await expect(warning).toContainText('IMG_7.heic');
+  await expect(warning).toContainText('avec le lieu');
+  await expect(field(page, 'Ton message')).toHaveValue('la plage');
+  await expect(chosen(page)).toHaveCount(1);
+  // Prévenue, la personne peut l'envoyer quand même.
+  await button(page, 'Envoyer').click();
+  await expect(messages(otherPage)).toContainText('IMG_7.heic');
+
+  // Envoyée avant que l'app ait pu regarder : l'app s'arrête et prévient.
+  await field(page, 'Ton message').fill('la mer');
+  await button(page, 'Envoyer').evaluate(async (send: HTMLElement) => {
+    const files = new DataTransfer();
+    files.items.add(new File(['pas lisible'], 'IMG_8.heic', { type: 'image/heic' }));
+    const input = document.querySelector<HTMLInputElement>('input[type=file][accept]')!;
+    input.files = files.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    send.click();
+  });
+  await expect(warning).toContainText('IMG_8.heic');
+  await expect(messages(otherPage)).toHaveCount(1);
+  await expect(field(page, 'Ton message')).toHaveValue('la mer');
+  await button(page, 'Retirer IMG_8.heic').click();
+  await expect(warning).toHaveCount(0);
+
+  // Un fichier choisi comme fichier part tel quel, la personne le sait déjà.
+  await choose(page, 'Fichier', [{ ...unreadable, name: 'IMG_9.heic' }]);
+  await expect(chosen(page)).toHaveCount(1);
+  await expect(warning).toHaveCount(0);
+});
+
+test('a photo lost with the page says so, and gives its text back', async ({ page, otherPage }) => {
+  await meet(page, otherPage);
+  await hold(page);
+  await choose(page, 'Photo ou vidéo', [await photo(page, 'IMG.jpg', 800, 600)]);
+  await say(page, 'le port ce matin');
+  await expect(messages(page).getByRole('progressbar')).toBeVisible();
+
+  // Le téléphone ferme la page sans rien demander.
+  const address = page.url();
+  const again = await page.context().newPage();
+  page.on('dialog', (dialog) => void dialog.accept());
+  await page.close();
+  await again.goto('/');
+  await expect(again.getByRole('listitem')).toContainText('Message pas envoyé');
+  await again.goto(address);
+  await expect(again.getByRole('alert')).toContainText("Pas parti, car l'app s'est fermée");
+  await expect(again.getByRole('alert')).toContainText('une photo');
+  await expect(field(again, 'Ton message')).toHaveValue('le port ce matin');
+
+  // Dit une seule fois, et rien ne reste d'un envoi réussi.
+  await choose(again, 'Photo ou vidéo', [await photo(again, 'IMG.jpg', 800, 600)]);
+  await button(again, 'Envoyer').click();
+  await expect.poll(() => widths(otherPage), SOON).toEqual([800]);
+  await expect(messages(again).getByRole('progressbar')).toHaveCount(0);
+  await again.reload();
+  await expect(messages(again)).toHaveCount(1);
+  await expect(again.getByRole('alert')).toHaveCount(0);
 });

@@ -10,10 +10,18 @@
   /** `open` : l'ID de la discussion ouverte à côté. */
   let { session, open }: { session: Session; open?: string | undefined } = $props();
 
-  function preview(id: string, message: Message): string {
+  /** Un fichier n'est pas parti : la discussion dit lequel. */
+  function isStuck(id: string): boolean {
+    const { items, lost } = session.outbox;
+    return (
+      items.some((one) => one.conversation === id && one.failure) ||
+      lost.some((one) => one.conversation === id)
+    );
+  }
+
+  function preview(message: Message): string {
     const { state, kind, fromMe } = message;
-    const stuck = session.outbox.items.some((one) => one.conversation === id && one.failure);
-    if (stuck || state === 'refused' || state === 'lost') return text.conversations.refused;
+    if (state === 'refused' || state === 'lost') return text.conversations.refused;
     const mine = fromMe && (kind === 'text' || kind === 'file');
     return mine ? `${text.conversation.me} : ${summary(message)}` : summary(message);
   }
@@ -40,8 +48,10 @@
             {#if isAmbiguous(conversation, session.conversations)}
               <span class="soft">{conversation.friend}</span>
             {/if}
-            {#if conversation.last}
-              <span class="preview">{preview(conversation.id, conversation.last)}</span>
+            {#if isStuck(conversation.id)}
+              <span class="preview">{text.conversations.refused}</span>
+            {:else if conversation.last}
+              <span class="preview">{preview(conversation.last)}</span>
             {/if}
           </span>
           <span class="when">

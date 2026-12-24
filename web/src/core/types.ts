@@ -28,6 +28,14 @@ export type Attachment = { id: string; key: string; size: number; name: string }
 /** Un fichier choisi, prêt à être envoyé. */
 export type Prepared = { blob: Blob; name: string; details: Details };
 
+/** Un envoi que la fermeture de la page arrêterait. */
+export type Unsent = {
+  conversation: string;
+  text: string;
+  /** Absent pour un texte seul. */
+  file?: { kind: Details['kind']; name: string };
+};
+
 /** Pour suivre un transfert, ou l'arrêter. `onProgress` va de 0 à 1. */
 export type Watched = { signal?: AbortSignal; onProgress?: (done: number) => void };
 
@@ -172,8 +180,12 @@ export interface Client {
   messages(id: string, before?: number): Promise<{ messages: Message[]; more: boolean }>;
   markRead(id: string): Promise<void>;
 
-  /** Allège une photo et en retire le lieu. Le reste ne change pas. */
-  prepare(file: File): Promise<Prepared>;
+  /** Allège une photo et en retire le lieu, sauf `asIs`. Le reste ne change pas. */
+  prepare(file: File, asIs?: boolean): Promise<Prepared>;
+  /** Les envois en cours, pour le dire si la page se ferme avant la fin. */
+  keepUnsent(unsent: Unsent[]): Promise<void>;
+  /** Ceux que la dernière page n'a pas finis. */
+  unsent(): Promise<Unsent[]>;
   /**
    * Rend de quoi joindre ce fichier à un message. Une coupure n'arrête rien :
    * l'envoi reprend quand le réseau revient. Arrêté par `signal`, rejette avec sa

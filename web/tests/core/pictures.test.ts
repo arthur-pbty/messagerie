@@ -134,6 +134,14 @@ test('a small photo is not enlarged, a GIF is untouched, a broken photo is a fil
   }
 });
 
+test('a photo sent as a file is left alone', async () => {
+  const jpeg = await drawn(300, 200, twoHalves, 'image/jpeg');
+  const original = file(withPlace(new Uint8Array(await jpeg.arrayBuffer())), 'scan.jpg', 'image/jpeg');
+  const kept = await client.prepare(original, true);
+  expect(kept).toMatchObject({ name: 'scan.jpg', details: { kind: 'file' } });
+  expect(await textOf(kept.blob)).toBe(await textOf(original));
+});
+
 test('a video keeps its content and shows its first image', async () => {
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [320, 240];

@@ -156,6 +156,16 @@ export const text = {
     files: 'Fichier',
     chosen: 'À envoyer',
     remove: (name: string) => `Retirer ${name}`,
+    unreadable: (name: string) =>
+      `Ce navigateur ne sait pas lire la photo ${name}. Si tu l'envoies, elle partira telle quelle, avec le lieu où elle a été prise.`,
+    /** L'app s'est fermée pendant l'envoi. */
+    lost: (files: { kind: string; name: string }[]) => {
+      const named = files.map(({ kind, name }) =>
+        kind === 'image' ? 'une photo' : kind === 'voice' ? 'un message vocal' : name,
+      );
+      const what = named.length ? ` : ${named.join(', ')}. À choisir de nouveau.` : '.';
+      return `Pas parti, car l'app s'est fermée pendant l'envoi${what}`;
+    },
     drop: 'Dépose tes fichiers ici',
     tooMany: '10 fichiers à la fois, pas plus.',
     again: 'Réessayer',

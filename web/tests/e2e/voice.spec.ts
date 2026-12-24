@@ -101,6 +101,7 @@ test('leaving the conversation frees the microphone', async ({ page, otherPage }
   await page.goBack();
   await expect(field(page, 'Ton message')).toBeVisible();
   await expect(messages(page)).toHaveCount(0);
+  await page.getByRole('button', { name: /^Retirer vocal/ }).click();
 
   // Même si la personne part pendant que le navigateur demande l'autorisation.
   await page.evaluate(() => {
@@ -259,4 +260,35 @@ test('usable with a keyboard and a screen reader', async ({ page, otherPage }) =
     expect(lines).toBe(1);
   }
   await fits(page);
+});
+
+test('pressing twice sends once', async ({ page, otherPage }) => {
+  await meet(page, otherPage);
+  await button(page, 'Message vocal').click();
+  await expect(timer(page)).toHaveText('0:01');
+  await button(page, 'Envoyer').evaluate((send: HTMLElement) => (send.click(), send.click()));
+  await expect(messages(otherPage)).toHaveCount(1);
+  await field(page, 'Ton message').fill('fin');
+  await page.keyboard.press('Enter');
+  await expect(messages(otherPage)).toHaveCount(2);
+});
+
+test('leaving the screen keeps what was recorded', async ({ page, otherPage }) => {
+  await meet(page, otherPage);
+  await button(page, 'Message vocal').click();
+  await expect(timer(page)).toHaveText('0:02');
+  const asking = page.waitForEvent('dialog');
+  await page.close({ runBeforeUnload: true });
+  await (await asking).dismiss();
+
+  await link(page, 'Fiche').click();
+  await expect(field(page, 'Surnom')).toBeVisible();
+  await expect.poll(() => microphones(page)).toEqual(['ended']);
+  await page.goBack();
+  const chosen = page.getByRole('list', { name: 'À envoyer' }).getByRole('listitem');
+  await expect(chosen).toContainText('vocal');
+  await expect(messages(otherPage)).toHaveCount(0);
+  await button(page, 'Envoyer').click();
+  await listen(otherPage).click();
+  await expect(messages(otherPage).getByRole('button', { name: 'Pause' })).toBeVisible();
 });

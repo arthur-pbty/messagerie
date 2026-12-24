@@ -1,4 +1,5 @@
-//! Ce qui attend l'envoi d'un fichier. Perdu si la page se ferme.
+//! Ce qui attend l'envoi d'un fichier. Si la page se ferme, il est perdu, et l'app le
+//! dit la fois suivante.
 
 import {
   CoreError,
@@ -6,6 +7,7 @@ import {
   type Draft,
   type Message,
   type Prepared,
+  type Unsent,
   type Watched,
 } from '../core/types.ts';
 import type { Files } from './files.svelte.ts';
@@ -17,6 +19,7 @@ type Host = {
   files: Files;
   upload(id: string, file: Prepared, watched: Watched): Promise<Attachment>;
   send(id: string, draft: Draft): Promise<Message>;
+  keepUnsent(unsent: Unsent[]): Promise<void>;
 };
 type Listener = (key: string, message: Message) => void;
 
@@ -60,6 +63,8 @@ export class Outgoing {
 export class Outbox {
   /** Dans l'ordre où ils partiront. */
   items = $state.raw<Outgoing[]>([]);
+  /** Ceux d'une page fermée trop tôt, tant que la personne ne les a pas vus. */
+  lost = $state.raw<Unsent[]>([]);
   readonly #listeners = new Map<string, Set<Listener>>();
 
   constructor(private readonly host: Host) {}
@@ -68,6 +73,7 @@ export class Outbox {
   add(conversation: string, posts: Post[]): void {
     const added = posts.map((post) => new Outgoing(conversation, post));
     this.items = [...this.items, ...added];
+    this.#note();
     let before = Promise.resolve();
     for (const item of added) before = this.#deliver(item, before);
   }
@@ -86,6 +92,28 @@ export class Outbox {
   clear(): void {
     for (const { cancel } of this.items) cancel.abort();
     this.items = [];
+    // Effacés de l'appareil avec le compte.
+    this.lost = [];
+  }
+
+  takeLost(conversation: string): Unsent[] {
+    const lost = this.lost.filter((one) => one.conversation === conversation);
+    if (lost.length) {
+      this.lost = this.lost.filter((one) => one.conversation !== conversation);
+      this.#note();
+    }
+    return lost;
+  }
+
+  /** Pour le dire si la page se ferme avant la fin. */
+  #note(): void {
+    const items = this.items.map(({ conversation, post: { text, file } }) => ({
+      conversation,
+      text,
+      ...(file && { file: { kind: file.details.kind, name: file.name } }),
+    }));
+    // Un appareil plein ne doit pas empêcher d'envoyer.
+    this.host.keepUnsent([...this.lost, ...items]).catch((error) => console.error(error));
   }
 
   /** Dit quand un message est devenu un vrai message. Rend de quoi arrêter. */
@@ -137,5 +165,6 @@ export class Outbox {
 
   #remove(item: Outgoing): void {
     this.items = this.items.filter((one) => one !== item);
+    this.#note();
   }
 }

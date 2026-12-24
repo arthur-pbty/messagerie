@@ -9,8 +9,13 @@
   let {
     onsend,
     oncancel,
-  }: { onsend: (voice: Prepared) => void; oncancel: (problem?: MicrophoneProblem) => void } =
-    $props();
+    onleave,
+  }: {
+    onsend: (voice: Prepared) => void;
+    oncancel: (problem?: MicrophoneProblem) => void;
+    /** La personne a changé d'écran sans rien décider. */
+    onleave: (voice: Prepared) => void;
+  } = $props();
 
   /** Une touche gardée enfoncée enverrait aussitôt un message vide. */
   const SHORTEST_SECONDS = 0.5;
@@ -18,18 +23,31 @@
   const recorder = new Recorder();
   silence();
   recorder.start().catch((problem: MicrophoneProblem) => oncancel(problem));
-  $effect(() => () => recorder.cancel());
+  /** Envoyé ou annulé : un second appui ne compte pas. */
+  let decided = false;
+  $effect(() => () => {
+    if (!decided && recorder.seconds >= SHORTEST_SECONDS) recorder.stop().then(onleave, () => {});
+    else recorder.cancel();
+  });
 
   const focus = (element: HTMLElement) => element.focus({ preventScroll: true });
 
   async function send() {
-    if (recorder.seconds < SHORTEST_SECONDS) return;
+    if (decided || recorder.seconds < SHORTEST_SECONDS) return;
+    decided = true;
     await recorder.stop().then(onsend, oncancel);
+  }
+
+  function cancel() {
+    decided = true;
+    oncancel();
   }
 </script>
 
+<svelte:window onbeforeunload={(event) => event.preventDefault()} />
+
 <div class="recorder">
-  <button type="button" class="cancel" onclick={() => oncancel()}>{text.voice.cancel}</button>
+  <button type="button" class="cancel" onclick={cancel}>{text.voice.cancel}</button>
   <p role="status" class="visually-hidden">{recorder.started ? text.voice.recording : ''}</p>
   <div class="heard"><Bars bars={recorder.bars} /></div>
   <span role="timer" class={{ live: recorder.started && !recorder.full }}>

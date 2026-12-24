@@ -31,11 +31,19 @@
   const LONGEST = 4_000;
   const MOST_SCHEDULED = 100;
 
+  /** Ce que la dernière page n'a pas fini d'envoyer : le texte revient dans le champ. */
+  function tellLost(): string {
+    const lost = session.outbox.takeLost(id);
+    if (!lost.length) return '';
+    draft = [...lost.map(({ text }) => text.trim()), draft].filter(Boolean).join('\n');
+    return text.conversation.lost(lost.flatMap(({ file }) => file ?? []));
+  }
+
   let draft = $state(untrack(() => session.drafts.get(id)?.text ?? ''));
   let editing = $state.raw<Shown | null>(null);
   /** Ce qui était en cours d'écriture avant de modifier un message. */
   let aside = '';
-  let failure = $state('');
+  let failure = $state(untrack(tellLost));
   let chosen = $state.raw<Chosen[]>(untrack(() => session.drafts.get(id)?.chosen ?? []));
   /** Une photo se prépare encore. */
   let preparing = $state(false);
@@ -77,18 +85,22 @@
 
   const joined = (first: string, then: string) => (then ? `${first}\n${then}` : first);
 
-  export function choose(files: File[]): void {
+  /** `asIs` : sans l'alléger, ni en retirer le lieu. */
+  export function choose(files: File[], asIs = false): void {
     if (!files.length) return;
     stopEditing();
     const room = MOST_AT_ONCE - chosen.length;
     failure = files.length > room ? text.conversation.tooMany : '';
-    const added = files.slice(0, room).map((file) => new Chosen(file, session.prepare));
+    const added = files.slice(0, room).map((file) => new Chosen(file, session.prepare, asIs));
     chosen = [...chosen, ...added];
     for (const one of added) {
       void one.ready.then(({ blob }) => {
-        if (blob.size <= LARGEST_FILE) return;
-        remove(one);
-        failure = messageFor('file_too_large', 'other');
+        if (blob.size > LARGEST_FILE) {
+          remove(one);
+          failure = messageFor('file_too_large', 'other');
+        } else if (one.unreadable && chosen.includes(one)) {
+          failure = text.conversation.unreadable(one.name);
+        }
       });
     }
     field.focus({ preventScroll: true });
@@ -156,6 +168,7 @@
 
   function removed(one: Chosen) {
     remove(one);
+    if (failure === text.conversation.unreadable(one.name)) failure = '';
     // La croix qui avait le clavier est partie avec le fichier.
     field.focus({ preventScroll: true });
   }
@@ -188,11 +201,11 @@
   let pictures: HTMLInputElement;
   let anything: HTMLInputElement;
 
-  function picked({ currentTarget: input }: Event & { currentTarget: HTMLInputElement }) {
+  function picked(input: HTMLInputElement, asIs = false) {
     const files = [...(input.files ?? [])];
     // Sinon, choisir deux fois le même ne ferait rien.
     input.value = '';
-    choose(files);
+    choose(files, asIs);
   }
 
   function startEditing(message: Shown, written: string) {
@@ -242,11 +255,15 @@
   async function sendFiles(at?: number): Promise<string> {
     if (preparing) return '';
     if ([...draft.trim()].length > LONGEST) return messageFor('invalid_message', 'other');
+    const known = new Set(chosen.filter(({ unreadable }) => unreadable));
     preparing = true;
     const files = await Promise.all(chosen.map(({ ready }) => ready));
     preparing = false;
     // Entre-temps, un fichier trop lourd ou retiré : la personne décide à nouveau.
     if (files.length !== chosen.length || editing) return failure;
+    // La personne n'a pas pu lire l'avertissement avant de toucher « Envoyer ».
+    const surprise = chosen.find((one) => one.unreadable && !known.has(one));
+    if (surprise) return text.conversation.unreadable(surprise.name);
     const alone = files.length === 1;
     const posts: Post[] = files.map((file) => ({ text: alone ? draft : '', file }));
     if (!alone && draft.trim()) posts.push({ text: draft });
@@ -283,7 +300,9 @@
   }
 </script>
 
-{#if recording}<Recorder onsend={sendVoice} oncancel={recorded} />{/if}
+{#if recording}
+  <Recorder onsend={sendVoice} oncancel={recorded} onleave={(voice) => session.keepVoice(id, voice)} />
+{/if}
 {#if scheduling}
   <Schedule onconfirm={schedule} onclose={closeSchedule} />
 {/if}
@@ -345,8 +364,8 @@
     <button type="button" onclick={() => pick(anything)}>{text.conversation.files}</button>
     <button type="button" onclick={openSchedule}>{text.schedule.title}</button>
   </div>
-  <input type="file" accept="image/*,video/*" multiple hidden bind:this={pictures} onchange={picked} />
-  <input type="file" multiple hidden bind:this={anything} onchange={picked} />
+  <input type="file" accept="image/*,video/*" multiple hidden bind:this={pictures} onchange={() => picked(pictures)} />
+  <input type="file" multiple hidden bind:this={anything} onchange={() => picked(anything, true)} />
   <textarea
     class={{ wide: editing }}
     rows={Math.min(6, draft.split('\n').length)}

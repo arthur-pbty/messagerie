@@ -12,9 +12,10 @@ import {
   type News,
   type Opened,
   type Prepared,
+  type Unsent as Interrupted,
   type Watched,
 } from '../core/types.ts';
-import type { Chosen } from './chosen.svelte.ts';
+import { Chosen } from './chosen.svelte.ts';
 import { Files } from './files.svelte.ts';
 import { text, messageFor } from './messages.ts';
 import { Outbox } from './outbox.svelte.ts';
@@ -102,6 +103,7 @@ export class Session {
       const kept = await client.pendingInvitation();
       this.invitation = kept && { state: 'open', from: kept };
       this.#client = client;
+      if (this.account) this.outbox.lost = await client.unsent();
       if (this.#secret !== undefined) void this.openLink(this.#secret);
       else if (kept) void this.#reopen(kept);
       this.stage = 'ready';
@@ -292,7 +294,8 @@ export class Session {
     this.#ask((client) => client.unschedule(id, message));
   discard = (id: string, message: string) => this.#ask((client) => client.discard(id, message));
 
-  prepare = (file: File) => this.#ask((client) => client.prepare(file));
+  prepare = (file: File, asIs: boolean) => this.#ask((client) => client.prepare(file, asIs));
+  keepUnsent = (unsent: Interrupted[]) => this.#ask((client) => client.keepUnsent(unsent));
   upload = (id: string, file: Prepared, watched: Watched) =>
     this.#ask((client) => client.upload(id, file, watched));
   download = (file: Attachment, watched: Watched) =>
@@ -300,6 +303,14 @@ export class Session {
   storageUse = () => this.#ask((client) => client.storageUse());
   readonly files = new Files(this.download);
   readonly outbox = new Outbox(this);
+
+  /** Un vocal laissé en changeant d'écran attend avec ce qui n'est pas envoyé. */
+  keepVoice(id: string, voice: Prepared): void {
+    if (!this.account) return;
+    const { text, replyTo, chosen } = this.drafts.get(id) ?? { text: '', replyTo: null, chosen: [] };
+    const kept = new Chosen(new File([voice.blob], voice.name), async () => voice);
+    this.drafts.set(id, { text, replyTo, chosen: [...chosen, kept] });
+  }
 
   /** Un échec se rattrape à la nouveauté suivante. */
   markRead = (id: string) => this.#ask((client) => client.markRead(id)).catch(codeOf);

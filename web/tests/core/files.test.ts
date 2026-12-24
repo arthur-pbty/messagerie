@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Attachment, Message, Prepared, Watched } from '../../src/core/types.ts';
 import { CoreError } from '../../src/core/types.ts';
-import { Files } from '../../src/lib/files.svelte.ts';
+import { Files, Shelved } from '../../src/lib/files.svelte.ts';
 import { Outbox } from '../../src/lib/outbox.svelte.ts';
 
 const MIB = 1024 * 1024;
@@ -55,6 +55,24 @@ test('a file is downloaded once, and the oldest are forgotten', async () => {
   expect(asked.at(-1)).toBe('sent');
 });
 
+test('a picture that would fill the memory is never given to the screen', async () => {
+  const picture = async (side: number) => {
+    const canvas = new OffscreenCanvas(side, side);
+    canvas.getContext('2d')!.fillRect(0, 0, side, side);
+    return canvas.convertToBlob({ type: 'image/png' });
+  };
+  const file: Attachment = {
+    ...attachment('a'),
+    ...{ kind: 'image', type: 'image/png', width: 800, height: 600, preview: '' },
+  };
+  for (const [side, trapped] of [[100, false], [8_000, true]] as const) {
+    const blob = await picture(side);
+    const shelved = new Shelved(new Files(async () => blob), file);
+    await shelved.load();
+    expect([shelved.trapped, shelved.url !== '']).toEqual([trapped, !trapped]);
+  }
+});
+
 test('a download stops when nobody waits for it any more', async () => {
   const { asked, files, signals } = shelf();
   const [first, second] = [new AbortController(), new AbortController()];
@@ -97,6 +115,7 @@ function outbox(refused: Set<string> = new Set()) {
       uploaded.push(name);
       return attachment(name);
     },
+    keepUnsent: async () => {},
     async send(_, { text, file }) {
       sent.push(file ? `${file.id} ${text}`.trim() : text);
       return { id: `sent-${sent.length}`, text } as Message;

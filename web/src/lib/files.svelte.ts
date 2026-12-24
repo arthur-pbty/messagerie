@@ -1,12 +1,13 @@
 //! Les fichiers reçus, gardés en mémoire tant que l'app est ouverte.
 
 import type { Attachment as Attach } from 'svelte/attachments';
+import { isDrawable } from './dimensions.ts';
 import { CoreError, type Attachment, type Watched } from '../core/types.ts';
 
 /** Au-delà, les plus anciens à avoir servi sont oubliés. */
 const LARGEST_SHELF = 200 * 1024 * 1024;
 
-type Kept = { url: string; size: number };
+type Kept = { url: string; size: number; drawable: Promise<boolean> };
 type Arriving = {
   url: Promise<string>;
   cancel: AbortController;
@@ -77,7 +78,7 @@ export class Files {
     const harmless = /^(audio|image|video)\/(?!svg)/.test(blob.type);
     const kept = harmless ? blob : blob.slice(0, blob.size, 'application/octet-stream');
     const url = URL.createObjectURL(kept);
-    this.#kept.set(id, { url, size: blob.size });
+    this.#kept.set(id, { url, size: blob.size, drawable: isDrawable(blob).catch(() => false) });
     let total = 0;
     for (const { size } of this.#kept.values()) total += size;
     for (const [oldest, { size }] of this.#kept) {
@@ -86,6 +87,11 @@ export class Files {
       total -= size;
     }
     return url;
+  }
+
+  /** `false` : cette image remplirait la mémoire, ou n'en est pas une. */
+  async drawable({ id }: Attachment): Promise<boolean> {
+    return (await this.#kept.get(id)?.drawable) ?? false;
   }
 
   forget(id: string): void {
@@ -131,6 +137,8 @@ export class Shelved {
   progress = $state<number | null>(null);
   /** Le code de l'erreur. */
   failure = $state('');
+  /** Une image à ne pas montrer. */
+  trapped = $state(false);
   #cancel: AbortController | undefined;
 
   constructor(
@@ -139,7 +147,11 @@ export class Shelved {
   ) {}
 
   load = (): Promise<void> =>
-    this.#follow(async (watched) => void (this.url = await this.files.url(this.file, watched)));
+    this.#follow(async (watched) => {
+      const url = await this.files.url(this.file, watched);
+      if (this.file.kind === 'image' && !(await this.files.drawable(this.file))) this.trapped = true;
+      else this.url = url;
+    });
 
   save = (): Promise<void> => this.#follow((watched) => this.files.save(this.file, watched));
 

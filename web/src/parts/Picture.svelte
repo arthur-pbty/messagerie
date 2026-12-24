@@ -38,6 +38,10 @@
 
   const shelved = untrack(() => new Shelved(files, file));
   const { url, progress, failure } = $derived(shelved);
+  const preview = $derived(previewUrl(file.preview));
+  $effect(() => {
+    if (shelved.trapped) onbroken();
+  });
   const unasked = $derived(file.kind === 'image' && file.size <= LARGEST_UNASKED);
 
   const ratio = $derived(Math.max(THINNEST, Math.min(FLATTEST, file.width / file.height)));
@@ -73,8 +77,8 @@
   style:aspect-ratio={ratio}
   {@attach seen}
 >
-  {#if file.preview && !(url && file.kind === 'image')}
-    <img class="preview" src={previewUrl(file.preview)} alt="" />
+  {#if preview && !(url && file.kind === 'image')}
+    <img class="preview" src={preview} alt="" />
   {/if}
   {#if outgoing}
     {#if !outgoing.failure}

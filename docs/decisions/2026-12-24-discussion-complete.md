@@ -30,6 +30,15 @@ plan. Chaque ligne donne la raison, puis ce que ça coûte si le choix est mauva
 - Un envoi refusé garde son texte et son fichier, avec « Réessayer » et « Effacer ».
   *Coût : rien.*
 - Changer d'écran n'arrête pas un envoi. *Coût : rien.*
+- Une photo choisie avec « Fichier » part intacte, et s'affiche comme un fichier.
+  *Coût : pas d'aperçu.*
+- Une photo que le navigateur ne sait pas lire ne part qu'après un avertissement :
+  elle garde le lieu où elle a été prise. *Coût : un appui de plus.*
+- Si la page se ferme pendant l'envoi d'une photo, elle ne part pas : l'app le dit à
+  la réouverture et rend le texte. *Coût : la photo est à choisir de nouveau.*
+- La vraie taille d'une image reçue est lue avant de la dessiner. Au-delà de 24
+  millions de pixels, elle est à enregistrer. *Coût : une très grande image d'une
+  autre app ne s'affiche pas.*
 - Une panne du serveur pendant un envoi est réessayée pendant 18 secondes. *Coût :
   une vraie panne se dit plus tard.*
 - Un envoi en cours est effacé dès qu'on n'est plus amis. *Coût : à renvoyer si on
@@ -44,6 +53,8 @@ plan. Chaque ligne donne la raison, puis ce que ça coûte si le choix est mauva
 - Moins d'une demi-seconde, ou un vocal vide, ne part pas. *Coût : rien.*
 - La vitesse choisie vaut pour tous les vocaux, jusqu'à la fermeture de la page.
   *Coût : rien.*
+- Changer d'écran pendant un enregistrement le garde, prêt à envoyer. *Coût : un
+  appui pour le retirer.*
 - Un seul son à la fois, vidéos comprises. *Coût : rien.*
 - Un vocal annoncé à plus d'une heure est montré comme un fichier. *Coût : rien,
   l'app s'arrête à 15 minutes.*
@@ -82,6 +93,25 @@ plan. Chaque ligne donne la raison, puis ce que ça coûte si le choix est mauva
 
 ## Petits défauts connus
 
+Trouvés pour la plupart par la relecture, et laissés pour plus tard.
+
+- « Annuler » peut arriver trop tard : au tout dernier moment, le message part quand
+  même.
+- Sur un réseau très lent, sous 140 kbit/s environ, une photo peut ne jamais finir.
+- Un envoi annulé occupe sa place, sur les 5 Go, pendant 7 jours.
+- Retirer un ami pendant un envoi : le navigateur demande encore confirmation pour
+  fermer la page.
+- Un message programmé sans réseau est compté comme les autres sous la discussion.
+  Seule la liste dit qu'il attend le réseau.
+- Un message envoyé pendant qu'une longue discussion se recharge peut disparaître de
+  l'écran un instant. Il est bien parti.
+- Une photo supprimée peut rester dans la mémoire de la page jusqu'à sa fermeture.
+- D'anciennes copies chiffrées, avec la clé d'un fichier, peuvent rester dans les
+  parties libres de la base. Elles ne s'ouvrent qu'avec la clé du compte.
+- Un message programmé annulé pourrait revenir si un appareil resté sans réseau
+  retrouve une discussion quittée puis reprise entre-temps.
+- Quitter une discussion qui pèse plusieurs gigaoctets peut bloquer le serveur
+  plusieurs secondes.
 - Le serveur accepte 100 écritures d'affilée par compte, puis une par seconde. Une
   photo en compte deux : après 50 photos de suite, l'envoi ralentit, et l'app parle
   de connexion.

@@ -14,9 +14,12 @@ import type {
   Message,
   News,
   Prepared,
+  Unsent,
 } from './types.ts';
 
 const NAME = 'messagerie';
+/** À côté de ce que le noyau garde. */
+const UNSENT = 'unsent';
 /** Le temps laissé à l'autre onglet pour finir ce qu'il fait. */
 const TAKE_OVER_MILLISECONDS = 5_000;
 /** Le serveur répond toujours au bout de 25 secondes : ensuite, il est perdu. */
@@ -30,6 +33,7 @@ const RETRY_SECONDS = [1, 2, 5, 10, 30];
 
 const tabs = new BroadcastChannel(NAME);
 let core: Core;
+let storage: DeviceStorage;
 
 const methods = {
   /** `false` si un autre onglet tient déjà le compte. */
@@ -42,7 +46,7 @@ const methods = {
     } else if (!(await claim({ ifAvailable: true }))) {
       return false;
     }
-    const [storage] = await Promise.all([DeviceStorage.open(), init()]);
+    [storage] = await Promise.all([DeviceStorage.open(), init()]);
     core = await Core.open(storage, limit);
     void follow();
     return true;
@@ -148,6 +152,17 @@ const methods = {
     pause.abort();
   },
 
+  async keepUnsent(unsent: Unsent[]): Promise<void> {
+    // Le compte vient de partir, et tout ce qu'il gardait avec lui.
+    if (!methods.account()) return;
+    const written = unsent.length ? new TextEncoder().encode(JSON.stringify(unsent)) : undefined;
+    await storage.write(new Map([[UNSENT, written]]));
+  },
+  async unsent(): Promise<Unsent[]> {
+    const written = await storage.read(UNSENT);
+    return written ? JSON.parse(new TextDecoder().decode(written)) : [];
+  },
+
   find: async (id: string, messages: string[]): Answered<'find'> =>
     JSON.parse(await core.find(id, messages)),
 
@@ -192,11 +207,13 @@ const LOCAL: ReadonlySet<keyof Methods> = new Set([
   'edit',
   'forgetInvitation',
   'hurry',
+  'keepUnsent',
   'pendingInvitation',
   'qr',
   'react',
   'scheduledHere',
   'send',
+  'unsent',
 ]);
 
 /** Coupées puis refaites après les autres, celles-ci donnent le même résultat. */
