@@ -2,6 +2,7 @@
 
 import type { Change, Draft, Message, News } from '../core/types.ts';
 import { changed } from './changes.ts';
+import type { Outgoing } from './outbox.svelte.ts';
 import { codeOf, type Session } from './session.svelte.ts';
 
 export type Shown = Message & {
@@ -9,14 +10,20 @@ export type Shown = Message & {
   key: string;
   /** Fermer la page maintenant le perdrait. */
   unsaved?: true;
+  /** Son fichier est en train de partir. */
+  outgoing?: Outgoing;
 };
 
 /** Une relecture reprend tout ce qui était à l'écran, et jusqu'à autant de nouveaux. */
 const PAGE = 50;
 
 export class Thread {
+  #settled = $state.raw<Shown[]>([]);
   /** Dans l'ordre, ceux qui attendent en dernier. */
-  messages = $state.raw<Shown[]>([]);
+  readonly messages: Shown[] = $derived.by(() => {
+    const outgoing = this.session.outbox.items.filter(({ conversation }) => conversation === this.id);
+    return [...this.#settled, ...outgoing.map(({ shown }) => shown)];
+  });
   /** Il en reste de plus anciens. */
   more = $state(false);
   /** Le code de l'erreur, si la discussion n'a pas pu être lue. */
@@ -43,7 +50,7 @@ export class Thread {
   /** La lecture en cours, ou la dernière. */
   #reading = Promise.resolve();
   /** Ce qui est arrivé pendant cette lecture. */
-  #meanwhile: News[] = [];
+  #meanwhile: Pick<News, 'messages' | 'changes'>[] = [];
 
   constructor(
     private readonly session: Session,
@@ -112,7 +119,16 @@ export class Thread {
     if (news.reload.includes(this.id)) void this.load();
   }
 
-  #learn({ messages, changes }: News): void {
+  /** Un fichier est parti : son message prend la place de l'envoi. */
+  sent(key: string, message: Message): void {
+    this.#keys.set(message.id, key);
+    const news = { messages: [{ conversation: this.id, message }], changes: [] };
+    if (this.loading) this.#meanwhile.push(news);
+    this.#learn(news);
+    this.#show();
+  }
+
+  #learn({ messages, changes }: Pick<News, 'messages' | 'changes'>): void {
     for (const { conversation, message } of messages) {
       if (conversation === this.id) this.#keep(message);
     }
@@ -128,6 +144,7 @@ export class Thread {
   #apply(change: Change): void {
     const known = this.#known.get(change.message);
     if (known) this.#known.set(known.id, changed(known, change));
+    if (known?.file && change.kind === 'deleted') this.session.files.forget(known.file.id);
     const quoted = this.#quoted.get(change.message);
     if (quoted) this.#quoted = new Map(this.#quoted).set(quoted.id, changed(quoted, change));
   }
@@ -141,9 +158,9 @@ export class Thread {
       seq: null,
       fromMe: true,
       at: null,
-      kind: draft.file ? 'file' : 'text',
+      kind: 'text',
       text: draft.text.trim(),
-      file: draft.file ?? null,
+      file: null,
       edited: false,
       replyTo: draft.replyTo ?? null,
       reactions: [],
@@ -199,7 +216,8 @@ export class Thread {
     this.#forget(message);
   }
 
-  #forget({ id }: Message): void {
+  #forget({ id, file }: Message): void {
+    if (file) this.session.files.forget(file.id);
     this.#known.delete(id);
     this.#show();
   }
@@ -238,7 +256,7 @@ export class Thread {
     const place = ({ seq }: Message) => seq ?? Number.MAX_SAFE_INTEGER;
     const known = [...this.#known.values()].sort((a, b) => place(a) - place(b));
     const shown = known.map((message) => this.#acting.reduce(changed<Shown>, message));
-    this.messages = [...shown, ...this.#sending];
+    this.#settled = [...shown, ...this.#sending];
     void this.#findQuoted();
   }
 }

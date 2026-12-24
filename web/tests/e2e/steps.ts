@@ -1,5 +1,6 @@
 //! Les gestes communs à tous les parcours.
 
+import type { Browser } from '@playwright/test';
 import { expect, type Locator, type Page } from './site.ts';
 
 export const PASSWORD = 'trois chats dorment';
@@ -85,6 +86,18 @@ export async function logIn(page: Page, id: string, password: string): Promise<v
   await field(page, 'Ton ID').fill(id);
   await field(page, 'Mot de passe').fill(password);
   await button(page, 'Se connecter').click();
+}
+
+/** Un téléphone, dans son propre navigateur. */
+export async function phone(browser: Browser, baseURL: string | undefined): Promise<Page> {
+  const context = await browser.newContext({
+    baseURL,
+    extraHTTPHeaders: { 'x-forwarded-for': '198.51.100.8' },
+    viewport: { width: 390, height: 740 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  return context.newPage();
 }
 
 /** Avance avec Tab jusqu'à l'élément, qui doit alors se voir. */

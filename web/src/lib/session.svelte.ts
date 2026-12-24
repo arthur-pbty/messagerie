@@ -7,11 +7,17 @@ import {
   type Client,
   type Conversation,
   type Draft,
+  type Attachment,
   type Invited,
   type News,
   type Opened,
+  type Prepared,
+  type Watched,
 } from '../core/types.ts';
+import type { Chosen } from './chosen.svelte.ts';
+import { Files } from './files.svelte.ts';
 import { text, messageFor } from './messages.ts';
+import { Outbox } from './outbox.svelte.ts';
 
 export type Route = '' | '#connexion' | '#ami' | '#compte' | `#discussion/${string}`;
 
@@ -24,6 +30,9 @@ export type Invitation =
   | { state: 'open'; from: Invited; error?: string }
   | { state: 'failed'; secret: string; error: string };
 
+/** Commencé dans une discussion, et pas encore envoyé. */
+export type Unsent = { text: string; replyTo: string | null; chosen: Chosen[] };
+
 export class Session {
   stage = $state<'opening' | 'ready' | 'elsewhere' | 'unavailable'>('opening');
   account = $state.raw<Account | null>(null);
@@ -33,8 +42,8 @@ export class Session {
   /** En secondes depuis 1970, à jour chaque fois que quelque chose change. */
   now = $state(Date.now() / 1_000);
   readonly unread = $derived(this.conversations.reduce((sum, { unread }) => sum + unread, 0));
-  /** Ce qui est écrit et pas encore envoyé, par discussion. */
-  readonly drafts = new Map<string, Draft>();
+  /** Par discussion. */
+  readonly drafts = new Map<string, Unsent>();
   invitation = $state.raw<Invitation | null>(null);
   accepting = $state(false);
   route = $state('');
@@ -117,7 +126,10 @@ export class Session {
 
   #forget(route: Route): void {
     this.account = null;
+    for (const { chosen } of this.drafts.values()) for (const one of chosen) one.forget();
     this.drafts.clear();
+    this.outbox.clear();
+    this.files.clear();
     this.#go(route);
   }
 
@@ -269,6 +281,15 @@ export class Session {
     this.#ask((client) => client.deleteForMe(id, message));
   find = (id: string, messages: string[]) => this.#ask((client) => client.find(id, messages));
   discard = (id: string, message: string) => this.#ask((client) => client.discard(id, message));
+
+  prepare = (file: File) => this.#ask((client) => client.prepare(file));
+  upload = (id: string, file: Prepared, watched: Watched) =>
+    this.#ask((client) => client.upload(id, file, watched));
+  download = (file: Attachment, watched: Watched) =>
+    this.#ask((client) => client.download(file, watched));
+  storageUse = () => this.#ask((client) => client.storageUse());
+  readonly files = new Files(this.download);
+  readonly outbox = new Outbox(this);
 
   /** Un échec se rattrape à la nouveauté suivante. */
   markRead = (id: string) => this.#ask((client) => client.markRead(id)).catch(codeOf);

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { Device } from '../core/types.ts';
-  import { lastSeen, messageFor, text } from '../lib/messages.ts';
+  import { lastSeen, messageFor, sizeOf, text } from '../lib/messages.ts';
   import { codeOf, type Session } from '../lib/session.svelte.ts';
   import Confirm from '../parts/Confirm.svelte';
   import CopyButton from '../parts/CopyButton.svelte';
@@ -31,6 +31,11 @@
       await session.disconnect(device.id);
       devices = await session.devices();
     });
+
+  /** Sans importance si elle manque : la liste des appareils dit déjà la panne. */
+  let storage = $state.raw<{ used: number; limit: number }>();
+  const measure = () => session.storageUse().then((use) => (storage = use), codeOf);
+  void measure();
 
   function whenBack() {
     if (document.visibilityState === 'visible') void refresh();
@@ -77,6 +82,12 @@
   {/if}
 </section>
 
+{#if storage}
+  <p class="storage">
+    {text.account.storageUse(sizeOf(storage.used), sizeOf(storage.limit))}
+  </p>
+{/if}
+
 <section>
   <h2>{text.account.secrets}</h2>
   <p class="links">
@@ -99,6 +110,10 @@
 
 <style>
   section {
+    margin: 2rem 0;
+  }
+
+  .storage {
     margin: 2rem 0;
   }
 

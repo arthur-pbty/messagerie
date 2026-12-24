@@ -82,6 +82,8 @@ export const text = {
     unverified: "Tu n'as pas ajouté cet appareil. Déconnecte-le et change ton mot de passe.",
     disconnect: 'Déconnecter',
     retry: 'Réessayer',
+    storageUse: (used: string, limit: string) =>
+      `Tes photos et fichiers prennent ${used} sur ${limit}.`,
     secrets: 'Mot de passe et code de secours',
     changePassword: 'Changer de mot de passe',
     renewCode: 'Refaire mon code de secours',
@@ -149,6 +151,28 @@ export const text = {
     editing: 'Modifier ton message',
     stopEditing: 'Ne plus modifier',
     save: 'Enregistrer',
+    attach: 'Joindre',
+    pictures: 'Photo ou vidéo',
+    files: 'Fichier',
+    chosen: 'À envoyer',
+    remove: (name: string) => `Retirer ${name}`,
+    drop: 'Dépose tes fichiers ici',
+    tooMany: '10 fichiers à la fois, pas plus.',
+    again: 'Réessayer',
+  },
+
+  file: {
+    progress: 'Transfert',
+    cancel: 'Annuler',
+    open: 'Ouvrir la photo',
+    show: 'Voir la photo',
+    play: 'Regarder la vidéo',
+    save: 'Enregistrer',
+    saveNamed: (name: string, told: string) => `Enregistrer ${name}, ${told}`,
+    close: 'Fermer',
+    retry: 'Réessayer',
+    unplayable: 'Ce navigateur ne sait pas lire cette vidéo.',
+    unreadable: 'Ce navigateur ne sait pas montrer cette image.',
   },
 
   message: {
@@ -311,6 +335,33 @@ export function messageFor(code: string, screen: ErrorScreen): string {
   if (code === 'invalid_credentials' && screen === 'password') return 'Mot de passe incorrect.';
   return errors[code] ?? "Quelque chose n'a pas marché. Recharge la page et réessaie.";
 }
+
+/** Pour un fichier qui n'est pas arrivé. */
+export function downloadFailure(code: string): string {
+  if (code === 'file_gone') return "Ce fichier n'est plus sur le serveur.";
+  if (code === 'invalid_file') return 'Ce fichier est arrivé abîmé.';
+  return messageFor(code, 'other');
+}
+
+const KIB = 1_024;
+const SIZES: [unit: string, bytes: number][] = [
+  ['Go', KIB ** 3],
+  ['Mo', KIB ** 2],
+  ['Ko', KIB],
+];
+
+/** « 1,2 Mo » */
+export function sizeOf(bytes: number): string {
+  // Juste en dessous, on lirait « 1 024 Ko ».
+  const found = SIZES.find(([, size]) => bytes >= size * 0.9995);
+  if (!found) return `${bytes}\u00a0octet${bytes > 1 ? 's' : ''}`;
+  const value = bytes / found[1];
+  const digits = { maximumFractionDigits: value < 10 ? 1 : 0 };
+  return `${value.toLocaleString('fr', digits)}\u00a0${found[0]}`;
+}
+
+/** De 0 à 1. */
+export const percent = (done: number): string => `${Math.floor(done * 100)}\u00a0%`;
 
 const MINUTE = 60;
 

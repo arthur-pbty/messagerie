@@ -1,15 +1,17 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import type { Conversation, Message } from '../core/types.ts';
+  import { filesOf } from '../lib/chosen.svelte.ts';
   import { dayOf } from '../lib/dates.ts';
   import { isAmbiguous, nameOf } from '../lib/friends.ts';
   import { messageFor, text } from '../lib/messages.ts';
   import { codeOf, type Session } from '../lib/session.svelte.ts';
-  import { Thread } from '../lib/thread.svelte.ts';
+  import { Thread, type Shown } from '../lib/thread.svelte.ts';
   import Actions from '../parts/Actions.svelte';
   import Bubble from '../parts/Bubble.svelte';
   import Composer from '../parts/Composer.svelte';
   import Title from '../parts/Title.svelte';
+  import Viewer from '../parts/Viewer.svelte';
 
   let { session, conversation }: { session: Session; conversation: Conversation } = $props();
 
@@ -25,6 +27,7 @@
   thread.replyTo(untrack(() => session.drafts.get(id)?.replyTo ?? null));
   void thread.load();
   $effect(() => session.listen((news) => thread.heard(news)));
+  $effect(() => session.outbox.listen(id, (key, message) => thread.sent(key, message)));
 
   // Une lecture ratée faute de réseau reprend avec lui.
   $effect(() => {
@@ -63,7 +66,9 @@
   // Le bas de la discussion est le point fixe : un message de plus décalerait
   // ce que la personne est en train de relire.
   $effect.pre(() => {
-    const newest = thread.messages.at(-1)?.key;
+    // Un message reçu passe avant ceux qui sont en train de partir.
+    const settled = thread.messages.findLast(({ outgoing }) => !outgoing)?.key;
+    const newest = `${settled} ${thread.messages.at(-1)?.key}`;
     if (newest === latest) return;
     latest = newest;
     if (!untrack(() => away)) return;
@@ -103,6 +108,31 @@
     };
     const menu = { id, anchor, close };
     chosen = menu;
+  }
+
+  /** La photo ouverte en grand. */
+  let opened = $state<string>();
+  const viewed = $derived(thread.messages.find(({ key }) => key === opened));
+
+  function cancel({ outgoing }: Shown) {
+    session.outbox.cancel(outgoing!);
+    // Ce qui était écrit avec le fichier n'est pas perdu.
+    composer?.giveBack(outgoing!.post.text);
+  }
+
+  let dropping = $state(false);
+
+  function dragged(event: DragEvent) {
+    if (!friends || !event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    dropping = true;
+  }
+
+  function dropped(event: DragEvent) {
+    if (!dropping) return;
+    event.preventDefault();
+    dropping = false;
+    composer?.choose(filesOf(event.dataTransfer));
   }
 
   /** Ce changement est déjà à l'écran. S'il échoue, il se défait. */
@@ -154,6 +184,13 @@
 </script>
 
 <svelte:document onvisibilitychange={() => (visible = document.visibilityState === 'visible')} />
+<!-- Partout : à côté, le navigateur ouvrirait le fichier à la place de l'app. -->
+<svelte:window
+  ondragenter={dragged}
+  ondragover={dragged}
+  ondragleave={({ relatedTarget }) => (dropping = relatedTarget !== null && dropping)}
+  ondrop={dropped}
+/>
 
 <div class="conversation">
   <header>
@@ -204,6 +241,8 @@
           {#if day}<h2>{day}</h2>{/if}
           <Bubble
             {message}
+            files={session.files}
+            online={session.online}
             {last}
             {friends}
             quoted={message.replyTo === null ? null : thread.quoted(message.replyTo)}
@@ -214,6 +253,9 @@
             onfollow={() => void follow(message.replyTo!)}
             onreact={(emoji) => attempt(thread.react(message, emoji))}
             ondiscard={() => void thread.discard(message)}
+            onopen={() => (opened = message.key)}
+            oncancel={() => cancel(message)}
+            onretry={() => session.outbox.retry(message.outgoing!)}
             onreached={() => (reached = undefined)}
             onfocus={() => (current = message.key)}
           />
@@ -225,6 +267,7 @@
         {arrived ? text.conversation.arrived : text.conversation.down}
       </button>
     {/if}
+    {#if dropping}<p class="drop">{text.conversation.drop}</p>{/if}
   </div>
 
   <footer>
@@ -252,6 +295,15 @@
       onclose={untrack(() => chosen!.close)}
     />
   {/key}
+{/if}
+
+{#if viewed?.file}
+  <Viewer
+    file={viewed.file}
+    caption={viewed.text}
+    files={session.files}
+    onclose={() => (opened = undefined)}
+  />
 {/if}
 
 <style>
@@ -339,6 +391,22 @@
 
   .down.primary {
     background: var(--action);
+  }
+
+  .drop {
+    display: grid;
+    position: absolute;
+    inset: 0.75rem;
+    place-items: center;
+    margin: 0;
+    border: 3px dashed var(--action);
+    border-radius: var(--corner);
+    background: var(--paper);
+    color: var(--action);
+    font-size: 1.2rem;
+    font-weight: 700;
+    /* Le fichier est déposé sur l'app entière. */
+    pointer-events: none;
   }
 
   footer {

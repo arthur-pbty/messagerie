@@ -31,6 +31,8 @@ const heard = (thread: Thread, ...changes: Change[]) =>
 /** Le noyau : il garde ces messages, et répond quand on le lui dit. */
 class Kept {
   asked: unknown[][] = [];
+  /** Les fichiers à ne plus garder en mémoire. */
+  readonly forgotten: string[] = [];
   #settle: (() => void)[] = [];
 
   constructor(readonly messages: Message[]) {}
@@ -55,6 +57,8 @@ class Kept {
       edit: act,
       deleteForAll: act,
       deleteForMe: act,
+      outbox: { items: [] },
+      files: { forget: (id: string) => this.forgotten.push(id) },
     } as unknown as Session;
   }
 
@@ -73,9 +77,10 @@ async function open(...messages: Message[]) {
 
 test('a deleted photo leaves nothing on screen', async () => {
   const file: Attachment = { id: 'f', key: 'k', size: 10, name: 'a.pdf', kind: 'file' };
-  const { thread } = await open(said(1, { kind: 'file', text: 'ma légende', file }));
+  const { kept, thread } = await open(said(1, { kind: 'file', text: 'ma légende', file }));
   heard(thread, { message: 'id-1', fromMe: false, kind: 'deleted' });
   expect(thread.messages).toMatchObject([{ kind: 'deleted', text: '', file: null }]);
+  expect(kept.forgotten).toEqual(['f']);
 });
 
 test('changes heard are shown at once', async () => {

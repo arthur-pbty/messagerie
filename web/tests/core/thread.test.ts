@@ -30,7 +30,7 @@ const news = (change: Partial<News>): News => ({
 /** Le serveur, réduit aux messages qu'il garde. */
 function session(kept: Message[]): Session {
   const messages = () => Promise.resolve({ messages: [...kept], more: false });
-  return { messages } as unknown as Session;
+  return { messages, outbox: { items: [] } } as unknown as Session;
 }
 
 const shown = (thread: Thread) => thread.messages.map(({ seq }) => seq);

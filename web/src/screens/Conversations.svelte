@@ -10,9 +10,10 @@
   /** `open` : l'ID de la discussion ouverte à côté. */
   let { session, open }: { session: Session; open?: string | undefined } = $props();
 
-  function preview(message: Message): string {
+  function preview(id: string, message: Message): string {
     const { state, kind, fromMe } = message;
-    if (state === 'refused' || state === 'lost') return text.conversations.refused;
+    const stuck = session.outbox.items.some((one) => one.conversation === id && one.failure);
+    if (stuck || state === 'refused' || state === 'lost') return text.conversations.refused;
     const mine = fromMe && (kind === 'text' || kind === 'file');
     return mine ? `${text.conversation.me} : ${summary(message)}` : summary(message);
   }
@@ -39,7 +40,9 @@
             {#if isAmbiguous(conversation, session.conversations)}
               <span class="soft">{conversation.friend}</span>
             {/if}
-            {#if conversation.last}<span class="preview">{preview(conversation.last)}</span>{/if}
+            {#if conversation.last}
+              <span class="preview">{preview(conversation.id, conversation.last)}</span>
+            {/if}
           </span>
           <span class="when">
             {#if conversation.last?.at}

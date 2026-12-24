@@ -186,11 +186,11 @@
       </div>
       <button type="button" class="line" onclick={() => done(onreply)}>{words.reply}</button>
     {/if}
-    {#if message.kind === 'text'}
+    {#if message.text}
       <button type="button" class="line" onclick={copy}>
         <span aria-live="polite">{copied ? words.copied : words.copy}</span>
       </button>
-      {#if message.fromMe && friends}
+      {#if message.kind === 'text' && message.fromMe && friends}
         <button type="button" class="line" onclick={() => done(onedit)}>{words.edit}</button>
       {/if}
     {/if}

@@ -2,13 +2,17 @@
   import type { Message } from '../core/types.ts';
   import { timeOf } from '../lib/dates.ts';
   import { parts } from '../lib/links.ts';
-  import { summary, text } from '../lib/messages.ts';
+  import type { Files } from '../lib/files.svelte.ts';
+  import { messageFor, summary, text } from '../lib/messages.ts';
   import type { Shown } from '../lib/thread.svelte.ts';
+  import Attachment from './Attachment.svelte';
   import Quote from './Quote.svelte';
   import Reactions from './Reactions.svelte';
 
   let {
     message,
+    files,
+    online,
     quoted,
     friend,
     last,
@@ -19,10 +23,15 @@
     onfollow,
     onreact,
     ondiscard,
+    onopen,
+    oncancel,
+    onretry,
     onreached,
     onfocus,
   }: {
     message: Shown;
+    files: Files;
+    online: boolean;
     /** Le message cité. `null` : introuvable. `undefined` : pas encore trouvé. */
     quoted: Message | null | undefined;
     /** Le nom de l'ami. */
@@ -38,6 +47,11 @@
     onfollow: () => void;
     onreact: (emoji: string | null) => void;
     ondiscard: () => void;
+    /** Voir la photo en grand. */
+    onopen: () => void;
+    /** Ne plus envoyer ce fichier. */
+    oncancel: () => void;
+    onretry: () => void;
     onreached: () => void;
     /** Le clavier est sur le bouton « Actions ». */
     onfocus: () => void;
@@ -48,7 +62,12 @@
   const touch = matchMedia('(pointer: coarse)').matches;
 
   const authorOf = ({ fromMe }: Message) => (fromMe ? text.conversation.me : friend);
-  const notice = $derived(message.kind === 'text' ? '' : summary(message));
+  const readable = $derived(message.kind === 'text' || message.kind === 'file');
+  const notice = $derived(readable ? '' : summary(message));
+  const pictured = $derived(message.file?.kind === 'image' || message.file?.kind === 'video');
+  const failure = $derived(message.outgoing?.failure ?? '');
+  /** Pour ces erreurs, le même fichier serait refusé de nouveau. */
+  const hopeless = $derived(['invalid_file', 'file_too_large', 'not_friends'].includes(failure));
   const time = $derived(last && message.at !== null ? timeOf(message.at) : '');
 
   function touched(event: MouseEvent & { currentTarget: Element }) {
@@ -60,7 +79,11 @@
 </script>
 
 <div
-  class={['message', message.state, { mine: message.fromMe, last, reached }]}
+  class={[
+    'message',
+    failure ? 'refused' : message.state,
+    { mine: message.fromMe, last, reached, attached: message.file },
+  ]}
   data-id={message.id}
   tabindex="-1"
   onanimationend={onreached}
@@ -69,7 +92,7 @@
   <div class="row">
     <!-- Le clavier et le lecteur d'écran ont le bouton « Actions ». -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class={['text', { notice }]} onclick={touched}>
+    <div class={['text', { notice, pictured }]} onclick={touched}>
       {#if message.replyTo}
         {#if quoted}
           <button type="button" class="follow" onclick={onfollow}>
@@ -80,7 +103,12 @@
           <Quote message={quoted} author="" />
         {/if}
       {/if}
-      <p class="said" id="{id}-said" dir="auto">{#if notice}{notice}{:else}{#each parts(message.text) as part, index (index)}{#if typeof part === 'string'}{part}{:else}<a href={part.href} target="_blank" rel="noopener noreferrer">{part.href}</a>{/if}{/each}{/if}</p>
+      <div id="{id}-said">
+        {#if message.file}<Attachment {message} {files} {onopen} {oncancel} />{/if}
+        {#if !message.file || message.text}
+          <p class="said" dir="auto">{#if notice}{notice}{:else}{#each parts(message.text) as part, index (index)}{#if typeof part === 'string'}{part}{:else}<a href={part.href} target="_blank" rel="noopener noreferrer">{part.href}</a>{/if}{/each}{/if}</p>
+        {/if}
+      </div>
     </div>
     {#if message.seq !== null}
       <!-- Garder le clavier là où la personne écrivait. -->
@@ -107,9 +135,19 @@
   {#if message.reactions.length}
     <Reactions reactions={message.reactions} {friend} disabled={!friends} {onreact} />
   {/if}
-  {#if message.state === 'refused'}
+  {#if failure}
+    <p class="under error" role="alert">
+      {messageFor(failure, 'other')}
+      {#if !hopeless}
+        <button type="button" onclick={onretry}>{text.conversation.again}</button>
+      {/if}
+      <button type="button" onclick={oncancel}>{text.conversation.discard}</button>
+    </p>
+  {:else if message.outgoing}
+    {#if !online}<p class="under">{text.conversation.waiting}</p>{/if}
+  {:else if message.state === 'refused' || message.state === 'lost'}
     <p class="under error">
-      {text.conversation.refused}
+      {message.state === 'lost' ? messageFor('file_gone', 'other') : text.conversation.refused}
       <button type="button" onclick={ondiscard}>{text.conversation.discard}</button>
     </p>
   {:else if last && message.at === null}
@@ -140,6 +178,7 @@
   }
 
   .last,
+  .lost,
   .refused {
     margin-bottom: 0.9rem;
   }
@@ -173,6 +212,24 @@
     white-space: pre-wrap;
   }
 
+  .text.pictured {
+    padding: 0.3rem;
+  }
+
+  /* La légende prend la largeur de la photo, sans l'élargir. */
+  .pictured .said,
+  .pictured .follow,
+  .pictured :global(.quote) {
+    box-sizing: border-box;
+    width: 0;
+    min-width: 100%;
+    padding-inline: 0.45rem;
+  }
+
+  .pictured .said {
+    padding-block: 0.25rem 0.1rem;
+  }
+
   .said a {
     color: inherit;
     unicode-bidi: isolate;
@@ -183,6 +240,7 @@
     color: #ffffff;
   }
 
+  .lost .text,
   .refused .text {
     border-color: var(--red);
     background: none;
@@ -294,7 +352,12 @@
 
   /* Un doigt touche le message lui-même : le bouton ne prend pas de place. */
   @media (hover: none) {
-    .more:not(:focus-visible) {
+    /* Toucher une photo l'ouvre : il reste à montrer le bouton. */
+    .attached .more {
+      opacity: 1;
+    }
+
+    .message:not(.attached) .more:not(:focus-visible) {
       position: absolute;
       width: 1px;
       height: 1px;

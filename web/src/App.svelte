@@ -63,7 +63,10 @@
   });
 </script>
 
-<svelte:window onhashchange={() => session.navigated()} />
+<svelte:window
+  onhashchange={() => session.navigated()}
+  onbeforeunload={(event) => session.outbox.items.length && event.preventDefault()}
+/>
 
 <div class={{ beside }}>
   <Envelope

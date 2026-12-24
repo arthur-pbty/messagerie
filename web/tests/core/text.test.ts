@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { draw, tiles } from '../../src/lib/lining.ts';
 import { dayOf, shortDate } from '../../src/lib/dates.ts';
 import type { Details, Message } from '../../src/core/types.ts';
-import { lastSeen, messageFor, summary } from '../../src/lib/messages.ts';
+import { lastSeen, messageFor, sizeOf, summary } from '../../src/lib/messages.ts';
 
 /** Les valeurs de `Error::code` en Rust, et les deux que le navigateur ajoute. */
 const CODES = [
@@ -98,4 +98,21 @@ test.each([
 ])('%s is « %s », or « %s » in the list', (date, day, short) => {
   expect(dayOf(date.getTime() / 1000, NOW)).toBe(day);
   expect(shortDate(date.getTime() / 1000, NOW)).toBe(short);
+});
+
+test('sizes are short, and never fall between two units', () => {
+  const MIB = 1024 * 1024;
+  const sizes = [0, 1, 999, 1_024, 1_536, 1_023_500, MIB - 1, 1.24 * MIB, 48.6 * MIB, 5 * 1024 * MIB];
+  expect(sizes.map((bytes) => sizeOf(bytes).replaceAll(/\s/g, ' '))).toEqual([
+    '0 octet',
+    '1 octet',
+    '999 octets',
+    '1 Ko',
+    '1,5 Ko',
+    '1 000 Ko',
+    '1 Mo',
+    '1,2 Mo',
+    '49 Mo',
+    '5 Go',
+  ]);
 });

@@ -1,4 +1,3 @@
-import type { Browser } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Locator, type Page } from './site.ts';
@@ -14,6 +13,7 @@ import {
   log,
   logIn,
   meet,
+  phone,
   say,
   tabTo,
 } from './steps.ts';
@@ -237,17 +237,6 @@ test('a removed friend can only copy and delete', async ({ page, otherPage, cont
   await expect(message(page, 'un')).toHaveCount(0);
 });
 
-async function phone(browser: Browser, baseURL: string | undefined): Promise<Page> {
-  const context = await browser.newContext({
-    baseURL,
-    extraHTTPHeaders: { 'x-forwarded-for': '198.51.100.8' },
-    viewport: { width: 390, height: 740 },
-    hasTouch: true,
-    isMobile: true,
-  });
-  return context.newPage();
-}
-
 test('actions work with a finger', async ({ page, otherPage, browser, baseURL }) => {
   await join(otherPage, 'Zoé');
   const { id } = await join(page, 'Léa');
@@ -288,6 +277,8 @@ test('actions work with a keyboard and a screen reader', async ({ page, otherPag
   await received(page, 'trois');
   await expect(field(page, 'Ton message')).toBeFocused();
   // Un seul arrêt pour toute la discussion : le dernier message. Les flèches font le reste.
+  await page.keyboard.press('Shift+Tab');
+  await expect(button(page, 'Joindre')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   const actions = (text: string) => message(page, text).getByRole('button', { name: 'Actions' });
   await expect(actions('trois')).toBeFocused();
