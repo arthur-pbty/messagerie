@@ -29,8 +29,10 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 - On peut donner un surnom privé à un ami, utile quand plusieurs ont le même nom. **[mon choix]**
 
 **Discussion à deux**
-- Texte, photos, fichiers, messages vocaux, réponses, réactions, modification, « en train d'écrire ».
-- Suppression pour soi ou pour tous. « Pour tous » efface aussi les copies du serveur.
+- Texte, photos, vidéos, fichiers, messages vocaux, réponses, réactions, modification, « en train d'écrire ».
+- Suppression pour soi ou pour tous. « Pour tous » efface aussi les copies du serveur, et laisse « Message supprimé » à sa place. **[mon choix]**
+- Messages programmés, demandés par Arthur le 24 décembre 2026 : on écrit maintenant, le message part à l'heure choisie, même si l'app est fermée et le téléphone éteint. On peut le changer ou l'annuler jusque-là, depuis tous ses appareils. L'autre ne sait pas qu'il était programmé. **[mon choix]**
+- Les photos partent allégées, et sans le lieu où elles ont été prises. Pour garder l'original, on l'envoie comme fichier. **[mon choix]**
 - Messages éphémères en option.
 - Indicateur « lu », désactivable. **[mon choix]**
 
@@ -67,7 +69,7 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 
 ## Comment la sécurité fonctionne
 
-**Ce que le serveur voit :** qui est ami avec qui, qui écrit à qui et quand, la taille approximative, et quand un message est lu. **Ce qu'il ne voit jamais :** le mot de passe, les noms et les surnoms, le contenu des messages, les fichiers, le son et l'image des appels. Pour lui, un compte n'est qu'un ID.
+**Ce que le serveur voit :** qui est ami avec qui, qui écrit à qui et quand, la taille approximative, et quand un message est lu. Il voit aussi qu'un message réagit à un autre, le modifie ou l'efface, et l'heure d'un message programmé. **Ce qu'il ne voit jamais :** le mot de passe, les noms et les surnoms, le contenu des messages, les fichiers, le son et l'image des appels. Pour lui, un compte n'est qu'un ID.
 
 **Mot de passe.** Il ne quitte jamais l'appareil. La connexion utilise OPAQUE (RFC 9807), qui prouve qu'on le connaît sans l'envoyer. Il est renforcé par Argon2id.
 
@@ -78,6 +80,10 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 **Messages.** Le protocole est MLS (RFC 9420), avec la bibliothèque OpenMLS. Chaque appareil a ses propres clés, et elles changent en continu.
 
 **Historique sur un nouvel appareil. [mon choix]** Chaque message est aussi déposé sur le serveur en copie scellée pour le compte de chaque participant. C'est ce qui permet de retrouver ses discussions après avoir changé de téléphone. Le prix à payer : quelqu'un qui obtient le mot de passe obtient aussi l'historique. Un réglage permet de désactiver ces copies pour son compte.
+
+**Messages programmés. [mon choix]** Le serveur garde le message déjà scellé et le remet à l'heure dite. Les clés de la discussion auront pu changer entre-temps : il n'est donc protégé que par les copies de l'historique, comme tout message déjà envoyé. Le serveur ne peut pas le lire.
+
+**Photos et fichiers. [mon choix]** L'app chiffre chaque fichier avec une clé à usage unique, qui voyage dans le message. Le serveur ne reçoit que des blocs illisibles, et les efface quand plus personne n'a le message.
 
 **Ajout d'ami vérifié. [mon choix]** Le lien contient un secret, placé dans la partie de l'adresse que le navigateur n'envoie jamais au serveur. Les deux appareils s'en servent pour vérifier leurs identités. Même un serveur piraté ne peut donc pas se glisser entre deux amis au moment de l'ajout. Un code de vérification reste consultable dans la fiche de l'ami.
 
@@ -108,12 +114,13 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 
 ## Les étapes
 
-1. **Serveur et web**, en cinq morceaux utilisables l'un après l'autre :
+1. **Serveur et web**, en six morceaux utilisables l'un après l'autre :
    1. comptes : inscription, connexion, code de secours, appareils ;
    2. amis et messages texte chiffrés, suppression de compte ;
-   3. discussion complète : réactions, suppression, photos, vocaux, etc. ;
+   3. discussion complète : photos, vidéos, fichiers, vocaux, réactions, réponses, modification, suppression, messages programmés ;
    4. appels audio et visio ;
-   5. mise en service chez Arthur : adresse, relais, sauvegardes, notifications, relecture de sécurité.
+   5. confort : « lu », « en train d'écrire », messages éphémères, réglage qui désactive les copies ;
+   6. mise en service chez Arthur : adresse, relais, sauvegardes, notifications, relecture de sécurité.
 2. **Android**, avec la connexion par QR code
 3. **Windows**
 4. **iPhone**
