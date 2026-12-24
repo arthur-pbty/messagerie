@@ -1,5 +1,6 @@
 //! Tous les textes de l'app.
 
+import type { Message } from '../core/types.ts';
 import { APP_NAME } from './app.ts';
 
 export const EXAMPLE_ID = 'K7Q4-9MTX';
@@ -157,6 +158,9 @@ export const text = {
       unknown: "Ce message demande une version plus récente de l'app.",
       unreadable: 'Ce message est illisible.',
     },
+    image: 'Photo',
+    video: 'Vidéo',
+    voice: 'Message vocal',
     edited: 'modifié',
     inReplyTo: 'En réponse à',
     /** Cité, mais introuvable. */
@@ -266,6 +270,11 @@ const errors: Record<string, string> = {
     "Ce code n'est pas complet, ou un caractère est faux. Il en a 24, sans la lettre O ni le chiffre 0.",
   invalid_message: 'Un message fait de 1 à 4 000 caractères.',
   message_gone: "Ce message n'existe plus.",
+  file_too_large: 'Ce fichier est trop lourd. Le maximum est de 100 Mo.',
+  invalid_file: "Ce fichier a changé pendant l'envoi. Choisis-le de nouveau.",
+  file_gone: "Ce fichier n'est plus sur le serveur. Envoie-le de nouveau.",
+  storage_full:
+    "Tu n'as plus de place. Supprime des photos ou des fichiers pour tous, puis réessaie.",
   expired_invitation:
     "Ce lien ne marche plus : il a déjà servi, ou ses 10 minutes sont passées. Demande un nouveau lien à la personne qui te l'a envoyé.",
   own_invitation: "C'est ton propre lien. Envoie-le à la personne que tu veux ajouter.",
@@ -281,6 +290,16 @@ const errors: Record<string, string> = {
   unavailable: "L'app s'est arrêtée. Recharge la page.",
   stopped: "L'app est déjà ouverte dans un autre onglet.",
 };
+
+/** Un message en une ligne, pour le citer ou l'annoncer. */
+export function summary({ kind, text: written, file }: Message): string {
+  if (kind === 'text') return written;
+  if (kind !== 'file' || !file) return text.message.notice[kind as Notice];
+  const told = file.kind === 'file' ? file.name : text.message[file.kind];
+  return written ? `${told} : ${written}` : told;
+}
+
+type Notice = keyof typeof text.message.notice;
 
 export type ErrorScreen = 'login' | 'recover' | 'password' | 'other';
 

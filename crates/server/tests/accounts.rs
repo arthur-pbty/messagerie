@@ -158,6 +158,7 @@ async fn nonsense_gets_a_clear_refusal() {
         path: path.into(),
         token: None,
         body,
+        binary: false,
     };
     let huge = serde_json::to_vec(&json!({ "opaque": "A".repeat(65 * 1024) })).unwrap();
     for body in [b"{}".to_vec(), b"pas du json".to_vec(), br#"{"opaque":"AAAA"}"#.to_vec(), huge] {

@@ -6,15 +6,19 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use messagerie_core::Method;
+use messagerie_core::{
+    Attachment, AttachmentKind, Body, CLEAR_CHUNK, Client, Draft, Error, ImageFormat, Message,
+    Method, Request, SendState, Transfers,
+};
 use messagerie_proto::{
-    ConversationId, FileId, MessageId,
+    Bytes, ConversationId, FileId, MessageId,
     api::{CHUNK_BYTES, LARGEST_FILE},
 };
 use serde_json::{Value, json};
 use support::{
-    TestServer,
+    Disk, Link, TestServer,
     device::{Device, befriend, friends, message, refused},
+    open,
 };
 
 const CHUNK: usize = CHUNK_BYTES as usize;
@@ -323,4 +327,256 @@ async fn others_are_served_during_a_long_upload() {
     }
     uploading.await.unwrap();
     assert!(answers > 1, "les deux ont bien eu lieu en même temps");
+}
+
+/// Une vraie app, et son réseau.
+struct App {
+    link: Link,
+    client: Client<Link, Disk>,
+}
+
+impl App {
+    async fn open(server: &TestServer) -> Self {
+        let link = Link::new(server.visitor("203.0.113.1"));
+        Self { client: open(link.clone(), &Disk::default()).await, link }
+    }
+
+    async fn new_account(server: &TestServer, name: &str) -> Self {
+        let mut app = Self::open(server).await;
+        app.client.register(name, PASSWORD, "Chrome").await.unwrap();
+        app
+    }
+
+    async fn second(&self, server: &TestServer) -> Self {
+        let mut app = Self::open(server).await;
+        let id = self.client.account().unwrap().account_id.to_string();
+        app.client.login(&id, PASSWORD, "Safari").await.unwrap();
+        app
+    }
+
+    async fn sync(&mut self) {
+        while self.client.sync().await.unwrap().more {}
+    }
+
+    async fn messages(&mut self, id: &ConversationId) -> Vec<Message> {
+        self.client.messages(id, None).await.unwrap().messages
+    }
+
+    fn transfers(&self) -> Transfers<Link> {
+        self.client.transfers(self.link.clone()).unwrap()
+    }
+
+    async fn upload(&self, id: &ConversationId, content: &[u8], name: &str) -> Attachment {
+        let transfers = self.transfers();
+        let mut upload = transfers.start(id, content.len() as u64).await.unwrap();
+        for chunk in chunks(content) {
+            transfers.push(&mut upload, chunk).await.unwrap();
+        }
+        upload.finish(name, AttachmentKind::File).unwrap()
+    }
+
+    async fn download(&self, file: &Attachment) -> Result<Vec<u8>, Error> {
+        let mut content = Vec::new();
+        for place in 0..file.chunks() {
+            content.extend_from_slice(&self.transfers().pull(file, place).await?);
+        }
+        Ok(content)
+    }
+}
+
+const PASSWORD: &str = "trois chats dorment";
+
+/// Un fichier vide a un morceau, vide.
+fn chunks(content: &[u8]) -> Vec<&[u8]> {
+    if content.is_empty() { vec![content] } else { content.chunks(CLEAR_CHUNK).collect() }
+}
+
+/// Léa et Zoé, amies.
+async fn apps(server: &TestServer) -> (App, App, ConversationId) {
+    let mut lea = App::new_account(server, "Léa").await;
+    let mut zoe = App::new_account(server, "Zoé").await;
+    let secret = lea.client.invite().await.unwrap().secret;
+    zoe.client.open_invitation(&secret).await.unwrap();
+    let id = zoe.client.accept_invitation().await.unwrap();
+    settle(&mut [&mut lea, &mut zoe]).await;
+    (lea, zoe, id)
+}
+
+async fn settle(apps: &mut [&mut App]) {
+    for _ in 0..3 {
+        for app in apps.iter_mut() {
+            app.sync().await;
+        }
+    }
+}
+
+fn with(file: Attachment, text: &str) -> Draft {
+    Draft { file: Some(file), ..text.into() }
+}
+
+fn is_chunk(request: &Request) -> bool {
+    request.method == Method::Post && request.path.starts_with("/v1/files/")
+}
+
+#[tokio::test]
+async fn every_size_survives() {
+    let server = TestServer::start();
+    let (lea, zoe, id) = apps(&server).await;
+    let sizes =
+        [0, 1, 64 * 1024, CLEAR_CHUNK - 1, CLEAR_CHUNK, CLEAR_CHUNK + 1, 5 * CLEAR_CHUNK / 2];
+    for size in sizes {
+        let content = bytes(size);
+        let mut file = lea.upload(&id, &content, "a.bin").await;
+        assert!(zoe.download(&file).await.unwrap() == content, "{size}");
+        file.id = FileId::random();
+        assert_eq!(zoe.download(&file).await.err(), Some(Error::FileGone));
+    }
+    let too_large = 100 * CLEAR_CHUNK as u64 + 1;
+    lea.link.sent();
+    assert_eq!(lea.transfers().start(&id, too_large).await.err(), Some(Error::FileTooLarge));
+    assert!(lea.link.sent().is_empty(), "inutile de demander");
+}
+
+#[tokio::test]
+async fn a_cut_upload_resumes_with_the_same_bytes() {
+    let server = TestServer::start();
+    let (lea, zoe, id) = apps(&server).await;
+    let content = bytes(3 * CLEAR_CHUNK);
+    for delivered in [false, true] {
+        let transfers = lea.transfers();
+        let mut upload = transfers.start(&id, content.len() as u64).await.unwrap();
+        lea.link.sent();
+        for chunk in chunks(&content) {
+            lea.link.cut(is_chunk, delivered);
+            assert_eq!(transfers.push(&mut upload, chunk).await, Err(Error::Network));
+            assert_eq!(transfers.resend(&mut upload).await, Err(Error::Network));
+            lea.link.repair();
+            let refused = transfers.push(&mut upload, &vec![0; CLEAR_CHUNK]).await;
+            assert_eq!(refused, Err(Error::InvalidFile), "un autre contenu, à la même place");
+            transfers.resend(&mut upload).await.unwrap();
+            transfers.resend(&mut upload).await.unwrap();
+
+            let sent = lea.link.sent();
+            assert_eq!(sent.len(), 3);
+            assert!(sent.iter().all(|request| request.path == sent[0].path));
+            assert!(sent.iter().all(|request| request.body == sent[0].body), "{delivered}");
+        }
+        let file = upload.finish("a.bin", AttachmentKind::File).unwrap();
+        assert!(zoe.download(&file).await.unwrap() == content);
+    }
+
+    let upload = lea.transfers().start(&id, 10).await.unwrap();
+    assert!(upload.finish("a.bin", AttachmentKind::File).err() == Some(Error::InvalidFile));
+}
+
+#[tokio::test]
+async fn a_photo_reaches_every_device() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = apps(&server).await;
+    let mut tablet = zoe.second(&server).await;
+    settle(&mut [&mut tablet, &mut lea, &mut zoe]).await;
+
+    let kind = AttachmentKind::Image {
+        format: ImageFormat::Jpeg,
+        width: 1920,
+        height: 2560,
+        preview: Bytes(vec![7; 4_000]),
+    };
+    let content = bytes(300_000);
+    let file = Attachment { kind, ..lea.upload(&id, &content, "photo.jpg").await };
+    let waiting = lea.client.compose(&id, with(file.clone(), "")).await.unwrap();
+    let shown =
+        |message: &Message| message.body == Body::File { file: file.clone(), text: "".into() };
+    assert!(shown(&waiting) && waiting.state == SendState::Pending);
+    settle(&mut [&mut lea, &mut zoe, &mut tablet]).await;
+
+    let mut new = zoe.second(&server).await;
+    new.sync().await;
+    for app in [&mut lea, &mut zoe, &mut tablet, &mut new] {
+        assert!(shown(app.client.conversations()[0].last.as_ref().unwrap()));
+        let messages = app.messages(&id).await;
+        assert!(messages.len() == 1 && shown(&messages[0]));
+        assert!(app.download(&file).await.unwrap() == content);
+    }
+
+    // Avec une légende, en réponse.
+    let to = lea.messages(&id).await[0].id;
+    let file = lea.upload(&id, &content, "b.pdf").await;
+    let draft = Draft { reply_to: Some(to), ..with(file, "  la suite ") };
+    lea.client.compose(&id, draft).await.unwrap();
+    settle(&mut [&mut lea, &mut zoe]).await;
+    let last = zoe.messages(&id).await.pop().unwrap();
+    assert_eq!(last.reply_to, Some(to));
+    let Body::File { file, text } = last.body else { panic!("pas un fichier") };
+    assert_eq!((file.name.as_str(), text.as_str()), ("b.pdf", "la suite"));
+
+    let too_long = Draft { file: Some(file), ..Draft::from("a".repeat(4_001).as_str()) };
+    assert_eq!(lea.client.compose(&id, too_long).await.err(), Some(Error::InvalidMessage));
+    let storage = lea.client.storage_use().await.unwrap();
+    assert!(storage.used > 600_000 && storage.limit == 5 << 30);
+}
+
+#[tokio::test]
+async fn a_message_whose_file_is_gone_blocks_nothing() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = apps(&server).await;
+    let file = lea.upload(&id, &bytes(100), "a.pdf").await;
+    lea.link.cut(|_| true, false);
+    lea.client.compose(&id, with(file, "tiens")).await.unwrap();
+    lea.client.compose(&id, "et voilà".into()).await.unwrap();
+    server.clock.advance(8 * DAY);
+    server.cleanup().await;
+
+    lea.link.repair();
+    let mut lost = Vec::new();
+    loop {
+        let update = lea.client.sync().await.unwrap();
+        let messages = update.messages.into_iter().map(|(_, message)| message);
+        lost.extend(messages.filter(|message| message.state == SendState::Lost));
+        if !update.more {
+            break;
+        }
+    }
+    assert_eq!(lost.len(), 1);
+    let states =
+        |messages: &[Message]| -> Vec<_> { messages.iter().map(|message| message.state).collect() };
+    let shown = lea.messages(&id).await;
+    assert_eq!(states(&shown), [SendState::Sent, SendState::Lost]);
+    zoe.sync().await;
+    let received = zoe.messages(&id).await;
+    assert!(
+        received.len() == 1
+            && matches!(&received[0].body, Body::Text { text, .. } if text == "et voilà")
+    );
+
+    lea.link.sent();
+    lea.sync().await;
+    let again = lea.link.sent().iter().any(|request| request.path.ends_with("/messages"));
+    assert!(!again, "il n'est pas renvoyé sans fin");
+    lea.client.discard(&id, &lost[0].id).await.unwrap();
+    assert_eq!(states(&lea.messages(&id).await), [SendState::Sent]);
+}
+
+#[tokio::test]
+async fn the_server_never_sees_a_name_or_a_key() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = apps(&server).await;
+    let content = "le code du portail est 4271 ".repeat(5_000);
+    let file = lea.upload(&id, content.as_bytes(), "ordonnance.pdf").await;
+    lea.client.compose(&id, with(file.clone(), "confidentiel")).await.unwrap();
+    settle(&mut [&mut lea, &mut zoe]).await;
+    assert!(zoe.download(&file).await.unwrap() == content.as_bytes());
+
+    let mut seen = Vec::new();
+    for app in [&lea, &zoe] {
+        app.link.sent().into_iter().for_each(|request| seen.extend(request.body));
+    }
+    for file in ["messagerie.db", "messagerie.db-wal"] {
+        seen.extend(std::fs::read(server.data_dir.path().join(file)).unwrap());
+    }
+    let key = json!(file.key).as_str().unwrap().to_owned();
+    let secrets = [&b"ordonnance"[..], b"confidentiel", b"portail", key.as_bytes(), &file.key.0];
+    for (place, secret) in secrets.iter().enumerate() {
+        assert!(!seen.windows(secret.len()).any(|bytes| bytes == *secret), "secret n° {place}");
+    }
 }

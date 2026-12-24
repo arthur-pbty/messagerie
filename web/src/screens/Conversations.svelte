@@ -2,7 +2,7 @@
   import type { Message } from '../core/types.ts';
   import { shortDate } from '../lib/dates.ts';
   import { isAmbiguous, nameOf } from '../lib/friends.ts';
-  import { text } from '../lib/messages.ts';
+  import { summary, text } from '../lib/messages.ts';
   import type { Session } from '../lib/session.svelte.ts';
   import Portrait from '../parts/Portrait.svelte';
   import Title from '../parts/Title.svelte';
@@ -10,10 +10,11 @@
   /** `open` : l'ID de la discussion ouverte à côté. */
   let { session, open }: { session: Session; open?: string | undefined } = $props();
 
-  function preview({ kind, state, fromMe, text: written }: Message): string {
-    if (state === 'refused') return text.conversations.refused;
-    if (kind !== 'text') return text.message.notice[kind];
-    return fromMe ? `${text.conversation.me} : ${written}` : written;
+  function preview(message: Message): string {
+    const { state, kind, fromMe } = message;
+    if (state === 'refused' || state === 'lost') return text.conversations.refused;
+    const mine = fromMe && (kind === 'text' || kind === 'file');
+    return mine ? `${text.conversation.me} : ${summary(message)}` : summary(message);
   }
 </script>
 

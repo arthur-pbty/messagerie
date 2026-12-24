@@ -12,7 +12,8 @@ use serde_bytes::ByteBuf;
 
 use super::{Client, friends::Friends};
 use crate::{
-    Change as MessageChange, Conversation, DeviceState, Error, Message, Storage, Transport,
+    Change as MessageChange, Conversation, DeviceState, Error, Message, SendState, Storage,
+    Transport,
     content::Content,
     group::{Change, Group, Person, Read},
     message::Copies,
@@ -30,7 +31,7 @@ const RENEWED_EVERY: u64 = 50;
 /// Ce que l'interface doit montrer après une étape.
 #[derive(Default)]
 pub struct Update {
-    /// Reçus, envoyés ou refusés. Un message déjà montré est à remplacer.
+    /// Reçus, envoyés, ou qui ne partiront pas. Un message déjà montré est à remplacer.
     pub messages: Vec<(ConversationId, Message)>,
     /// À appliquer ensuite aux messages montrés.
     pub changes: Vec<(ConversationId, MessageChange)>,
@@ -365,7 +366,7 @@ impl<S: Storage> Exchange<'_, S> {
                 mls: Bytes(mls),
                 copies: self.copies.seal(waiting.id, &waiting.content).ok_or(Failed::Unreadable)?,
                 about: waiting.content.about(),
-                file: None,
+                file: waiting.content.file_id(),
             };
             match self.server.post(&self.path("messages"), &message).await {
                 Ok(sent) => self.sent(waiting, sent),
@@ -378,6 +379,9 @@ impl<S: Storage> Exchange<'_, S> {
                     self.changed = true;
                     self.reload();
                 }
+                Err(Failed::Refused(ErrorCode::FileGone)) => {
+                    self.stop(SendState::Lost, |other| other.id == waiting.id)
+                }
                 Err(failed) => return Err(failed.into()),
             }
         }
@@ -385,7 +389,7 @@ impl<S: Storage> Exchange<'_, S> {
     }
 
     fn next_waiting(&self) -> Option<Waiting> {
-        self.thread.outbox.iter().find(|waiting| !waiting.refused).cloned()
+        self.thread.outbox.iter().find(|waiting| waiting.is_pending()).cloned()
     }
 
     /// Exclut les appareils déconnectés avant de leur écrire, et renouvelle de
@@ -422,8 +426,14 @@ impl<S: Storage> Exchange<'_, S> {
             self.changed = true;
             self.reload();
         }
-        for waiting in self.thread.outbox.iter_mut().filter(|waiting| !waiting.refused) {
-            waiting.refused = true;
+        self.stop(SendState::Refused, |_| true);
+    }
+
+    /// Ceux-là ne partiront pas, mais restent visibles.
+    fn stop(&mut self, state: SendState, concerns: impl Fn(&Waiting) -> bool) {
+        let waiting = self.thread.outbox.iter_mut().filter(|waiting| waiting.is_pending());
+        for waiting in waiting.filter(|waiting| concerns(waiting)) {
+            waiting.state = state;
             self.changed = true;
             self.update.messages.extend(waiting.shown().map(|shown| (self.conversation.id, shown)));
         }

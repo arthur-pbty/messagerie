@@ -13,13 +13,16 @@ pub enum Method {
     Delete,
 }
 
-/// Le corps est en JSON. Le jeton va dans l'en-tête `Authorization: Bearer`.
+/// Le jeton va dans l'en-tête `Authorization: Bearer`.
 #[derive(Clone)]
 pub struct Request {
     pub method: Method,
     pub path: String,
     pub token: Option<String>,
     pub body: Vec<u8>,
+    /// Le corps est un morceau de fichier (`application/octet-stream`), et non du
+    /// JSON.
+    pub binary: bool,
 }
 
 #[derive(Clone)]
@@ -68,7 +71,12 @@ pub(crate) fn with_token<'a>(transport: &'a dyn Transport, token: &'a str) -> Co
 
 impl Connection<'_> {
     pub(crate) async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Failed> {
-        self.send(Method::Get, path, Vec::new()).await
+        read(self.send(Method::Get, path, Vec::new(), false).await?)
+    }
+
+    /// Des octets tels quels, comme `post_bytes`.
+    pub(crate) async fn get_bytes(&self, path: &str) -> Result<Vec<u8>, Failed> {
+        self.send(Method::Get, path, Vec::new(), true).await
     }
 
     pub(crate) async fn post<T: DeserializeOwned>(
@@ -77,26 +85,31 @@ impl Connection<'_> {
         body: &impl Serialize,
     ) -> Result<T, Failed> {
         let body = serde_json::to_vec(body).expect("nos messages s'écrivent toujours en JSON");
-        self.send(Method::Post, path, body).await
+        read(self.send(Method::Post, path, body, false).await?)
+    }
+
+    pub(crate) async fn post_bytes(&self, path: &str, bytes: Vec<u8>) -> Result<(), Failed> {
+        self.send(Method::Post, path, bytes, true).await.map(drop)
     }
 
     /// Déjà effacé, depuis un autre appareil par exemple : c'est bien ce qui
     /// était demandé.
     pub(crate) async fn delete(&self, path: &str) -> Result<(), Failed> {
-        match self.send(Method::Delete, path, Vec::new()).await {
+        match self.send(Method::Delete, path, Vec::new(), false).await {
             Err(Failed::Refused(ErrorCode::NotFound)) => Ok(()),
-            deleted => deleted,
+            deleted => deleted.map(drop),
         }
     }
 
-    async fn send<T: DeserializeOwned>(
+    async fn send(
         &self,
         method: Method,
         path: &str,
         body: Vec<u8>,
-    ) -> Result<T, Failed> {
+        binary: bool,
+    ) -> Result<Vec<u8>, Failed> {
         let token = self.token.map(str::to_owned);
-        let request = Request { method, path: path.to_owned(), token, body };
+        let request = Request { method, path: path.to_owned(), token, body, binary };
         let Response { status, body } = self.transport.send(request).await?;
         if !(200..300).contains(&status) {
             let failure = serde_json::from_slice(&body);
@@ -104,8 +117,20 @@ impl Connection<'_> {
                 failure.map_or(Failed::Unreadable, |Failure { code }| Failed::Refused(code))
             );
         }
-        let body = if body.is_empty() { b"null" } else { body.as_slice() };
-        serde_json::from_slice(body).map_err(|_| Failed::Unreadable)
+        Ok(body)
+    }
+}
+
+fn read<T: DeserializeOwned>(body: Vec<u8>) -> Result<T, Failed> {
+    let body = if body.is_empty() { b"null" } else { body.as_slice() };
+    serde_json::from_slice(body).map_err(|_| Failed::Unreadable)
+}
+
+/// Sur une discussion : elle a été quittée depuis un autre appareil.
+pub(crate) fn left(failed: Failed) -> Error {
+    match failed {
+        Failed::Refused(ErrorCode::NotFound) => Error::NotFriends,
+        failed => failed.into(),
     }
 }
 
@@ -124,13 +149,13 @@ impl From<Failed> for Error {
             Failed::Refused(ErrorCode::NotFriends) => Self::NotFriends,
             Failed::Refused(ErrorCode::Expired) => Self::Expired,
             Failed::Refused(ErrorCode::MessageGone) => Self::MessageGone,
+            Failed::Refused(ErrorCode::FileGone) => Self::FileGone,
+            Failed::Refused(ErrorCode::StorageFull) => Self::StorageFull,
             Failed::Refused(ErrorCode::RateLimited) => Self::RateLimited,
             Failed::Refused(
                 ErrorCode::InvalidRequest
                 | ErrorCode::NotFound
                 | ErrorCode::Outdated
-                | ErrorCode::FileGone
-                | ErrorCode::StorageFull
                 | ErrorCode::Internal,
             )
             | Failed::Unreadable => Self::Server,

@@ -4,16 +4,16 @@ use std::collections::BTreeSet;
 
 use messagerie_proto::{
     ConversationId, MessageId,
-    api::{ErrorCode, History, ReadUpTo, Status},
+    api::{History, ReadUpTo, Status},
 };
 
 use super::Client;
 use crate::{
-    Error, Message, Storage, Transport,
+    Attachment, Error, Message, SendState, Storage, Transport,
     content::Content,
     message::Copies,
     thread::{Thread, Waiting},
-    transport::{Failed, session},
+    transport::{left, session},
 };
 
 /// Messages que le serveur cherche d'un coup.
@@ -22,7 +22,10 @@ const FOUND_AT_ONCE: usize = 50;
 /// Un message à écrire.
 #[derive(Clone, Default)]
 pub struct Draft {
+    /// Peut être vide avec un fichier.
     pub text: String,
+    /// Déjà envoyé, avec `Client::transfers`.
+    pub file: Option<Attachment>,
     pub reply_to: Option<MessageId>,
 }
 
@@ -42,9 +45,13 @@ pub struct Page {
 impl<T: Transport, S: Storage> Client<T, S> {
     /// Enregistre un message, sans réseau : `sync` l'enverra.
     pub async fn compose(&mut self, id: &ConversationId, draft: Draft) -> Result<Message, Error> {
-        let content = Content::text(&draft.text, draft.reply_to)?;
+        let Draft { text, file, reply_to } = draft;
+        let content = match file {
+            None => Content::text(&text, reply_to)?,
+            Some(file) => Content::file(file, &text, reply_to)?,
+        };
         let waiting = self.post(id, content).await?;
-        Ok(waiting.shown().expect("un texte est un nouveau message"))
+        Ok(waiting.shown().expect("c'est un nouveau message"))
     }
 
     /// Remplace notre réaction à ce message, ou la retire. Sans réseau, comme `edit`
@@ -84,7 +91,7 @@ impl<T: Transport, S: Storage> Client<T, S> {
             .filter(|conversation| conversation.status == Status::Friends)
             .ok_or(Error::NotFriends)?;
         let mut thread = Thread::load(&self.storage, state, id).await?;
-        let waiting = Waiting { id: MessageId::random(), content, refused: false };
+        let waiting = Waiting { id: MessageId::random(), content, state: SendState::Pending };
         thread.outbox.push(waiting.clone());
         thread.save(&self.storage, id).await?;
         conversation.follow(&thread);
@@ -191,23 +198,15 @@ impl<T: Transport, S: Storage> Client<T, S> {
         Ok(())
     }
 
-    /// Efface un message refusé. Un message qui attend encore reste : il est
+    /// Efface un message qui ne partira pas. Un message qui attend encore reste : il est
     /// peut-être déjà arrivé.
     pub async fn discard(&mut self, id: &ConversationId, message: &MessageId) -> Result<(), Error> {
         let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
         let conversation = self.friends.conversations.get_mut(id).ok_or(Error::NotFriends)?;
         let mut thread = Thread::load(&self.storage, state, id).await?;
-        thread.outbox.retain(|waiting| waiting.id != *message || !waiting.refused);
+        thread.outbox.retain(|waiting| waiting.id != *message || waiting.is_pending());
         thread.save(&self.storage, id).await?;
         conversation.follow(&thread);
         Ok(())
-    }
-}
-
-/// Quittée depuis un autre appareil.
-fn left(failed: Failed) -> Error {
-    match failed {
-        Failed::Refused(ErrorCode::NotFound) => Error::NotFriends,
-        failed => failed.into(),
     }
 }

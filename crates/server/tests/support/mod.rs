@@ -151,10 +151,11 @@ impl Transport for InProcess {
             Method::Post => http::Method::POST,
             Method::Delete => http::Method::DELETE,
         };
+        let kind = if request.binary { "application/octet-stream" } else { "application/json" };
         let mut builder = http::Request::builder()
             .method(method)
             .uri(request.path)
-            .header(header::CONTENT_TYPE, "application/json");
+            .header(header::CONTENT_TYPE, kind);
         if let Some(token) = request.token {
             builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
         }

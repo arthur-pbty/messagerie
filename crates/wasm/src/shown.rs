@@ -31,9 +31,14 @@ pub fn conversation(conversation: &Conversation) -> Value {
 pub fn message(message: &Message) -> Value {
     let (kind, text) = match &message.body {
         Body::Text { text, .. } => ("text", text.as_str()),
+        Body::File { text, .. } => ("file", text.as_str()),
         Body::Deleted => ("deleted", ""),
         Body::Unknown => ("unknown", ""),
         Body::Unreadable => ("unreadable", ""),
+    };
+    let file = match &message.body {
+        Body::File { file, .. } => Some(file),
+        _ => None,
     };
     let reactions = message.reactions.iter();
     let reactions =
@@ -45,6 +50,7 @@ pub fn message(message: &Message) -> Value {
         "at": message.at,
         "kind": kind,
         "text": text,
+        "file": file,
         "edited": matches!(message.body, Body::Text { edited: true, .. }),
         "replyTo": message.reply_to,
         "reactions": reactions.collect::<Vec<_>>(),
@@ -52,6 +58,7 @@ pub fn message(message: &Message) -> Value {
             SendState::Sent => "sent",
             SendState::Pending => "pending",
             SendState::Refused => "refused",
+            SendState::Lost => "lost",
         },
     })
 }

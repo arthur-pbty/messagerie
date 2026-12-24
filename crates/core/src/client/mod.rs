@@ -9,16 +9,16 @@ pub use self::{
     sync::Update,
 };
 
-use messagerie_proto::api::ErrorCode;
+use messagerie_proto::api::{ErrorCode, StorageUse};
 
 use self::friends::Friends;
 use crate::{
-    Device, DeviceState, Error, Record, Storage, Transport, Waiter,
+    Device, DeviceState, Error, Record, Storage, Transfers, Transport, Waiter,
     account::{self, Renewal},
     device,
     invitation::Pending,
     sealed::encode,
-    transport::Failed,
+    transport::{Failed, session},
 };
 
 const STATE: &str = "state";
@@ -73,6 +73,20 @@ impl<T: Transport, S: Storage> Client<T, S> {
     pub fn waiter<W: Transport>(&self, transport: W) -> Option<Waiter<W>> {
         let state = self.state.as_ref()?;
         Some(Waiter::new(transport, state, self.friends.version))
+    }
+
+    /// De quoi envoyer et recevoir des fichiers, avec leur propre `transport`.
+    /// `None` sans compte.
+    pub fn transfers<W: Transport>(&self, transport: W) -> Option<Transfers<W>> {
+        Some(Transfers::new(transport, self.state.as_ref()?))
+    }
+
+    /// La place que prennent nos fichiers sur le serveur.
+    pub async fn storage_use(&mut self) -> Result<StorageUse, Error> {
+        self.save().await;
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let used = session(&self.transport, state).get("/v1/account/storage").await;
+        self.forget_if_revoked(used.map_err(Error::from)).await
     }
 
     /// Le disque refuse d'écrire : tout marche encore, mais fermer l'app ferait

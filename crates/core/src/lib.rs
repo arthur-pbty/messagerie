@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod account;
+mod attachment;
 mod client;
 mod contact;
 mod content;
@@ -20,22 +21,25 @@ mod sealed;
 mod state;
 mod storage;
 mod thread;
+mod transfer;
 mod transport;
 mod vault;
 mod waiter;
 
 pub use account::{login, recover, register};
+pub use attachment::{Attachment, AttachmentKind, ImageFormat};
 pub use client::{Client, Draft, Page, Update};
 pub use conversation::Conversation;
 pub use device::{Device, DeviceKeys, devices, disconnect};
 pub use error::Error;
 pub use invitation::{Invitation, Invited, qr};
 pub use message::{Body, Change, Changed, Message, Reaction, SendState};
-pub use messagerie_proto::api::Status;
+pub use messagerie_proto::api::{Status, StorageUse};
 pub use password::{WeakPassword, check as check_password};
 pub use recovery::RecoveryCode;
 pub use state::DeviceState;
 pub use storage::{Record, Storage, StorageError};
+pub use transfer::{CLEAR_CHUNK, Transfers, Upload};
 pub use transport::{Method, NetworkError, Request, Response, Transport};
 pub use vault::Vault;
 pub use waiter::Waiter;

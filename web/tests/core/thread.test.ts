@@ -10,6 +10,7 @@ const received = (seq: number): Message => ({
   at: 1_000 + seq,
   kind: 'text',
   text: `message ${seq}`,
+  file: null,
   edited: false,
   replyTo: null,
   reactions: [],

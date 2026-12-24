@@ -149,7 +149,7 @@ impl Phone {
     }
 
     async fn reply(&mut self, id: &ConversationId, text: &str, to: Option<MessageId>) {
-        let draft = Draft { text: text.to_owned(), reply_to: to };
+        let draft = Draft { reply_to: to, ..text.into() };
         let message = self.app.compose(id, draft).await.unwrap();
         self.show(id, message);
     }
@@ -208,6 +208,7 @@ fn text(message: &Message) -> String {
     let body = match &message.body {
         Body::Text { text, edited: false } => text,
         Body::Text { text, edited: true } => &format!("{text} (modifié)"),
+        Body::File { file, text } => &format!("[{}] {text}", file.name),
         Body::Deleted => "[supprimé]",
         Body::Unknown => "[inconnu]",
         Body::Unreadable => "[illisible]",
@@ -216,6 +217,7 @@ fn text(message: &Message) -> String {
         SendState::Sent => "",
         SendState::Pending => " (en attente)",
         SendState::Refused => " (refusé)",
+        SendState::Lost => " (perdu)",
     };
     assert_eq!(message.seq.is_some(), message.state == SendState::Sent);
     assert_eq!(message.at.is_some(), message.state == SendState::Sent);
@@ -816,6 +818,7 @@ async fn crowd_out(zoe: &Phone, id: &ConversationId, seq: u64) -> Response {
         path: format!("/v1/conversations/{id}/changes"),
         token: Some(token),
         body: serde_json::to_vec(&change).unwrap(),
+        binary: false,
     };
     zoe.link.send(request).await.unwrap()
 }

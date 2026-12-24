@@ -1,13 +1,13 @@
 //! Ce que contient un message, une fois déchiffré.
 
 use messagerie_proto::{
-    MessageId,
+    FileId, MessageId,
     api::{About, AboutKind},
 };
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::{Error, sealed::encode};
+use crate::{Attachment, Error, sealed::encode};
 
 const LONGEST: usize = 4_000;
 const LONGEST_EMOJI_BYTES: usize = 40;
@@ -19,6 +19,13 @@ const STEP: usize = 128;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Content {
     Text {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply_to: Option<MessageId>,
+    },
+    File {
+        file: Attachment,
+        /// Une légende, souvent vide.
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reply_to: Option<MessageId>,
@@ -44,6 +51,15 @@ impl Content {
         Ok(Self::Text { text: checked(text)?, reply_to })
     }
 
+    pub(crate) fn file(
+        file: Attachment,
+        text: &str,
+        reply_to: Option<MessageId>,
+    ) -> Result<Self, Error> {
+        let text = if text.trim().is_empty() { String::new() } else { checked(text)? };
+        Ok(Self::File { file: file.cleaned(), text, reply_to })
+    }
+
     pub(crate) fn edit(
         to: MessageId,
         text: &str,
@@ -62,12 +78,20 @@ impl Content {
     /// Le message que ce contenu change. `None` si c'en est un nouveau.
     pub(crate) fn about(&self) -> Option<About> {
         let (message, kind) = match self {
-            Self::Text { .. } | Self::Unknown => return None,
+            Self::Text { .. } | Self::File { .. } | Self::Unknown => return None,
             Self::Reaction { to, .. } => (*to, AboutKind::Reaction),
             Self::Edit { to, .. } => (*to, AboutKind::Edit),
             Self::Deletion { to } => (*to, AboutKind::Deletion),
         };
         Some(About { message, kind })
+    }
+
+    /// Le fichier qui part avec ce message.
+    pub(crate) fn file_id(&self) -> Option<FileId> {
+        match self {
+            Self::File { file, .. } => Some(file.id),
+            _ => None,
+        }
     }
 
     pub(crate) fn to_bytes(&self) -> Zeroizing<Vec<u8>> {
@@ -81,6 +105,9 @@ impl Content {
     pub(crate) fn from_bytes(bytes: &[u8]) -> Option<Self> {
         match ciborium::from_reader(bytes).ok()? {
             Self::Reaction { emoji: Some(emoji), .. } if !is_emoji(&emoji) => Some(Self::Unknown),
+            Self::File { file, text, reply_to } => {
+                Some(Self::File { file: file.cleaned(), text, reply_to })
+            }
             content => Some(content),
         }
     }
@@ -109,7 +136,10 @@ fn is_emoji(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use messagerie_proto::Fixed;
+
     use super::*;
+    use crate::AttachmentKind;
 
     fn said(text: &str) -> Result<Content, Error> {
         Content::text(text, None)
@@ -163,6 +193,24 @@ mod tests {
         // Une app trafiquée envoie ce qu'elle veut.
         let forged = Content::Reaction { to, emoji: Some("insulte".to_owned()) };
         assert!(Content::from_bytes(&forged.to_bytes()) == Some(Content::Unknown));
+    }
+
+    #[test]
+    fn a_file_is_cleaned_both_ways() {
+        let kind = AttachmentKind::Voice { seconds: 3, bars: vec![0; 1_000] };
+        let (id, key) = (FileId::random(), Fixed::random());
+        let forged = Attachment { id, key, size: 10, name: "../a.mp3".to_owned(), kind };
+        let clean =
+            Attachment { name: "a.mp3".to_owned(), kind: AttachmentKind::File, ..forged.clone() };
+        let expected = |text: &str| Content::File {
+            file: clean.clone(),
+            text: text.to_owned(),
+            reply_to: None,
+        };
+        assert!(Content::file(forged.clone(), " \n", None) == Ok(expected("")));
+        assert!(Content::file(forged.clone(), " oui ", None) == Ok(expected("oui")));
+        let sent = Content::File { file: forged, text: "oui".to_owned(), reply_to: None };
+        assert!(Content::from_bytes(&sent.to_bytes()) == Some(expected("oui")));
     }
 
     #[test]

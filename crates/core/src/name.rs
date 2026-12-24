@@ -16,13 +16,13 @@ pub(crate) fn check(name: &str) -> Result<&str, Error> {
 }
 
 /// Ces caractères retournent le texte qui suit, y compris hors du nom.
-fn reverses_text(character: char) -> bool {
+pub(crate) fn reverses_text(character: char) -> bool {
     matches!(character, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Seuls, ils donneraient un nom qui paraît vide. Certains restent utiles au
 /// milieu d'un nom, par exemple dans les emojis composés.
-fn is_invisible(character: char) -> bool {
+pub(crate) fn is_invisible(character: char) -> bool {
     character.is_whitespace()
         || matches!(
             character,

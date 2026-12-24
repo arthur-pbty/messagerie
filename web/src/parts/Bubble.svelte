@@ -2,7 +2,7 @@
   import type { Message } from '../core/types.ts';
   import { timeOf } from '../lib/dates.ts';
   import { parts } from '../lib/links.ts';
-  import { text } from '../lib/messages.ts';
+  import { summary, text } from '../lib/messages.ts';
   import type { Shown } from '../lib/thread.svelte.ts';
   import Quote from './Quote.svelte';
   import Reactions from './Reactions.svelte';
@@ -48,7 +48,7 @@
   const touch = matchMedia('(pointer: coarse)').matches;
 
   const authorOf = ({ fromMe }: Message) => (fromMe ? text.conversation.me : friend);
-  const notice = $derived(message.kind === 'text' ? '' : text.message.notice[message.kind]);
+  const notice = $derived(message.kind === 'text' ? '' : summary(message));
   const time = $derived(last && message.at !== null ? timeOf(message.at) : '');
 
   function touched(event: MouseEvent & { currentTarget: Element }) {

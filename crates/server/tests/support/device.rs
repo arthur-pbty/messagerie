@@ -2,7 +2,7 @@
 //! regarde pas ce que contiennent les blocs : ici, ce sont des octets quelconques.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use messagerie_core::{Method, Request, Transport, login, register};
+use messagerie_core::{Method, Request, Response, Transport, login, register};
 use messagerie_proto::{AccountId, ConversationId, Fixed, MessageId};
 use serde_json::{Value, json};
 
@@ -45,19 +45,26 @@ impl Device {
 
     /// La réponse, ou le code de l'erreur.
     pub async fn ask(&self, method: Method, path: &str, body: Value) -> Result<Value, String> {
-        let answer = self.raw(method, path, body.to_string().into_bytes()).await?;
+        let answer = self.send(method, path, body.to_string().into_bytes(), false).await?;
         Ok(if answer.is_empty() { Value::Null } else { serde_json::from_slice(&answer).unwrap() })
     }
 
     /// Des octets quelconques, dans les deux sens.
     pub async fn raw(&self, method: Method, path: &str, body: Vec<u8>) -> Result<Vec<u8>, String> {
-        let request =
-            Request { method, path: path.to_owned(), token: Some(self.token.clone()), body };
-        let response = self.connection.send(request).await.unwrap();
-        match response.status {
-            200 | 204 => Ok(response.body),
-            _ => Err(super::code(&response.body)),
-        }
+        self.send(method, path, body, true).await
+    }
+
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Vec<u8>,
+        binary: bool,
+    ) -> Result<Vec<u8>, String> {
+        let (path, token) = (path.to_owned(), Some(self.token.clone()));
+        let response = self.connection.send(Request { method, path, token, body, binary }).await;
+        let Response { status, body } = response.unwrap();
+        if matches!(status, 200 | 204) { Ok(body) } else { Err(super::code(&body)) }
     }
 
     /// Il faut le mot de passe, donc une vraie app.

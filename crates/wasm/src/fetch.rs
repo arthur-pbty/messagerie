@@ -35,7 +35,8 @@ impl Transport for Fetch {
 
 async fn send(request: &Request, signal: &AbortSignal) -> Result<Response, JsValue> {
     let headers = Headers::new()?;
-    headers.set("content-type", "application/json")?;
+    let kind = if request.binary { "application/octet-stream" } else { "application/json" };
+    headers.set("content-type", kind)?;
     if let Some(token) = &request.token {
         headers.set("authorization", &format!("Bearer {token}"))?;
     }

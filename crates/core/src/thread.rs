@@ -30,7 +30,8 @@ pub(crate) struct Thread {
 pub(crate) struct Waiting {
     pub(crate) id: MessageId,
     pub(crate) content: Content,
-    pub(crate) refused: bool,
+    /// `Pending`, ou pourquoi il ne partira pas.
+    pub(crate) state: SendState,
 }
 
 impl Waiting {
@@ -39,8 +40,11 @@ impl Waiting {
         if self.content.about().is_some() {
             return None;
         }
-        let state = if self.refused { SendState::Refused } else { SendState::Pending };
-        Some(Message::new(self.id, true, Some(self.content.clone()), state))
+        Some(Message::new(self.id, true, Some(self.content.clone()), self.state))
+    }
+
+    pub(crate) fn is_pending(&self) -> bool {
+        self.state == SendState::Pending
     }
 
     pub(crate) fn change(&self) -> Option<Change> {
@@ -89,7 +93,7 @@ impl Thread {
     }
 
     pub(crate) fn is_waiting(&self) -> bool {
-        self.outbox.iter().any(|waiting| !waiting.refused)
+        self.outbox.iter().any(Waiting::is_pending)
     }
 
     /// Montre déjà les changements qui attendent de partir.

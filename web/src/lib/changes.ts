@@ -2,6 +2,15 @@
 
 import type { Change, Message } from '../core/types.ts';
 
+const DELETED = {
+  kind: 'deleted',
+  text: '',
+  file: null,
+  edited: false,
+  replyTo: null,
+  reactions: [] as Message['reactions'],
+} as const;
+
 /** On ne modifie et ne supprime que ce qu'on a écrit. */
 export function changed<M extends Message>(message: M, change: Change): M {
   if (message.id !== change.message || message.kind === 'deleted') return message;
@@ -15,6 +24,6 @@ export function changed<M extends Message>(message: M, change: Change): M {
   }
   if (message.fromMe !== fromMe) return message;
   return change.kind === 'edited'
-    ? { ...message, kind: 'text', text: change.text, edited: true }
-    : { ...message, kind: 'deleted', text: '', edited: false, replyTo: null, reactions: [] };
+    ? { ...message, kind: 'text', text: change.text, file: null, edited: true }
+    : { ...message, ...DELETED };
 }

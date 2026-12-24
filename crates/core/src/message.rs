@@ -6,10 +6,11 @@ use messagerie_proto::{
     AccountId, Bytes, ConversationId, MessageId,
     api::{AboutKind, Entry},
 };
+use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::{
-    Conversation, DeviceState,
+    Attachment, Conversation, DeviceState,
     content::Content,
     history::{HistoryKeys, Label, Place, open_copy, seal_copy},
 };
@@ -36,6 +37,11 @@ pub enum Body {
         text: String,
         edited: bool,
     },
+    File {
+        file: Attachment,
+        /// Une légende, souvent vide.
+        text: String,
+    },
     /// Supprimé pour tous.
     Deleted,
     /// Écrit par une app plus récente.
@@ -43,12 +49,14 @@ pub enum Body {
     Unreadable,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SendState {
     Sent,
     Pending,
     /// Vous n'étiez plus amis quand il est parti.
     Refused,
+    /// Son fichier n'est plus sur le serveur : il a attendu trop longtemps.
+    Lost,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -77,7 +85,7 @@ impl Change {
     /// `None` si ce contenu est un nouveau message.
     pub(crate) fn new(content: Content, from_me: bool) -> Option<Self> {
         let (message, what) = match content {
-            Content::Text { .. } | Content::Unknown => return None,
+            Content::Text { .. } | Content::File { .. } | Content::Unknown => return None,
             Content::Reaction { to, emoji } => (to, Changed::Reaction(emoji)),
             Content::Edit { to, text, .. } => (to, Changed::Edited(text)),
             Content::Deletion { to } => (to, Changed::Deleted),
@@ -122,6 +130,7 @@ impl Message {
             Some(Content::Text { text, reply_to }) => {
                 (Body::Text { text, edited: false }, reply_to)
             }
+            Some(Content::File { file, text, reply_to }) => (Body::File { file, text }, reply_to),
             Some(Content::Edit { to, text, reply_to }) if to == id => {
                 (Body::Text { text, edited: true }, reply_to)
             }

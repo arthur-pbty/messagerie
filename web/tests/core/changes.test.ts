@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { Change, Message, News } from '../../src/core/types.ts';
+import type { Attachment, Change, Message, News } from '../../src/core/types.ts';
 import type { Session } from '../../src/lib/session.svelte.ts';
 import { Thread } from '../../src/lib/thread.svelte.ts';
 
@@ -10,6 +10,7 @@ const said = (seq: number, more: Partial<Message> = {}): Message => ({
   at: 1_000 + seq,
   kind: 'text',
   text: `message ${seq}`,
+  file: null,
   edited: false,
   replyTo: null,
   reactions: [],
@@ -69,6 +70,13 @@ async function open(...messages: Message[]) {
   await thread.load();
   return { kept, thread };
 }
+
+test('a deleted photo leaves nothing on screen', async () => {
+  const file: Attachment = { id: 'f', key: 'k', size: 10, name: 'a.pdf', kind: 'file' };
+  const { thread } = await open(said(1, { kind: 'file', text: 'ma légende', file }));
+  heard(thread, { message: 'id-1', fromMe: false, kind: 'deleted' });
+  expect(thread.messages).toMatchObject([{ kind: 'deleted', text: '', file: null }]);
+});
 
 test('changes heard are shown at once', async () => {
   const { thread } = await open(said(1), said(2, { fromMe: true }));

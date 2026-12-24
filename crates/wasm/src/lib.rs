@@ -7,7 +7,10 @@ mod disk;
 mod fetch;
 mod shown;
 
-use messagerie_core::{Client, Draft, Error, Waiter};
+use js_sys::Uint8Array;
+use messagerie_core::{
+    Attachment, AttachmentKind, Client, Draft, Error, Transfers, Upload, Waiter,
+};
 use messagerie_proto::{ConversationId, MessageId};
 use serde::Deserialize;
 use serde_json::json;
@@ -179,12 +182,12 @@ impl Core {
         self.0.remove_friend(&conversation(&id)?).await.map_err(code)
     }
 
-    /// `draft` est `{ text, replyTo? }` en JSON. Rend le message en JSON, enregistré
+    /// `draft` est `{ text, file?, replyTo? }` en JSON. Rend le message en JSON, enregistré
     /// mais pas encore parti.
     pub async fn compose(&mut self, id: String, draft: String) -> Result<String, JsValue> {
-        let Written { text, reply_to } =
+        let Written { text, file, reply_to } =
             serde_json::from_str(&draft).map_err(|_| code(Error::InvalidMessage))?;
-        let draft = Draft { text, reply_to };
+        let draft = Draft { text, file, reply_to };
         let message = self.0.compose(&conversation(&id)?, draft).await.map_err(code)?;
         Ok(shown::message(&message).to_string())
     }
@@ -258,6 +261,18 @@ impl Core {
     pub fn waiter(&self, signal: AbortSignal) -> Option<News> {
         self.0.waiter(Fetch::Until(signal)).map(News)
     }
+
+    /// De quoi envoyer ou recevoir un fichier. `undefined` sans compte. `limit` dit,
+    /// avant chaque morceau, quand l'abandonner.
+    pub fn files(&self, limit: Limit) -> Option<Files> {
+        self.0.transfers(Fetch::Limited(limit)).map(Files)
+    }
+
+    /// `{ used, limit }` en JSON, en octets.
+    #[wasm_bindgen(js_name = storageUse)]
+    pub async fn storage_use(&mut self) -> Result<String, JsValue> {
+        Ok(json!(self.0.storage_use().await.map_err(code)?).to_string())
+    }
 }
 
 /// Une attente. Le reste de l'app peut servir pendant ce temps.
@@ -272,6 +287,73 @@ impl News {
     }
 }
 
+/// Un transfert. Le reste de l'app peut servir pendant ce temps.
+#[wasm_bindgen]
+pub struct Files(Transfers<Fetch>);
+
+#[wasm_bindgen]
+impl Files {
+    /// Réserve la place de `size` octets.
+    pub async fn send(self, id: String, size: f64) -> Result<Sending, JsValue> {
+        let upload = self.0.start(&conversation(&id)?, size as u64).await.map_err(code)?;
+        Ok(Sending { transfers: self.0, upload })
+    }
+
+    /// `file` est en JSON, comme dans un message.
+    pub fn receive(self, file: String) -> Result<Receiving, JsValue> {
+        let file = serde_json::from_str(&file).map_err(|_| code(Error::InvalidFile))?;
+        Ok(Receiving { transfers: self.0, file, place: 0 })
+    }
+}
+
+#[wasm_bindgen]
+pub struct Sending {
+    transfers: Transfers<Fetch>,
+    upload: Upload,
+}
+
+#[wasm_bindgen]
+impl Sending {
+    /// 1 Mio, sauf le dernier morceau. Après une coupure, c'est `resend` qu'il faut
+    /// appeler.
+    pub async fn push(&mut self, bytes: Vec<u8>) -> Result<(), JsValue> {
+        self.transfers.push(&mut self.upload, &bytes).await.map_err(code)
+    }
+
+    pub async fn resend(&mut self) -> Result<(), JsValue> {
+        self.transfers.resend(&mut self.upload).await.map_err(code)
+    }
+
+    /// `details` est le genre du fichier, en JSON. Rend le fichier en JSON, à joindre
+    /// à un message.
+    pub fn finish(self, name: String, details: String) -> Result<String, JsValue> {
+        let kind: AttachmentKind =
+            serde_json::from_str(&details).map_err(|_| code(Error::InvalidFile))?;
+        let file = self.upload.finish(&name, kind).map_err(code)?;
+        Ok(json!(file).to_string())
+    }
+}
+
+#[wasm_bindgen]
+pub struct Receiving {
+    transfers: Transfers<Fetch>,
+    file: Attachment,
+    place: u32,
+}
+
+#[wasm_bindgen]
+impl Receiving {
+    /// Le morceau suivant, ou `undefined` à la fin. À rappeler après une coupure.
+    pub async fn next(&mut self) -> Result<Option<Uint8Array>, JsValue> {
+        if self.place == self.file.chunks() {
+            return Ok(None);
+        }
+        let bytes = self.transfers.pull(&self.file, self.place).await.map_err(code)?;
+        self.place += 1;
+        Ok(Some(Uint8Array::from(bytes.as_slice())))
+    }
+}
+
 /// Le QR code d'un lien, en JSON : `true` pour un carré noir.
 #[wasm_bindgen]
 pub fn qr(link: &str) -> String {
@@ -283,6 +365,7 @@ pub fn qr(link: &str) -> String {
 #[serde(rename_all = "camelCase")]
 struct Written {
     text: String,
+    file: Option<Attachment>,
     reply_to: Option<MessageId>,
 }
 

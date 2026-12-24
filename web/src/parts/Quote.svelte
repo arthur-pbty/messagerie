@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Message } from '../core/types.ts';
-  import { text } from '../lib/messages.ts';
+  import { summary, text } from '../lib/messages.ts';
 
   let {
     message,
@@ -13,7 +13,7 @@
 
   const excerpt = $derived.by(() => {
     if (!message) return message === null ? text.message.lost : '';
-    return message.kind === 'text' ? message.text : text.message.notice[message.kind];
+    return summary(message);
   });
 </script>
 

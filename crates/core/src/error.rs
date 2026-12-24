@@ -37,6 +37,17 @@ pub enum Error {
     /// Supprimé entre-temps, peut-être depuis un autre appareil.
     #[error("message disparu")]
     MessageGone,
+    #[error("fichier de plus de 100 Mio")]
+    FileTooLarge,
+    /// Il a changé pendant l'envoi.
+    #[error("fichier incomplet ou modifié")]
+    InvalidFile,
+    /// Effacé avec son message, ou envoyé sans message depuis trop longtemps.
+    #[error("fichier disparu du serveur")]
+    FileGone,
+    /// Ce compte a envoyé trop de fichiers.
+    #[error("plus de place sur le serveur")]
+    StorageFull,
     #[error("trop d'essais")]
     RateLimited,
     #[error("serveur injoignable")]
@@ -68,6 +79,10 @@ impl Error {
             Self::SessionRevoked => "session_revoked",
             Self::Expired => "expired",
             Self::MessageGone => "message_gone",
+            Self::FileTooLarge => "file_too_large",
+            Self::InvalidFile => "invalid_file",
+            Self::FileGone => "file_gone",
+            Self::StorageFull => "storage_full",
             Self::RateLimited => "rate_limited",
             Self::Network => "network",
             Self::Server => "server",

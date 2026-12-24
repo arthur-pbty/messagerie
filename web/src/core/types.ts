@@ -22,6 +22,19 @@ export type Device = {
   verified: boolean;
 };
 
+/** Un fichier déjà envoyé, avec la clé pour l'ouvrir. `size` est en octets. */
+export type Attachment = { id: string; key: string; size: number; name: string } & Details;
+
+/** Comment montrer un fichier. */
+export type Details =
+  | { kind: 'image'; type: ImageType; width: number; height: number; preview: string }
+  | { kind: 'video'; width: number; height: number; preview: string }
+  /** `bars` : la hauteur de chaque barre du dessin, de 0 à 255. */
+  | { kind: 'voice'; seconds: number; bars: number[] }
+  | { kind: 'file' };
+
+export type ImageType = 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp';
+
 export type Reaction = { fromMe: boolean; emoji: string };
 
 export type Message = {
@@ -32,14 +45,18 @@ export type Message = {
   /** Secondes depuis 1970, à l'heure du serveur. */
   at: number | null;
   /** `deleted` : pour tous. `unknown` : écrit par une app plus récente. */
-  kind: 'text' | 'deleted' | 'unknown' | 'unreadable';
+  kind: 'text' | 'file' | 'deleted' | 'unknown' | 'unreadable';
+  /** Pour un fichier, une légende, souvent vide. */
   text: string;
+  /** Présent si `kind` vaut `file`. */
+  file: Attachment | null;
   edited: boolean;
   /** Le message auquel il répond. Il n'existe peut-être plus. */
   replyTo: string | null;
   /** Une par personne au plus, l'ami d'abord. */
   reactions: Reaction[];
-  state: 'sent' | 'pending' | 'refused';
+  /** `refused` : plus amis. `lost` : son fichier n'est plus sur le serveur. */
+  state: 'sent' | 'pending' | 'refused' | 'lost';
 };
 
 /** Ce que quelqu'un vient de faire à un message. `emoji: null` retire sa réaction. */
@@ -50,7 +67,7 @@ export type Change = { message: string; fromMe: boolean } & (
 );
 
 /** Un message à écrire. */
-export type Draft = { text: string; replyTo?: string };
+export type Draft = { text: string; file?: Attachment; replyTo?: string };
 
 export type Conversation = {
   id: string;
@@ -138,7 +155,7 @@ export interface Client {
   /** La dernière page, ou celle qui précède `before`, un `seq`. */
   messages(id: string, before?: number): Promise<{ messages: Message[]; more: boolean }>;
   markRead(id: string): Promise<void>;
-  /** Efface un message refusé. */
+  /** Efface un message qui ne partira pas. */
   discard(id: string, message: string): Promise<void>;
 
   /** Ce qui est arrivé avant cet appel est rendu aussitôt. */

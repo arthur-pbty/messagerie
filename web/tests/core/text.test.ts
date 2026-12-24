@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import { draw, tiles } from '../../src/lib/lining.ts';
 import { dayOf, shortDate } from '../../src/lib/dates.ts';
-import { lastSeen, messageFor } from '../../src/lib/messages.ts';
+import type { Details, Message } from '../../src/core/types.ts';
+import { lastSeen, messageFor, summary } from '../../src/lib/messages.ts';
 
 /** Les valeurs de `Error::code` en Rust, et les deux que le navigateur ajoute. */
 const CODES = [
@@ -14,6 +15,10 @@ const CODES = [
   'invalid_recovery_code',
   'invalid_message',
   'message_gone',
+  'file_too_large',
+  'invalid_file',
+  'file_gone',
+  'storage_full',
   'expired_invitation',
   'own_invitation',
   'already_friends',
@@ -55,6 +60,20 @@ test.each([
   [800 * 86_400, 'Utilisé il y a 2 ans'],
 ])('last use is easy to read: %i seconds ago', (seconds, sentence) => {
   expect(lastSeen(1_800_000_000 - seconds, 1_800_000_000)).toBe(sentence);
+});
+
+test.each<[Details, string]>([
+  [{ kind: 'image', type: 'image/png', width: 1, height: 1, preview: '' }, 'Photo'],
+  [{ kind: 'video', width: 1, height: 1, preview: '' }, 'Vidéo'],
+  [{ kind: 'voice', seconds: 3, bars: [] }, 'Message vocal'],
+  [{ kind: 'file' }, 'facture.pdf'],
+])('a file is told in a few words: %o', (details, told) => {
+  const file = { id: 'f', key: 'k', size: 10, name: 'facture.pdf', ...details };
+  const message = { kind: 'file', text: '', file } as Message;
+  expect(summary(message)).toBe(told);
+  expect(summary({ ...message, text: 'pour toi' })).toBe(`${told} : pour toi`);
+  expect(summary({ ...message, kind: 'text', text: 'oui', file: null })).toBe('oui');
+  expect(summary({ ...message, kind: 'deleted', file: null })).toBe('Message supprimé');
 });
 
 test('each ID draws its own lining', () => {
