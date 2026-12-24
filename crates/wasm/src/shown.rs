@@ -1,7 +1,8 @@
 //! Ce que `web/src/core/types.ts` décrit, en JSON.
 
 use messagerie_core::{
-    Body, Change, Changed, Conversation, Invited, Message, SendState, Status, Update,
+    Body, Change, Changed, Conversation, Heard, Invited, Message, Outcome, SendState, Status,
+    Update,
 };
 use messagerie_proto::ConversationId;
 use serde_json::{Value, json};
@@ -43,7 +44,14 @@ pub fn message(message: &Message) -> Value {
         _ => None,
     };
     let call = match &message.body {
-        Body::Call { video, outcome } => Some(json!({ "video": video, "outcome": outcome })),
+        Body::Call { video, outcome } => {
+            let (outcome, seconds) = match outcome {
+                Outcome::Missed => ("missed", 0),
+                Outcome::Declined => ("declined", 0),
+                Outcome::Answered { seconds } => ("answered", *seconds),
+            };
+            Some(json!({ "video": video, "outcome": outcome, "seconds": seconds }))
+        }
         _ => None,
     };
     let reactions = message.reactions.iter();
@@ -82,6 +90,17 @@ fn change(conversation: &ConversationId, change: &Change) -> Value {
     shown["message"] = json!(message);
     shown["fromMe"] = json!(from_me);
     json!({ "conversation": conversation, "change": shown })
+}
+
+pub fn heard(heard: &Heard) -> Value {
+    let Heard { conversation, call, from_me, device, signal } = heard;
+    json!({
+        "conversation": conversation,
+        "call": call,
+        "fromMe": from_me,
+        "device": device,
+        "signal": signal,
+    })
 }
 
 pub fn update(update: &Update) -> Value {

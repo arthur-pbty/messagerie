@@ -23,10 +23,10 @@ impl<T: Transport> Waiter<T> {
 
     /// Rend la main dès qu'il y a du nouveau, ou au bout de 25 secondes. Dans les
     /// deux cas, et si l'appareil a été déconnecté, `Client::sync` puis
-    /// `Client::signals` diront la suite.
-    pub async fn wait(&self) -> Result<(), Error> {
+    /// `Client::signals` diront la suite. Rend `true` si un signal d'appel attend.
+    pub async fn wait(&self) -> Result<bool, Error> {
         let path = format!("/v1/wait?since={}&heard={}", self.version, self.heard);
-        let Latest { .. } = with_token(&self.transport, &self.token).get(&path).await?;
-        Ok(())
+        let latest: Latest = with_token(&self.transport, &self.token).get(&path).await?;
+        Ok(latest.signal != self.heard)
     }
 }

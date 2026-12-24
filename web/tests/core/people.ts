@@ -53,12 +53,14 @@ export class Screen {
   news: News | undefined;
   readonly received: string[] = [];
   readonly changes: News['changes'] = [];
+  readonly signals: News['signals'] = [];
 
   constructor(client: Client) {
     client.onNews((news) => {
       this.news = news;
       this.received.push(...news.messages.map(({ message }) => message.text));
       this.changes.push(...news.changes);
+      this.signals.push(...news.signals);
     });
   }
 

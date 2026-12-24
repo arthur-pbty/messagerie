@@ -59,11 +59,13 @@ export type Message = {
   /** Secondes depuis 1970, à l'heure du serveur. */
   at: number | null;
   /** `deleted` : pour tous. `unknown` : écrit par une app plus récente. */
-  kind: 'text' | 'file' | 'deleted' | 'unknown' | 'unreadable';
+  kind: 'text' | 'file' | 'call' | 'deleted' | 'unknown' | 'unreadable';
   /** Pour un fichier, une légende, souvent vide. */
   text: string;
   /** Présent si `kind` vaut `file`. */
   file: Attachment | null;
+  /** Présent si `kind` vaut `call`. L'auteur du message est celui qui a appelé. */
+  call: CallEnd | null;
   edited: boolean;
   /** Le message auquel il répond. Il n'existe peut-être plus. */
   replyTo: string | null;
@@ -83,6 +85,48 @@ export type Change = { message: string; fromMe: boolean } & (
   | { kind: 'edited'; text: string }
   | { kind: 'deleted' }
 );
+
+/** `seconds` vaut 0 si personne n'a répondu. */
+export type CallEnd = {
+  video: boolean;
+  outcome: 'missed' | 'declined' | 'answered';
+  seconds: number;
+};
+
+/** L'appel que cet appareil a lancé, au cas où la page se fermerait. En secondes. */
+export type KeptCall = {
+  conversation: string;
+  call: string;
+  video: boolean;
+  /** `null` : personne n'a encore répondu. */
+  answeredAt: number | null;
+  /** La dernière fois que l'appel allait bien. */
+  lastSeen: number;
+};
+
+/** Ce que deux apps se disent pour s'appeler. `sdp` décrit leur liaison. */
+export type CallSignal =
+  | { kind: 'ring'; video: boolean; sdp: string }
+  | { kind: 'accept'; sdp: string }
+  /** De l'appelant : c'est cet appareil qui a répondu le premier. */
+  | { kind: 'taken'; device: string }
+  | { kind: 'decline' }
+  | { kind: 'busy' }
+  | { kind: 'end' }
+  /** Le réseau a changé : la liaison est à refaire. */
+  | { kind: 'restart'; sdp: string }
+  | { kind: 'restarted'; sdp: string };
+
+/** Un signal reçu. Le noyau a vérifié qui l'a envoyé. */
+export type Heard = {
+  conversation: string;
+  /** Le numéro de l'appel, que portera aussi sa ligne dans la discussion. */
+  call: string;
+  /** D'un autre de nos appareils. */
+  fromMe: boolean;
+  device: string;
+  signal: CallSignal;
+};
 
 /** Un message à écrire. `at` : quand il doit partir, en secondes depuis 1970. */
 export type Draft = { text: string; file?: Attachment; replyTo?: string; at?: number };
@@ -118,6 +162,8 @@ export type News = {
   changes: { conversation: string; change: Change }[];
   /** Les discussions à relire avec `messages`. */
   reload: string[];
+  /** Dans l'ordre. */
+  signals: Heard[];
   /** `false` : le serveur ne répond plus. L'app réessaie toute seule. */
   online: boolean;
 };
@@ -209,6 +255,15 @@ export interface Client {
   reschedule(id: string, message: string, draft: Draft): Promise<void>;
   /** `message_gone` s'il est déjà parti. */
   unschedule(id: string, message: string): Promise<void>;
+
+  /** Le dit à tous les appareils des deux comptes, sauf celui-ci. */
+  signal(id: string, call: string, signal: CallSignal): Promise<void>;
+  /** Par où passer si les deux appareils ne se joignent pas directement. */
+  relay(): Promise<RTCIceServer[]>;
+  /** Écrit la ligne d'un appel que nous avons passé. La redire ne la double pas. */
+  logCall(id: string, call: string, ended: CallEnd): Promise<void>;
+  /** Si la page se ferme avant `null`, la ligne sera écrite à l'ouverture suivante. */
+  keepCall(kept: KeptCall | null): Promise<void>;
 
   /** Efface un message qui ne partira pas. */
   discard(id: string, message: string): Promise<void>;

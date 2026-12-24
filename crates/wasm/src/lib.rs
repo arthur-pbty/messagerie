@@ -9,7 +9,7 @@ mod shown;
 
 use js_sys::Uint8Array;
 use messagerie_core::{
-    Attachment, AttachmentKind, Client, Draft, Error, Transfers, Upload, Waiter,
+    Attachment, AttachmentKind, Client, Draft, Error, Outcome, Transfers, Upload, Waiter,
 };
 use messagerie_proto::{ConversationId, MessageId};
 use serde::Deserialize;
@@ -294,6 +294,48 @@ impl Core {
         self.0.transfers(Fetch::Limited(limit)).map(Files)
     }
 
+    /// `signal` est en JSON.
+    pub async fn signal(
+        &mut self,
+        id: String,
+        call: String,
+        signal: String,
+    ) -> Result<(), JsValue> {
+        let signal = serde_json::from_str(&signal).map_err(|_| code(Error::InvalidMessage))?;
+        self.0.signal(&conversation(&id)?, &message(&call)?, signal).await.map_err(code)
+    }
+
+    /// Ce qui a été entendu depuis la dernière fois, en JSON.
+    pub async fn signals(&mut self) -> Result<String, JsValue> {
+        let heard = self.0.signals().await.map_err(code)?;
+        Ok(json!(heard.iter().map(shown::heard).collect::<Vec<_>>()).to_string())
+    }
+
+    /// Des `RTCIceServer` en JSON.
+    pub async fn relay(&mut self) -> Result<String, JsValue> {
+        let relay = self.0.relay().await.map_err(code)?;
+        let servers = if relay.urls.is_empty() { vec![] } else { vec![relay] };
+        Ok(json!(servers).to_string())
+    }
+
+    /// `ended` est `{ video, outcome, seconds }` en JSON.
+    #[wasm_bindgen(js_name = logCall)]
+    pub async fn log_call(
+        &mut self,
+        id: String,
+        call: String,
+        ended: String,
+    ) -> Result<(), JsValue> {
+        let Ended { video, outcome, seconds } =
+            serde_json::from_str(&ended).map_err(|_| code(Error::InvalidMessage))?;
+        let outcome = match outcome {
+            How::Missed => Outcome::Missed,
+            How::Declined => Outcome::Declined,
+            How::Answered => Outcome::Answered { seconds },
+        };
+        self.0.log_call(&conversation(&id)?, message(&call)?, video, outcome).await.map_err(code)
+    }
+
     /// `{ used, limit }` en JSON, en octets.
     #[wasm_bindgen(js_name = storageUse)]
     pub async fn storage_use(&mut self) -> Result<String, JsValue> {
@@ -307,8 +349,8 @@ pub struct News(Waiter<Fetch>);
 
 #[wasm_bindgen]
 impl News {
-    /// Rend la main quand il faut rappeler `sync`.
-    pub async fn wait(self) -> Result<(), JsValue> {
+    /// Rend la main quand il faut rappeler `sync`, puis `signals` si c'est `true`.
+    pub async fn wait(self) -> Result<bool, JsValue> {
         self.0.wait().await.map_err(code)
     }
 }
@@ -394,6 +436,22 @@ struct Written {
     file: Option<Attachment>,
     reply_to: Option<MessageId>,
     at: Option<i64>,
+}
+
+/// Un appel terminé.
+#[derive(Deserialize)]
+struct Ended {
+    video: bool,
+    outcome: How,
+    seconds: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum How {
+    Missed,
+    Declined,
+    Answered,
 }
 
 fn written(draft: &str) -> Result<Draft, JsValue> {

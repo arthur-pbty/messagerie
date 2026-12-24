@@ -11,6 +11,7 @@ const received = (seq: number): Message => ({
   kind: 'text',
   text: `message ${seq}`,
   file: null,
+  call: null,
   edited: false,
   replyTo: null,
   reactions: [],
@@ -24,6 +25,7 @@ const news = (change: Partial<News>): News => ({
   messages: [],
   changes: [],
   reload: [],
+  signals: [],
   ...change,
 });
 

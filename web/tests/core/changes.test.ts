@@ -11,6 +11,7 @@ const said = (seq: number, more: Partial<Message> = {}): Message => ({
   kind: 'text',
   text: `message ${seq}`,
   file: null,
+  call: null,
   edited: false,
   replyTo: null,
   reactions: [],
@@ -25,6 +26,7 @@ const heard = (thread: Thread, ...changes: Change[]) =>
     messages: [],
     changes: changes.map((change) => ({ conversation: 'zoé', change })),
     reload: [],
+    signals: [],
     online: true,
   } satisfies News);
 
