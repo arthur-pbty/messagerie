@@ -357,7 +357,7 @@ async fn the_server_learns_nothing() {
     let journal = Journal::start();
     let server = TestServer::start();
     let (mut lea, mut zoe, id) = friends(&server).await;
-    they_can_talk(&mut lea, &mut zoe, &id, "Le code du portail est 4271").await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Le code du portail est 4271803655").await;
 
     let mut seen = Vec::new();
     let mut tokens = Vec::new();
@@ -370,7 +370,8 @@ async fn the_server_learns_nothing() {
     for file in ["messagerie.db", "messagerie.db-wal"] {
         seen.extend(fs::read(server.data_dir.path().join(file)).unwrap());
     }
-    for secret in ["portail", "4271", "Léa", "Zoé"] {
+    // Plus court, le code finirait par apparaître par hasard dans ce qui est chiffré.
+    for secret in ["portail", "4271803655", "Léa", "Zoé"] {
         assert!(!seen.windows(secret.len()).any(|bytes| bytes == secret.as_bytes()), "{secret}");
     }
     let journal = journal.text();
