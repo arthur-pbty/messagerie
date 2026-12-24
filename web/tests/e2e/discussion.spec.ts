@@ -3,8 +3,10 @@ import type { AddressInfo } from 'node:net';
 import { expect, test, type Locator, type Page } from './site.ts';
 import {
   PASSWORD,
+  act,
   befriend,
   button,
+  choice,
   field,
   fits,
   heading,
@@ -13,30 +15,15 @@ import {
   log,
   logIn,
   meet,
+  menu,
+  message,
+  openMenu,
   phone,
   say,
   tabTo,
 } from './steps.ts';
 
 const SOON = { timeout: 3_000 };
-
-/** Le message lui-même, pas ceux qui le citent. */
-const message = (page: Page, text: string) =>
-  log(page).locator('.message').filter({ has: page.locator('.said', { hasText: text }) });
-const menu = (page: Page) => page.getByRole('dialog');
-const choice = (page: Page, name: string) => menu(page).getByRole('button', { name, exact: true });
-
-async function openMenu(page: Page, text: string): Promise<void> {
-  const target = message(page, text).last();
-  await target.hover();
-  await target.getByRole('button', { name: 'Actions' }).click();
-  await expect(menu(page)).toBeVisible();
-}
-
-async function act(page: Page, text: string, name: string): Promise<void> {
-  await openMenu(page, text);
-  await choice(page, name).click();
-}
 
 async function received(page: Page, text: string): Promise<Locator> {
   const found = message(page, text).last();

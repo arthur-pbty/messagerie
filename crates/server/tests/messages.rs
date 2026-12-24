@@ -104,6 +104,18 @@ async fn the_server_learns_nothing() {
     let (mut lea, mut zoe, id) = friends(&server).await;
     they_can_talk(&mut lea, &mut zoe, &id, "Le code du portail est 4271803655").await;
 
+    let door = lea.find(&id, "Le code du portail est 4271803655, ça va ?");
+    zoe.react(&id, door, Some("👩‍🚀")).await;
+    zoe.reply(&id, "Et le parapluie ?", Some(door)).await;
+    lea.edit(&id, door, "Le digicode est 9031746528").await;
+    let at = Some(server.clock.now() + 60);
+    lea.app.compose(&id, Draft { at, ..Draft::from("Joyeux anniversaire") }).await.unwrap();
+    settle(&mut [&mut lea, &mut zoe]).await;
+    server.clock.advance(60);
+    server.release().await;
+    settle(&mut [&mut lea, &mut zoe]).await;
+    assert_eq!(zoe.texts(&id).last().unwrap(), "< Joyeux anniversaire");
+
     let mut seen = Vec::new();
     let mut tokens = Vec::new();
     for phone in [&lea, &zoe] {
@@ -116,8 +128,22 @@ async fn the_server_learns_nothing() {
         seen.extend(fs::read(server.data_dir.path().join(file)).unwrap());
     }
     // Plus court, le code finirait par apparaître par hasard dans ce qui est chiffré.
-    for secret in ["portail", "4271803655", "Léa", "Zoé"] {
-        assert!(!seen.windows(secret.len()).any(|bytes| bytes == secret.as_bytes()), "{secret}");
+    let secrets = [
+        "portail",
+        "4271803655",
+        "👩‍🚀",
+        "parapluie",
+        "digicode",
+        "9031746528",
+        "Joyeux",
+        "anniversaire",
+        "Léa",
+        "Zoé",
+    ];
+    let readable = |text: &str| seen.windows(text.len()).any(|bytes| bytes == text.as_bytes());
+    assert!(readable("INSERT") || readable("CREATE TABLE"), "la preuve qu'on lit bien la base");
+    for secret in secrets {
+        assert!(!readable(secret), "{secret}");
     }
     let journal = journal.text();
     let ids = [lea.account().to_string(), zoe.account().to_string(), id.to_string()];

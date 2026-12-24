@@ -17,12 +17,13 @@ export async function freeAddress(): Promise<string> {
   return `127.0.0.1:${port}`;
 }
 
-/** Rend de quoi l'arrêter. */
+/** Rend de quoi l'arrêter. Ses données sont jetées avec lui, sauf si leur dossier est donné. */
 export async function startServer(
   address: string,
   settings: Record<string, string> = {},
 ): Promise<() => Promise<void>> {
-  const data = await mkdtemp(join(tmpdir(), 'messagerie-'));
+  const { MESSAGERIE_DATA: kept } = settings;
+  const data = kept ?? (await mkdtemp(join(tmpdir(), 'messagerie-')));
   const server = spawn('cargo', ['run', '--quiet', '--package', 'messagerie-server'], {
     env: { ...process.env, ...settings, MESSAGERIE_DATA: data, MESSAGERIE_LISTEN: address },
     stdio: 'inherit',
@@ -32,7 +33,7 @@ export async function startServer(
   return async () => {
     server.kill();
     await stopped;
-    await rm(data, { recursive: true });
+    if (!kept) await rm(data, { recursive: true });
   };
 }
 

@@ -6,9 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { freeAddress, startServer } from '../server.ts';
 import { expect, test, type Locator, type Page } from './site.ts';
 import {
+  type Payload,
   PASSWORD,
   befriend,
   button,
+  choose,
   field,
   fits,
   join,
@@ -16,47 +18,19 @@ import {
   log,
   logIn,
   meet,
+  messages,
   openAccount,
   phone,
+  photo,
   say,
   tabTo,
 } from './steps.ts';
-
-type Payload = { name: string; mimeType: string; buffer: Buffer };
 
 const SOON = { timeout: 5_000 };
 const FILES = '**/v1/files/**';
 const SERVER = '**/v1/**';
 
-/** Une vraie photo, dessinée par le navigateur. */
-async function photo(page: Page, name: string, width: number, height: number): Promise<Payload> {
-  const base64 = await page.evaluate(
-    async ([width, height]) => {
-      const canvas = new OffscreenCanvas(width, height);
-      const context = canvas.getContext('2d')!;
-      const colors = context.createLinearGradient(0, 0, width, height);
-      colors.addColorStop(0, '#f2a541');
-      colors.addColorStop(1, '#0b6e8a');
-      context.fillStyle = colors;
-      context.fillRect(0, 0, width, height);
-      const blob = await canvas.convertToBlob({ type: 'image/jpeg' });
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
-    },
-    [width, height] as const,
-  );
-  return { name, mimeType: 'image/jpeg', buffer: Buffer.from(base64, 'base64') };
-}
-
-async function choose(page: Page, from: string, files: Payload[] | string): Promise<void> {
-  await button(page, 'Joindre').click();
-  const choosing = page.waitForEvent('filechooser');
-  await button(page, from).click();
-  await (await choosing).setFiles(files);
-}
-
 const chosen = (page: Page) => page.getByRole('list', { name: 'À envoyer' }).getByRole('listitem');
-const messages = (page: Page) => log(page).locator('.message');
 const opener = (page: Page) => button(page, 'Ouvrir la photo');
 const viewer = (page: Page) => page.getByRole('dialog', { name: 'Photo' });
 

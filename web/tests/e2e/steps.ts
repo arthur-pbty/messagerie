@@ -67,6 +67,69 @@ export async function say(page: Page, text: string): Promise<void> {
 }
 
 export const log = (page: Page) => page.getByRole('log');
+export const messages = (page: Page) => log(page).locator('.message');
+/** Le message lui-même, pas ceux qui le citent. */
+export const message = (page: Page, text: string) =>
+  messages(page).filter({ has: page.locator('.said', { hasText: text }) });
+
+export const menu = (page: Page) => page.getByRole('dialog');
+export const choice = (page: Page, name: string) =>
+  menu(page).getByRole('button', { name, exact: true });
+
+export async function openMenu(page: Page, text: string): Promise<void> {
+  const target = message(page, text).last();
+  await target.hover();
+  await target.getByRole('button', { name: 'Actions' }).click();
+  await expect(menu(page)).toBeVisible();
+}
+
+/** Choisit une action dans le menu d'un message. */
+export async function act(page: Page, text: string, name: string): Promise<void> {
+  await openMenu(page, text);
+  await choice(page, name).click();
+}
+
+export type Payload = { name: string; mimeType: string; buffer: Buffer };
+
+/** Une vraie photo, dessinée par le navigateur. Avec du grain, elle pèse son poids. */
+export async function photo(
+  page: Page,
+  name: string,
+  width: number,
+  height: number,
+  grain = 0,
+): Promise<Payload> {
+  const base64 = await page.evaluate(
+    async ([width, height, grain]) => {
+      const canvas = new OffscreenCanvas(width, height);
+      const context = canvas.getContext('2d')!;
+      const colors = context.createLinearGradient(0, 0, width, height);
+      colors.addColorStop(0, '#f2a541');
+      colors.addColorStop(1, '#0b6e8a');
+      context.fillStyle = colors;
+      context.fillRect(0, 0, width, height);
+      if (grain > 0) {
+        const picture = context.getImageData(0, 0, width, height);
+        const { data } = picture;
+        for (let i = 0; i < data.length; i++) data[i]! += grain * (Math.random() - 0.5);
+        context.putImageData(picture, 0, 0);
+      }
+      const blob = await canvas.convertToBlob({ type: 'image/jpeg' });
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
+    },
+    [width, height, grain] as const,
+  );
+  return { name, mimeType: 'image/jpeg', buffer: Buffer.from(base64, 'base64') };
+}
+
+/** Choisit des fichiers avec « Joindre ». */
+export async function choose(page: Page, from: string, files: Payload[] | string): Promise<void> {
+  await button(page, 'Joindre').click();
+  const choosing = page.waitForEvent('filechooser');
+  await button(page, from).click();
+  await (await choosing).setFiles(files);
+}
 
 export async function toWriteDown(page: Page): Promise<{ id: string; code: string }> {
   await expect(heading(page, 'Note ton ID et ton code de secours')).toBeVisible();

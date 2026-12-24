@@ -1,9 +1,8 @@
 import type { BrowserContext } from '@playwright/test';
 import { expect, test, type Locator, type Page } from './site.ts';
-import { button, field, fits, link, log, meet, tabTo } from './steps.ts';
+import { button, field, fits, link, meet, messages, tabTo } from './steps.ts';
 
 const SOON = { timeout: 5_000 };
-const messages = (page: Page) => log(page).locator('.message');
 const listen = (page: Page) => messages(page).getByRole('button', { name: 'Écouter' });
 const slider = (page: Page) => messages(page).getByRole('slider', { name: 'Avancer' });
 const timer = (page: Page) => page.getByRole('timer');

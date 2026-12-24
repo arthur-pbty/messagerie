@@ -4,6 +4,7 @@ import {
   atHome,
   befriend,
   button,
+  choose as attach,
   field,
   fits,
   heading,
@@ -12,6 +13,8 @@ import {
   log,
   logIn,
   meet,
+  messages,
+  photo,
   tabTo,
 } from './steps.ts';
 
@@ -19,7 +22,6 @@ const SERVER = '**/v1/**';
 /** Le temps qu'un message programmé arrive, une fois son heure venue. */
 const SOON = { timeout: 5_000 };
 
-const messages = (page: Page) => log(page).locator('.message');
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Programmer' });
 const when = (page: Page) => dialog(page).getByLabel('Date et heure');
 const planned = (page: Page) => page.getByRole('region', { name: 'Messages programmés' });
@@ -182,26 +184,9 @@ test('a past hour is refused', async ({ page, otherPage }) => {
   await expect(page.getByRole('link', { name: /programmé/ })).toHaveCount(0);
 });
 
-/** Une petite image, en couleurs. */
-async function picture(page: Page): Promise<Buffer> {
-  const base64 = await page.evaluate(async () => {
-    const canvas = new OffscreenCanvas(300, 200);
-    const context = canvas.getContext('2d')!;
-    context.fillStyle = '#0b6e8a';
-    context.fillRect(0, 0, 300, 200);
-    const blob = await canvas.convertToBlob({ type: 'image/jpeg' });
-    return btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
-  });
-  return Buffer.from(base64, 'base64');
-}
-
 async function choose(page: Page, names: string[]): Promise<void> {
-  const buffer = await picture(page);
-  await button(page, 'Joindre').click();
-  const choosing = page.waitForEvent('filechooser');
-  await button(page, 'Photo ou vidéo').click();
-  const files = names.map((name) => ({ name, mimeType: 'image/jpeg', buffer }));
-  await (await choosing).setFiles(files);
+  const files = await Promise.all(names.map((name) => photo(page, name, 300, 200)));
+  await attach(page, 'Photo ou vidéo', files);
   const chosen = page.getByRole('list', { name: 'À envoyer' }).getByRole('listitem');
   await expect(chosen).toHaveCount(names.length);
 }
