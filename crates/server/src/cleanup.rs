@@ -23,6 +23,8 @@ pub fn run(db: &mut Connection, now: i64) -> rusqlite::Result<()> {
             "DELETE FROM files WHERE message_id IS NULL AND created_at <= ?1",
             now - UNSENT_FILE_SECONDS,
         ),
+        // Aucun appareil encore connecté ne peut plus le déposer.
+        ("DELETE FROM scheduled WHERE state = 'cancelled' AND at <= ?1", now - FORGOTTEN_SECONDS),
     ] {
         transaction.execute(sql, [limit])?;
     }

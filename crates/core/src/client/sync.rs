@@ -5,7 +5,7 @@ use messagerie_proto::{
     Bytes, ConversationId, DeviceId, MessageId,
     api::{
         ChangeAccepted, ChangeKind, Entries, Entry, EntryKind, ErrorCode, GroupState,
-        MessageAccepted, NewChange, NewMessage, Status,
+        MessageAccepted, NewChange, NewMessage, NewScheduled, Status,
     },
 };
 use serde_bytes::ByteBuf;
@@ -63,7 +63,7 @@ impl<T: Transport, S: Storage> Client<T, S> {
         }
         self.forget_if_revoked(done).await?;
         let mut update = std::mem::take(&mut self.friends.update);
-        update.more = !self.friends.todo.is_empty();
+        update.more = !self.friends.todo.is_empty() || self.friends.outdated;
         Ok(update)
     }
 
@@ -77,7 +77,7 @@ impl<T: Transport, S: Storage> Client<T, S> {
 
     async fn exchange(&mut self, id: &ConversationId) -> Result<(), Error> {
         let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
-        let Friends { conversations, update, .. } = &mut self.friends;
+        let Friends { conversations, outdated, update, .. } = &mut self.friends;
         let Some(conversation) = conversations.get_mut(id) else { return Ok(()) };
         let thread = Thread::load(&self.storage, state, id).await?;
         let mut exchange = Exchange {
@@ -87,6 +87,7 @@ impl<T: Transport, S: Storage> Client<T, S> {
             people: conversation.people(state),
             copies: Copies::of(state, conversation),
             conversation,
+            outdated,
             update,
             group: thread.group.as_ref().and_then(|group| Group::from_bytes(group)),
             thread,
@@ -115,6 +116,7 @@ struct Exchange<'a, S> {
     people: [Person; 2],
     copies: Copies,
     conversation: &'a mut Conversation,
+    outdated: &'a mut bool,
     update: &'a mut Update,
     thread: Thread,
     group: Option<Group>,
@@ -166,6 +168,7 @@ impl<S: Storage> Exchange<'_, S> {
     }
 
     async fn attempt(&mut self) -> Result<(), Stop> {
+        self.deposit().await?;
         if self.group.is_none() {
             self.enter().await?;
         }
@@ -176,6 +179,39 @@ impl<S: Storage> Exchange<'_, S> {
             return Ok(());
         }
         self.send(&gone).await
+    }
+
+    /// Confie au serveur les messages programmés. Les clés du groupe n'y servent pas :
+    /// elles auront changé quand ils partiront.
+    async fn deposit(&mut self) -> Result<(), Failed> {
+        while self.is_friend()
+            && let Some(Waiting { id, content, at: Some(at), .. }) = self.thread.next(true).cloned()
+        {
+            let copies = self.copies.seal(id, &content).ok_or(Failed::Unreadable)?;
+            let file = content.file_id();
+            let new = NewScheduled { message_id: id, at, copies, file, replaces: false };
+            match self.server.post(&self.path("scheduled"), &new).await {
+                // Parti ou annulé, si une réponse s'était perdue.
+                Ok(()) | Err(Failed::Refused(ErrorCode::MessageGone)) => {
+                    self.thread.forget(&id);
+                    self.changed = true;
+                    self.reload();
+                    // Sans disque, il sera déposé à nouveau, sans effet : plus tard.
+                    if !self.save().await {
+                        return Ok(());
+                    }
+                    *self.outdated = true;
+                }
+                Err(Failed::Refused(ErrorCode::FileGone)) => {
+                    self.stop(SendState::Lost, |other| other.id == id);
+                }
+                Err(Failed::Refused(ErrorCode::InvalidRequest)) => {
+                    self.stop(SendState::Refused, |other| other.id == id);
+                }
+                Err(failed) => return Err(failed),
+            }
+        }
+        Ok(())
     }
 
     fn is_friend(&self) -> bool {
@@ -290,7 +326,7 @@ impl<S: Storage> Exchange<'_, S> {
     fn read_message(&mut self, entry: &Entry, id: MessageId) -> bool {
         let from_me = entry.from == self.state.account_id;
         if from_me {
-            self.thread.outbox.retain(|waiting| waiting.id != id);
+            self.thread.forget(&id);
         }
         let from_here = self.is_from_here(entry);
         let mut content = None;
@@ -351,7 +387,7 @@ impl<S: Storage> Exchange<'_, S> {
         } else if self.thread.is_waiting() {
             self.renew(gone).await?;
         }
-        while let Some(waiting) = self.next_waiting() {
+        while let Some(waiting) = self.thread.next(false).cloned() {
             let Some(group) = &mut self.group else { return Ok(()) };
             let content = waiting.content.to_bytes();
             let Ok(mls) = group.encrypt(self.state, &waiting.id, &content) else {
@@ -375,7 +411,7 @@ impl<S: Storage> Exchange<'_, S> {
                 Err(Failed::Refused(ErrorCode::MessageGone | ErrorCode::InvalidRequest))
                     if message.about.is_some() =>
                 {
-                    self.thread.outbox.retain(|other| other.id != waiting.id);
+                    self.thread.forget(&waiting.id);
                     self.changed = true;
                     self.reload();
                 }
@@ -386,10 +422,6 @@ impl<S: Storage> Exchange<'_, S> {
             }
         }
         Ok(())
-    }
-
-    fn next_waiting(&self) -> Option<Waiting> {
-        self.thread.outbox.iter().find(|waiting| waiting.is_pending()).cloned()
     }
 
     /// Exclut les appareils déconnectés avant de leur écrire, et renouvelle de
@@ -406,7 +438,7 @@ impl<S: Storage> Exchange<'_, S> {
     }
 
     fn sent(&mut self, waiting: Waiting, MessageAccepted { seq, at }: MessageAccepted) {
-        self.thread.outbox.retain(|other| other.id != waiting.id);
+        self.thread.forget(&waiting.id);
         // Sinon, quelqu'un d'autre a écrit juste avant : on relira les deux.
         if seq == self.thread.seq + 1 {
             self.thread.seq = seq;
@@ -426,16 +458,23 @@ impl<S: Storage> Exchange<'_, S> {
             self.changed = true;
             self.reload();
         }
+        self.stop(SendState::Missed, Waiting::is_scheduled);
         self.stop(SendState::Refused, |_| true);
     }
 
     /// Ceux-là ne partiront pas, mais restent visibles.
     fn stop(&mut self, state: SendState, concerns: impl Fn(&Waiting) -> bool) {
+        let id = self.conversation.id;
         let waiting = self.thread.outbox.iter_mut().filter(|waiting| waiting.is_pending());
         for waiting in waiting.filter(|waiting| concerns(waiting)) {
             waiting.state = state;
             self.changed = true;
-            self.update.messages.extend(waiting.shown().map(|shown| (self.conversation.id, shown)));
+            if waiting.is_scheduled() {
+                // Il n'a pas sa place dans la discussion, mais dans une liste à part.
+                self.update.must_reload(&id);
+            } else {
+                self.update.messages.extend(waiting.shown().map(|shown| (id, shown)));
+            }
         }
     }
 

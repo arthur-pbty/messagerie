@@ -30,6 +30,8 @@ pub(crate) struct Thread {
 pub(crate) struct Waiting {
     pub(crate) id: MessageId,
     pub(crate) content: Content,
+    /// L'heure à laquelle il doit partir, s'il est programmé.
+    pub(crate) at: Option<i64>,
     /// `Pending`, ou pourquoi il ne partira pas.
     pub(crate) state: SendState,
 }
@@ -40,11 +42,16 @@ impl Waiting {
         if self.content.about().is_some() {
             return None;
         }
-        Some(Message::new(self.id, true, Some(self.content.clone()), self.state))
+        let message = Message::new(self.id, true, Some(self.content.clone()), self.state);
+        Some(Message { at: self.at, ..message })
     }
 
     pub(crate) fn is_pending(&self) -> bool {
         self.state == SendState::Pending
+    }
+
+    pub(crate) fn is_scheduled(&self) -> bool {
+        self.at.is_some()
     }
 
     pub(crate) fn change(&self) -> Option<Change> {
@@ -92,8 +99,29 @@ impl Thread {
         }
     }
 
+    /// Quelque chose doit partir, avec les clés du groupe.
     pub(crate) fn is_waiting(&self) -> bool {
-        self.outbox.iter().any(Waiting::is_pending)
+        self.next(false).is_some()
+    }
+
+    /// Le prochain à partir, ou le prochain à programmer.
+    pub(crate) fn next(&self, scheduled: bool) -> Option<&Waiting> {
+        let mut pending = self.outbox.iter().filter(|waiting| waiting.is_pending());
+        pending.find(|waiting| waiting.is_scheduled() == scheduled)
+    }
+
+    /// Les messages programmés que le serveur n'a pas encore, ou qu'il a refusés.
+    pub(crate) fn scheduled(&self) -> impl Iterator<Item = &Waiting> {
+        self.outbox.iter().filter(|waiting| waiting.is_scheduled())
+    }
+
+    /// Ceux qui ont leur place à la suite de la discussion.
+    pub(crate) fn unsent(&self) -> impl DoubleEndedIterator<Item = &Waiting> {
+        self.outbox.iter().filter(|waiting| !waiting.is_scheduled())
+    }
+
+    pub(crate) fn forget(&mut self, message: &MessageId) {
+        self.outbox.retain(|waiting| waiting.id != *message);
     }
 
     /// Montre déjà les changements qui attendent de partir.

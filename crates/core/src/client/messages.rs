@@ -27,6 +27,19 @@ pub struct Draft {
     /// Déjà envoyé, avec `Client::transfers`.
     pub file: Option<Attachment>,
     pub reply_to: Option<MessageId>,
+    /// L'heure à laquelle il partira, en secondes depuis 1970. Sans elle, il part tout
+    /// de suite.
+    pub at: Option<i64>,
+}
+
+impl Draft {
+    pub(super) fn content(self) -> Result<Content, Error> {
+        let Self { text, file, reply_to, at: _ } = self;
+        match file {
+            None => Content::text(&text, reply_to),
+            Some(file) => Content::file(file, &text, reply_to),
+        }
+    }
 }
 
 impl From<&str> for Draft {
@@ -45,12 +58,8 @@ pub struct Page {
 impl<T: Transport, S: Storage> Client<T, S> {
     /// Enregistre un message, sans réseau : `sync` l'enverra.
     pub async fn compose(&mut self, id: &ConversationId, draft: Draft) -> Result<Message, Error> {
-        let Draft { text, file, reply_to } = draft;
-        let content = match file {
-            None => Content::text(&text, reply_to)?,
-            Some(file) => Content::file(file, &text, reply_to)?,
-        };
-        let waiting = self.post(id, content).await?;
+        let at = draft.at;
+        let waiting = self.post(id, draft.content()?, at).await?;
         Ok(waiting.shown().expect("c'est un nouveau message"))
     }
 
@@ -62,7 +71,7 @@ impl<T: Transport, S: Storage> Client<T, S> {
         to: &MessageId,
         emoji: Option<&str>,
     ) -> Result<(), Error> {
-        self.post(id, Content::reaction(*to, emoji)?).await.map(drop)
+        self.post(id, Content::reaction(*to, emoji)?, None).await.map(drop)
     }
 
     /// `reply_to` est ce à quoi ce message répondait déjà.
@@ -73,7 +82,7 @@ impl<T: Transport, S: Storage> Client<T, S> {
         text: &str,
         reply_to: Option<MessageId>,
     ) -> Result<(), Error> {
-        self.post(id, Content::edit(*to, text, reply_to)?).await.map(drop)
+        self.post(id, Content::edit(*to, text, reply_to)?, None).await.map(drop)
     }
 
     pub async fn delete_for_all(
@@ -81,17 +90,22 @@ impl<T: Transport, S: Storage> Client<T, S> {
         id: &ConversationId,
         to: &MessageId,
     ) -> Result<(), Error> {
-        self.post(id, Content::Deletion { to: *to }).await.map(drop)
+        self.post(id, Content::Deletion { to: *to }, None).await.map(drop)
     }
 
-    async fn post(&mut self, id: &ConversationId, content: Content) -> Result<Waiting, Error> {
+    async fn post(
+        &mut self,
+        id: &ConversationId,
+        content: Content,
+        at: Option<i64>,
+    ) -> Result<Waiting, Error> {
         let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
         let conversation = self.friends.conversations.get_mut(id);
         let conversation = conversation
             .filter(|conversation| conversation.status == Status::Friends)
             .ok_or(Error::NotFriends)?;
         let mut thread = Thread::load(&self.storage, state, id).await?;
-        let waiting = Waiting { id: MessageId::random(), content, state: SendState::Pending };
+        let waiting = Waiting { id: MessageId::random(), content, at, state: SendState::Pending };
         thread.outbox.push(waiting.clone());
         thread.save(&self.storage, id).await?;
         conversation.follow(&thread);
@@ -169,7 +183,7 @@ impl<T: Transport, S: Storage> Client<T, S> {
             let thread = Thread::load(&self.storage, state, id).await?;
             // Un message peut être arrivé sans que cet appareil le sache encore.
             let arrived = |id| messages.iter().any(|message| message.id == id);
-            let waiting = thread.outbox.iter().filter(|waiting| !arrived(waiting.id));
+            let waiting = thread.unsent().filter(|waiting| !arrived(waiting.id));
             let mut waiting: Vec<_> = waiting.filter_map(Waiting::shown).collect();
             waiting.iter_mut().for_each(|message| thread.apply_changes(message));
             messages.extend(waiting);

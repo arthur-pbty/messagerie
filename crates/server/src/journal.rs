@@ -32,7 +32,11 @@ pub struct Head {
 }
 
 impl Head {
-    fn read(db: &Connection, id: &ConversationId, account: &AccountId) -> Result<Self, ApiError> {
+    pub fn read(
+        db: &Connection,
+        id: &ConversationId,
+        account: &AccountId,
+    ) -> Result<Self, ApiError> {
         let sql = "SELECT status = 'friends', last_seq, last_change
             FROM participants JOIN conversations ON id = conversation_id
             WHERE id = ?1 AND account_id = ?2 AND status != 'left'";
@@ -83,8 +87,8 @@ pub fn change(
     if *after != head.last_seq || (needs_a_group && head.last_change == 0) {
         return Err(ErrorCode::Outdated.into());
     }
-    let seq =
-        append(db, id, session, New { kind, message: None, about: None, mls: mls.as_ref() }, now)?;
+    let new = New { kind, message: None, about: None, mls: mls.as_ref() };
+    let seq = append(db, id, author(session), new, now)?;
     let sql = "UPDATE conversations SET last_change = ?2, group_info = ?3 WHERE id = ?1";
     db.execute(sql, params![id.as_bytes(), seq, group_info.0])?;
     db.execute("DELETE FROM group_members WHERE conversation_id = ?1", [id.as_bytes()])?;
@@ -124,7 +128,7 @@ pub fn send(
     }
     let new =
         New { kind: "message", message: Some(message_id), about: about.as_ref(), mls: Some(mls) };
-    let seq = append(db, id, session, new, now)?;
+    let seq = append(db, id, author(session), new, now)?;
     if let Some(about) = about {
         amend::apply(db, id, &session.account_id, seq, about, copies)?;
         return Ok(MessageAccepted { seq, at: now });
@@ -139,6 +143,30 @@ pub fn send(
     Ok(MessageAccepted { seq, at: now })
 }
 
+/// Écrit un message programmé, à la place de son auteur. Sans bloc MLS, que lui seul
+/// aurait pu faire : chacun lira sa copie.
+pub fn write_scheduled(
+    db: &Connection,
+    id: &ConversationId,
+    author: Author<'_>,
+    message: &MessageId,
+    now: i64,
+) -> Result<(), ApiError> {
+    let new = New { kind: "message", message: Some(message), about: None, mls: None };
+    let seq = append(db, id, author, new, now)?;
+    let sql = "INSERT INTO copies SELECT conversation_id, ?3, account_id, content
+        FROM scheduled_copies WHERE conversation_id = ?1 AND message_id = ?2";
+    db.execute(sql, params![id.as_bytes(), message.as_bytes(), seq])?;
+    Ok(())
+}
+
+/// Le compte et l'appareil qui ont écrit une entrée.
+type Author<'a> = (&'a AccountId, &'a DeviceId);
+
+fn author(session: &Session) -> Author<'_> {
+    (&session.account_id, &session.device_id)
+}
+
 /// Une entrée à ajouter.
 struct New<'a> {
     kind: &'a str,
@@ -150,7 +178,7 @@ struct New<'a> {
 fn append(
     db: &Connection,
     id: &ConversationId,
-    session: &Session,
+    (account, device): Author<'_>,
     New { kind, message, about, mls }: New<'_>,
     now: i64,
 ) -> Result<u64, ApiError> {
@@ -165,8 +193,8 @@ fn append(
             id.as_bytes(),
             seq,
             kind,
-            session.account_id.to_string(),
-            session.device_id.as_bytes(),
+            account.to_string(),
+            device.as_bytes(),
             message.map(MessageId::as_bytes),
             mls.map(|mls| &mls.0),
             now,
@@ -184,7 +212,7 @@ fn append(
 }
 
 /// Dans l'ordre de leurs ID, comme les copies.
-fn participants(db: &Connection, id: &ConversationId) -> rusqlite::Result<Vec<AccountId>> {
+pub fn participants(db: &Connection, id: &ConversationId) -> rusqlite::Result<Vec<AccountId>> {
     let sql = "SELECT account_id FROM participants WHERE conversation_id = ?1 ORDER BY account_id";
     let mut statement = db.prepare(sql)?;
     let accounts = statement.query_map([id.as_bytes()], |row| account_id(row, 0))?;

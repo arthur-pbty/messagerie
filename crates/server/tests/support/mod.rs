@@ -2,6 +2,7 @@
 #![allow(dead_code, reason = "chaque fichier de tests n'en utilise qu'une partie")]
 
 pub mod device;
+pub mod phone;
 
 use std::{
     collections::BTreeMap,
@@ -88,6 +89,11 @@ impl TestServer {
     /// Le ménage que le serveur fait toutes les heures.
     pub async fn cleanup(&self) {
         self.app.cleanup().await;
+    }
+
+    /// Ce que le serveur fait chaque seconde pour les messages programmés.
+    pub async fn release(&self) {
+        self.app.release().await;
     }
 
     pub fn visitor(&self, ip: &str) -> InProcess {

@@ -23,6 +23,7 @@ pub fn conversation(conversation: &Conversation) -> Value {
         "name": conversation.name,
         "nickname": conversation.nickname,
         "unread": conversation.unread,
+        "scheduled": conversation.scheduled,
         "last": conversation.last.as_ref().map(message),
         "verificationCode": conversation.verification_code,
     })
@@ -59,6 +60,8 @@ pub fn message(message: &Message) -> Value {
             SendState::Pending => "pending",
             SendState::Refused => "refused",
             SendState::Lost => "lost",
+            SendState::Scheduled => "scheduled",
+            SendState::Missed => "missed",
         },
     })
 }

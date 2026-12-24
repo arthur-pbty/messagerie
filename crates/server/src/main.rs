@@ -9,10 +9,11 @@ use tokio::{
     net::TcpListener,
     signal::unix::{SignalKind, signal},
     sync::oneshot,
-    time::{interval, sleep},
+    time::{MissedTickBehavior, interval, sleep},
 };
 
 const BETWEEN_CLEANUPS: Duration = Duration::from_secs(3_600);
+const BETWEEN_RELEASES: Duration = Duration::from_secs(1);
 /// Le temps de finir ce qui est en cours. Les apps qui attendent des nouveautés,
 /// elles, recommenceront ailleurs.
 const LONGEST_STOP: Duration = Duration::from_secs(5);
@@ -37,10 +38,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     tracing::info!("prêt sur http://{}", listener.local_addr()?);
 
     tokio::spawn(async move {
-        let mut hourly = interval(BETWEEN_CLEANUPS);
+        let (mut cleanups, mut releases) = (interval(BETWEEN_CLEANUPS), interval(BETWEEN_RELEASES));
+        // Un retard ne se rattrape pas : un seul passage fait tout partir.
+        releases.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
-            hourly.tick().await;
-            app.cleanup().await;
+            tokio::select! {
+                _ = releases.tick() => app.release().await,
+                _ = cleanups.tick() => app.cleanup().await,
+            }
         }
     });
 

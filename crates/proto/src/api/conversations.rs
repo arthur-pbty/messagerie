@@ -146,6 +146,8 @@ pub struct ListedConversation {
     /// Une autre valeur : ce compte a changé quelque chose que le journal ne dit pas.
     pub revision: u64,
     pub unread: u32,
+    /// Les messages que ce compte a programmés ici, partis exceptés.
+    pub scheduled: u32,
     /// Le dernier message, sans son bloc MLS.
     pub last: Option<Entry>,
 }

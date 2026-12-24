@@ -35,9 +35,9 @@ use crate::{
         account, changes, conversations, devices, files, invitations,
         login::{self, Login, Ticket},
         recover::{self, Recovery},
-        register,
+        register, scheduled as scheduled_routes,
     },
-    web,
+    scheduled, web,
 };
 
 const LARGEST_BODY: usize = 64 * 1024;
@@ -56,6 +56,19 @@ impl App {
         let now = self.state.now();
         // L'erreur est déjà dans le journal, et le prochain passage rattrapera.
         let _ = self.state.db.call(move |db| Ok(cleanup::run(db, now)?)).await;
+    }
+
+    /// Fait partir les messages programmés dont l'heure est venue. À faire souvent :
+    /// c'est leur précision.
+    pub async fn release(&self) {
+        let now = self.state.now();
+        let release = move |db: &mut Connection| {
+            let transaction = db.transaction()?;
+            scheduled::release(&transaction, now)?;
+            Ok(transaction.commit()?)
+        };
+        // Comme pour `cleanup`.
+        let _ = self.state.db.call(release).await;
     }
 }
 
@@ -89,6 +102,11 @@ pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<App, StartError> {
             get(conversations::history).post(conversations::send).layer(entry),
         )
         .route("/v1/conversations/{id}/messages/{message}", delete(conversations::erase))
+        .route(
+            "/v1/conversations/{id}/scheduled",
+            get(scheduled_routes::list).post(scheduled_routes::deposit).layer(entry),
+        )
+        .route("/v1/conversations/{id}/scheduled/{message}", delete(scheduled_routes::cancel))
         .route("/v1/conversations/{id}/entries", get(conversations::entries))
         .route("/v1/conversations/{id}/read", post(conversations::read))
         .route("/v1/conversations/{id}/files", post(files::create))

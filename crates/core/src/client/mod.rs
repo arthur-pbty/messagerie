@@ -2,6 +2,7 @@
 
 mod friends;
 mod messages;
+mod scheduled;
 mod sync;
 
 pub use self::{

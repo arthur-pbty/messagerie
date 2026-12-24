@@ -15,6 +15,7 @@ mod files;
 mod journal;
 mod limits;
 mod routes;
+mod scheduled;
 mod web;
 
 pub use app::{App, app};

@@ -12,7 +12,7 @@ use messagerie_proto::{
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{
-    conversations::{account_id, touch},
+    conversations::{account_id, revise},
     error::ApiError,
     files,
 };
@@ -111,10 +111,7 @@ pub fn erase(
     if db.execute(sql, place)? == 0 {
         return Ok(false);
     }
-    let sql = "UPDATE participants SET revision = revision + 1
-        WHERE conversation_id = ?1 AND account_id = ?2";
-    db.execute(sql, params![id.as_bytes(), account.to_string()])?;
-    touch(db, id, account)?;
+    revise(db, id, account)?;
     files::sweep(db, id)?;
     Ok(true)
 }

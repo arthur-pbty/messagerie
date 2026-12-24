@@ -41,3 +41,31 @@ CREATE TABLE chunks (
     content BLOB NOT NULL,
     PRIMARY KEY (file_id, place)
 ) STRICT;
+
+-- Un message programmé par account_id. Une fois annulé, il garde son numéro
+-- quelque temps : un appareil peut encore le déposer, si notre réponse s'est
+-- perdue. at est alors l'heure de l'annulation.
+CREATE TABLE scheduled (
+    conversation_id BLOB NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+    message_id      BLOB NOT NULL,
+    account_id      TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    device_id       BLOB NOT NULL,
+    at              INTEGER NOT NULL,
+    state           TEXT NOT NULL CHECK (state IN ('waiting', 'missed', 'cancelled')),
+    PRIMARY KEY (conversation_id, message_id)
+) STRICT;
+
+CREATE INDEX scheduled_due ON scheduled (at) WHERE state = 'waiting';
+CREATE INDEX scheduled_by_account ON scheduled (account_id);
+
+CREATE TABLE scheduled_copies (
+    conversation_id BLOB NOT NULL,
+    message_id      BLOB NOT NULL,
+    account_id      TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    content         BLOB NOT NULL,
+    PRIMARY KEY (conversation_id, message_id, account_id),
+    FOREIGN KEY (conversation_id, message_id)
+        REFERENCES scheduled (conversation_id, message_id) ON DELETE CASCADE
+) STRICT;
+
+CREATE INDEX scheduled_copies_by_account ON scheduled_copies (account_id);

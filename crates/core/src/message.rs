@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use messagerie_proto::{
     AccountId, Bytes, ConversationId, MessageId,
-    api::{AboutKind, Entry},
+    api::{AboutKind, Entry, Scheduled},
 };
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -21,7 +21,8 @@ pub struct Message {
     /// Sa place dans la discussion. Absente tant que le serveur ne l'a pas reçu.
     pub seq: Option<u64>,
     pub from_me: bool,
-    /// En secondes depuis 1970, à l'heure du serveur.
+    /// En secondes depuis 1970, à l'heure du serveur. Pour un message programmé, son
+    /// heure de départ.
     pub at: Option<i64>,
     pub body: Body,
     pub state: SendState,
@@ -57,6 +58,10 @@ pub enum SendState {
     Refused,
     /// Son fichier n'est plus sur le serveur : il a attendu trop longtemps.
     Lost,
+    /// Le serveur l'a, et l'enverra à l'heure.
+    Scheduled,
+    /// Vous n'étiez plus amis à l'heure dite. Il ne partira plus tout seul.
+    Missed,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -214,6 +219,14 @@ impl Copies {
             Some((*to, Bytes(copy)))
         });
         copies.collect()
+    }
+
+    /// Un message programmé, tel que le serveur le garde.
+    pub(crate) fn scheduled(&self, scheduled: &Scheduled) -> Message {
+        let Scheduled { message_id: id, at, copy, missed } = scheduled;
+        let content = self.open(Place::Message, *id, self.people[0].0, copy);
+        let state = if *missed { SendState::Missed } else { SendState::Scheduled };
+        Message { at: Some(*at), ..Message::new(*id, true, content, state) }
     }
 
     /// Le message d'une entrée, d'après notre copie. `None` si ce n'en est pas un.

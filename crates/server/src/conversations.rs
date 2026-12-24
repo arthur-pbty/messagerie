@@ -79,6 +79,7 @@ pub fn leave(db: &Connection, id: &ConversationId, account: &AccountId) -> rusql
     let left = db.query_row(sql, mine, |row| account_id(row, 0)).optional()?;
     let Some(friend) = left else { return Ok(false) };
     db.execute("DELETE FROM copies WHERE conversation_id = ?1 AND account_id = ?2", mine)?;
+    db.execute("DELETE FROM scheduled WHERE conversation_id = ?1 AND account_id = ?2", mine)?;
     touch(db, id, account)?;
 
     let sql = "UPDATE participants SET status = 'removed'
@@ -147,6 +148,15 @@ pub fn touch(db: &Connection, id: &ConversationId, account: &AccountId) -> rusql
     Ok(())
 }
 
+/// Ce compte a changé chez lui ce que le journal ne dit pas : ses autres appareils
+/// doivent relire.
+pub fn revise(db: &Connection, id: &ConversationId, account: &AccountId) -> rusqlite::Result<()> {
+    let sql = "UPDATE participants SET revision = revision + 1
+        WHERE conversation_id = ?1 AND account_id = ?2";
+    db.execute(sql, params![id.as_bytes(), account.to_string()])?;
+    touch(db, id, account)
+}
+
 /// La version du compte de cet appareil. `None` s'il n'est plus connecté.
 pub fn version(db: &Connection, device: &DeviceId) -> rusqlite::Result<Option<u64>> {
     let sql = "SELECT version FROM devices JOIN accounts ON accounts.id = account_id
@@ -168,7 +178,9 @@ pub fn changes(db: &Connection, account: &AccountId, since: u64) -> rusqlite::Re
             (SELECT count(*) FROM entries WHERE conversation_id = id AND kind = 'message'
                 AND about IS NULL AND NOT erased
                 AND seq > read_seq AND entries.account_id != participants.account_id),
-            revision
+            revision,
+            (SELECT count(*) FROM scheduled WHERE conversation_id = id AND state != 'cancelled'
+                AND scheduled.account_id = participants.account_id)
          FROM participants JOIN conversations ON id = conversation_id
          WHERE account_id = ?1 AND version > ?2",
     )?;
@@ -201,6 +213,7 @@ fn listed(row: &Row<'_>) -> rusqlite::Result<ListedConversation> {
         last_seq: row.get(6)?,
         unread: row.get(7)?,
         revision: row.get(8)?,
+        scheduled: row.get(9)?,
         last: None,
     })
 }

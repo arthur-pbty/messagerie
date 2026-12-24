@@ -182,14 +182,33 @@ impl Core {
         self.0.remove_friend(&conversation(&id)?).await.map_err(code)
     }
 
-    /// `draft` est `{ text, file?, replyTo? }` en JSON. Rend le message en JSON, enregistré
+    /// `draft` est `{ text, file?, replyTo?, at? }` en JSON. Rend le message en JSON, enregistré
     /// mais pas encore parti.
     pub async fn compose(&mut self, id: String, draft: String) -> Result<String, JsValue> {
-        let Written { text, file, reply_to } =
-            serde_json::from_str(&draft).map_err(|_| code(Error::InvalidMessage))?;
-        let draft = Draft { text, file, reply_to };
+        let draft = written(&draft)?;
         let message = self.0.compose(&conversation(&id)?, draft).await.map_err(code)?;
         Ok(shown::message(&message).to_string())
+    }
+
+    /// Nos messages programmés, en JSON.
+    pub async fn scheduled(&mut self, id: String) -> Result<String, JsValue> {
+        let scheduled = self.0.scheduled(&conversation(&id)?).await.map_err(code)?;
+        Ok(json!(scheduled.iter().map(shown::message).collect::<Vec<_>>()).to_string())
+    }
+
+    /// `draft` est comme pour `compose`. Sans heure, le message part tout de suite.
+    pub async fn reschedule(
+        &mut self,
+        id: String,
+        changed: String,
+        draft: String,
+    ) -> Result<(), JsValue> {
+        let (id, changed, draft) = (conversation(&id)?, message(&changed)?, written(&draft)?);
+        self.0.reschedule(&id, &changed, draft).await.map_err(code)
+    }
+
+    pub async fn unschedule(&mut self, id: String, cancelled: String) -> Result<(), JsValue> {
+        self.0.unschedule(&conversation(&id)?, &message(&cancelled)?).await.map_err(code)
     }
 
     /// Sans `emoji`, retire notre réaction.
@@ -367,6 +386,13 @@ struct Written {
     text: String,
     file: Option<Attachment>,
     reply_to: Option<MessageId>,
+    at: Option<i64>,
+}
+
+fn written(draft: &str) -> Result<Draft, JsValue> {
+    let Written { text, file, reply_to, at } =
+        serde_json::from_str(draft).map_err(|_| code(Error::InvalidMessage))?;
+    Ok(Draft { text, file, reply_to, at })
 }
 
 fn message(id: &str) -> Result<MessageId, JsValue> {

@@ -29,6 +29,8 @@ pub(super) struct Friends {
     pub(super) conversations: BTreeMap<ConversationId, Conversation>,
     /// Les discussions où il y a à lire ou à envoyer.
     pub(super) todo: BTreeSet<ConversationId>,
+    /// Le serveur vient de changer quelque chose que cette liste ne dit pas encore.
+    pub(super) outdated: bool,
     /// Ce que l'interface n'a pas encore appris : une panne a pu couper l'étape.
     pub(super) update: Update,
 }
@@ -151,7 +153,8 @@ impl<T: Transport, S: Storage> Client<T, S> {
             let _ = self.storage.write(erased).await;
         }
 
-        let Friends { version: known, conversations, update, .. } = &mut self.friends;
+        let Friends { version: known, conversations, outdated, update, .. } = &mut self.friends;
+        *outdated = false;
         for (id, updated) in &updated {
             let old = conversations.get(id).map(|conversation| conversation.revision);
             let new = updated.as_ref().map(|conversation| conversation.revision);

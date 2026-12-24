@@ -81,6 +81,27 @@ pub fn attach(
     if db.execute(sql, place)? == 0 { Err(ErrorCode::FileGone.into()) } else { Ok(()) }
 }
 
+/// Le fichier d'un message programmé : celui-ci, ou aucun. Un autre fichier que ce
+/// message avait avant est effacé.
+pub fn replace(
+    db: &Connection,
+    id: &ConversationId,
+    account: &AccountId,
+    message: &MessageId,
+    file: Option<&FileId>,
+) -> Result<(), ApiError> {
+    let place = params![id.as_bytes(), message.as_bytes(), file.map(FileId::as_bytes)];
+    let sql = "DELETE FROM files WHERE conversation_id = ?1 AND message_id = ?2 AND id IS NOT ?3";
+    db.execute(sql, place)?;
+    let sql = "SELECT EXISTS (SELECT 1 FROM files
+        WHERE conversation_id = ?1 AND message_id = ?2 AND id = ?3)";
+    let already_there: bool = db.query_row(sql, place, |row| row.get(0))?;
+    match file {
+        Some(file) if !already_there => attach(db, id, account, message, file),
+        _ => Ok(()),
+    }
+}
+
 /// Efface les fichiers de cette discussion dont plus personne n'a le message, et
 /// ceux qui ne pourront plus partir.
 pub fn sweep(db: &Connection, id: &ConversationId) -> rusqlite::Result<()> {
@@ -88,7 +109,9 @@ pub fn sweep(db: &Connection, id: &ConversationId) -> rusqlite::Result<()> {
         EXISTS (SELECT 1 FROM participants WHERE conversation_id = ?1
             AND participants.account_id = files.account_id AND status = 'friends'),
         EXISTS (SELECT 1 FROM entries JOIN copies USING (conversation_id, seq)
-            WHERE conversation_id = ?1 AND entries.message_id = files.message_id AND NOT erased))";
+            WHERE conversation_id = ?1 AND entries.message_id = files.message_id AND NOT erased)
+        OR EXISTS (SELECT 1 FROM scheduled_copies
+            WHERE conversation_id = ?1 AND scheduled_copies.message_id = files.message_id))";
     db.execute(sql, [id.as_bytes()])?;
     Ok(())
 }
@@ -98,7 +121,11 @@ pub fn storage(db: &Connection, account: &AccountId, limit: u64) -> rusqlite::Re
         AND (message_id IS NULL OR EXISTS (
             SELECT 1 FROM entries JOIN copies USING (conversation_id, seq)
             WHERE entries.conversation_id = files.conversation_id
-                AND entries.message_id = files.message_id AND copies.account_id = ?1))";
+                AND entries.message_id = files.message_id AND copies.account_id = ?1)
+            OR EXISTS (SELECT 1 FROM scheduled_copies
+                WHERE scheduled_copies.conversation_id = files.conversation_id
+                    AND scheduled_copies.message_id = files.message_id
+                    AND scheduled_copies.account_id = ?1))";
     let used = db.query_row(sql, [account.to_string()], |row| row.get(0))?;
     Ok(StorageUse { used, limit })
 }

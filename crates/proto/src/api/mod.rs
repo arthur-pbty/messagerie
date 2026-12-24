@@ -4,6 +4,7 @@ mod account;
 mod conversations;
 mod files;
 mod friends;
+mod scheduled;
 
 use serde::{Deserialize, Serialize};
 
@@ -11,6 +12,7 @@ pub use account::*;
 pub use conversations::*;
 pub use files::*;
 pub use friends::*;
+pub use scheduled::*;
 
 /// Corps de toute réponse d'erreur.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
