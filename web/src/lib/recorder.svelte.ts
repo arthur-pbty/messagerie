@@ -1,6 +1,7 @@
 //! Enregistre un message vocal.
 
 import type { Prepared } from '../core/types.ts';
+import { problemOf, type MicrophoneProblem } from './media.ts';
 
 /** Le premier que ce navigateur sait écrire, du plus lu au moins lu ailleurs. */
 const FORMATS = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4;codecs=opus', 'audio/webm;codecs=opus'];
@@ -9,8 +10,6 @@ const LONGEST_SECONDS = 15 * 60;
 const TICK_MILLISECONDS = 100;
 /** Combien de barres montre un message vocal. */
 export const BARS = 48;
-
-export type MicrophoneProblem = 'refused' | 'missing' | 'busy';
 
 export class Recorder {
   /** La durée enregistrée. */
@@ -102,12 +101,6 @@ export class Recorder {
     void this.#sound?.close();
     this.#sound = undefined;
   }
-}
-
-function problemOf(error: unknown): MicrophoneProblem {
-  const name = error instanceof DOMException ? error.name : '';
-  if (name === 'NotAllowedError' || name === 'SecurityError') return 'refused';
-  return name === 'NotFoundError' ? 'missing' : 'busy';
 }
 
 /** De 0 à 255. L'oreille entend mieux les petits bruits que ne le dit leur mesure. */

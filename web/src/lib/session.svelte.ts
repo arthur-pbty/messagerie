@@ -8,13 +8,17 @@ import {
   type Conversation,
   type Draft,
   type Attachment,
+  type CallEnd,
+  type CallSignal,
   type Invited,
+  type KeptCall,
   type News,
   type Opened,
   type Prepared,
   type Unsent as Interrupted,
   type Watched,
 } from '../core/types.ts';
+import { Calls } from './call.svelte.ts';
 import { Chosen } from './chosen.svelte.ts';
 import { Files } from './files.svelte.ts';
 import { text, messageFor } from './messages.ts';
@@ -95,6 +99,7 @@ export class Session {
         return;
       }
       client.onStopped(() => {
+        this.calls.quit();
         this.#waiting = undefined;
         this.stage = 'elsewhere';
       });
@@ -118,6 +123,7 @@ export class Session {
     this.online = news.online;
     this.now = Date.now() / 1_000;
     for (const listener of this.#listeners) listener(news);
+    this.calls.heard(news.signals);
     // Sans compte, c'est l'écran en cours qui décide quand entrer.
     if (!this.account) return;
     if (news.account) this.account = news.account;
@@ -131,6 +137,7 @@ export class Session {
   }
 
   #forget(route: Route): void {
+    this.calls.quit();
     this.account = null;
     for (const { chosen } of this.drafts.values()) for (const one of chosen) one.forget();
     this.drafts.clear();
@@ -174,6 +181,7 @@ export class Session {
   }
 
   async #leave(request: (client: Client) => Promise<void>): Promise<void> {
+    this.calls.quit();
     this.#leaving = true;
     try {
       await this.#ask(request);
@@ -304,6 +312,14 @@ export class Session {
   readonly files = new Files(this.download);
   readonly outbox = new Outbox(this);
 
+  signal = (id: string, call: string, signal: CallSignal) =>
+    this.#ask((client) => client.signal(id, call, signal));
+  relay = () => this.#ask((client) => client.relay());
+  logCall = (id: string, call: string, ended: CallEnd) =>
+    this.#ask((client) => client.logCall(id, call, ended));
+  keepCall = (kept: KeptCall | null) => this.#ask((client) => client.keepCall(kept));
+  readonly calls = new Calls(this);
+
   /** Un vocal laissé en changeant d'écran attend avec ce qui n'est pas envoyé. */
   keepVoice(id: string, voice: Prepared): void {
     if (!this.account) return;
@@ -319,6 +335,7 @@ export class Session {
     this.#ask((client) => client.setNickname(id, nickname));
 
   async removeFriend(id: string): Promise<void> {
+    if (this.calls.current?.conversation === id) this.calls.quit();
     await this.#ask((client) => client.removeFriend(id));
     this.#go('');
   }

@@ -2,7 +2,8 @@
   import type { Prepared } from '../core/types.ts';
   import { clock, text } from '../lib/messages.ts';
   import { silence } from '../lib/playing.ts';
-  import { Recorder, type MicrophoneProblem } from '../lib/recorder.svelte.ts';
+  import type { MicrophoneProblem } from '../lib/media.ts';
+  import { Recorder } from '../lib/recorder.svelte.ts';
   import Bars from './Bars.svelte';
 
   /** L'enregistrement d'un message vocal, de l'ouverture du micro à l'envoi. */
