@@ -1,6 +1,6 @@
 WASM_BINDGEN := 0.2.130
 
-.PHONY: build dev help setup test wasm
+.PHONY: build dev help relay setup test wasm
 
 help: ## Affiche cette aide
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -30,6 +30,19 @@ dev: wasm web/node_modules ## Lance le serveur et le site, qui se recharge à ch
 build: wasm web/node_modules ## Construit le serveur et le site, prêts à être installés
 	cargo build --release --package messagerie-server
 	mise exec -- pnpm --dir web build
+
+# Les paquets d'Arch Linux, extraits sans rien installer.
+relay: target/relay/usr/bin/turnserver ## Télécharge le relais d'appels, pour les tests seulement
+
+target/relay/usr/bin/turnserver: web/tests/relay.sha256
+	mkdir -p target/relay/paquets
+	cd target/relay/paquets && for file in $$(cut -d' ' -f3 ../../../$<); do \
+		test -f $$file || curl --fail --location --remote-name \
+			https://archive.archlinux.org/packages/$$(echo $$file | cut -c1)/$${file%%-*}/$$file || exit 1; \
+	done
+	cd target/relay/paquets && sha256sum --check --quiet ../../../$<
+	for file in $$(cut -d' ' -f3 $<); do tar --extract --file target/relay/paquets/$$file --directory target/relay usr || exit 1; done
+	touch $@
 
 test: wasm web/node_modules ## Vérifie la mise en forme, le code et tous les tests
 	cargo fmt --all --check
