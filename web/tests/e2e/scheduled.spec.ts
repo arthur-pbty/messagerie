@@ -65,7 +65,7 @@ test('write now, arrive later, with the app closed', async ({ page, otherPage, c
   await expect(when(page)).not.toHaveValue('');
   await when(page).fill(await inSeconds(page, 8));
   const at = Date.now() + 7_000;
-  await expect(confirm(page)).toHaveText(/^Programmer pour (aujourd'hui|demain) à \d{1,2}:\d\d$/);
+  await expect(confirm(page)).toHaveText(/^Programmer pour (aujourd'hui|demain) à\s\d{1,2}:\d\d$/);
   await confirm(page).click();
   await expect(link(page, '1 message programmé')).toBeVisible();
   await expect(field(page, 'Ton message')).toHaveValue('');
@@ -117,7 +117,7 @@ test('change the text, the hour, send now, delete', async ({ page, otherPage, th
   await when(page).fill((await inSeconds(page, 3 * 86_400)).slice(0, 11) + '18:30');
   await confirm(page).click();
   for (const one of [page, thirdPage]) {
-    await expect(item(one, 'premier, corrigé')).toContainText(/Le \S+ \d+ .+ à 18:30/);
+    await expect(item(one, 'premier, corrigé')).toContainText(/Le \S+ \d+ .+ à\s18:30/);
     await expect(items(one).last(), 'par heure').toContainText('premier, corrigé');
   }
 
