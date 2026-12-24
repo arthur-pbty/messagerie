@@ -23,6 +23,10 @@ export const test = base.extend<{ otherPage: Page; thirdPage: Page }, { site: st
   ],
   baseURL: ({ site }, use) => use(site),
   extraHTTPHeaders: ({}, use) => use(elsewhere()),
+  page: async ({ page }, use) => {
+    hearFileChoosers(page);
+    await use(page);
+  },
   otherPage: ({ browser, baseURL }, use) => inOwnBrowser(browser, baseURL, use),
   thirdPage: ({ browser, baseURL }, use) => inOwnBrowser(browser, baseURL, use),
 });
@@ -34,9 +38,14 @@ async function inOwnBrowser(
   use: (page: Page) => Promise<void>,
 ): Promise<void> {
   const context = await browser.newContext({ baseURL, extraHTTPHeaders: elsewhere() });
-  await use(await context.newPage());
+  const page = await context.newPage();
+  hearFileChoosers(page);
+  await use(page);
   await context.close();
 }
+
+/** Sans personne qui écoute déjà, un choix de fichier ouvert aussitôt demandé se perd. */
+const hearFileChoosers = (page: Page) => void page.on('filechooser', () => {});
 
 let visitors = 0;
 
