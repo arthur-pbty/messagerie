@@ -4,13 +4,13 @@ use std::collections::BTreeMap;
 
 use messagerie_proto::{
     AccountId, Bytes, ConversationId, MessageId,
-    api::{AboutKind, Entry, Scheduled},
+    api::{AboutKind, Entry, Scheduled, Signal},
 };
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::{
-    Attachment, Conversation, DeviceState,
+    Attachment, CallSignal, Conversation, DeviceState, Outcome,
     content::Content,
     history::{HistoryKeys, Label, Place, open_copy, seal_copy},
 };
@@ -42,6 +42,11 @@ pub enum Body {
         file: Attachment,
         /// Une légende, souvent vide.
         text: String,
+    },
+    /// Un appel terminé, passé par l'auteur de ce message.
+    Call {
+        video: bool,
+        outcome: Outcome,
     },
     /// Supprimé pour tous.
     Deleted,
@@ -90,7 +95,10 @@ impl Change {
     /// `None` si ce contenu est un nouveau message.
     pub(crate) fn new(content: Content, from_me: bool) -> Option<Self> {
         let (message, what) = match content {
-            Content::Text { .. } | Content::File { .. } | Content::Unknown => return None,
+            Content::Text { .. }
+            | Content::File { .. }
+            | Content::Call { .. }
+            | Content::Unknown => return None,
             Content::Reaction { to, emoji } => (to, Changed::Reaction(emoji)),
             Content::Edit { to, text, .. } => (to, Changed::Edited(text)),
             Content::Deletion { to } => (to, Changed::Deleted),
@@ -140,6 +148,7 @@ impl Message {
                 (Body::Text { text, edited: true }, reply_to)
             }
             Some(Content::Deletion { to }) if to == id => (Body::Deleted, None),
+            Some(Content::Call { video, outcome }) => (Body::Call { video, outcome }, None),
             Some(Content::Unknown) => (Body::Unknown, None),
             // Un changement mis à la place d'un autre message, ou une réaction.
             _ => (Body::Unreadable, None),
@@ -194,10 +203,35 @@ impl Copies {
         from: AccountId,
         copy: &Bytes,
     ) -> Option<Content> {
+        Content::from_bytes(&self.open_bytes(place, message, from, copy)?)
+    }
+
+    fn open_bytes(
+        &self,
+        place: Place,
+        message: MessageId,
+        from: AccountId,
+        copy: &Bytes,
+    ) -> Option<Zeroizing<Vec<u8>>> {
         let (_, key) = self.people.iter().find(|(account, _)| *account == from)?;
         let label = self.label(place, message, from, self.people[0].0);
-        let content: Zeroizing<_> = open_copy(&self.keys, key, &label, &copy.0)?;
-        Content::from_bytes(&content)
+        open_copy(&self.keys, key, &label, &copy.0)
+    }
+
+    /// Un signal d'appel. `None` si rien ne prouve d'où il vient, ou si cette app ne le
+    /// comprend pas.
+    pub(crate) fn open_signal(&self, signal: &Signal) -> Option<CallSignal> {
+        let Signal { call, from, device_id, copy, .. } = signal;
+        CallSignal::from_bytes(&self.open_bytes(Place::Call, *call, *from, copy)?, *device_id)
+    }
+
+    /// Comme `seal`.
+    pub(crate) fn seal_signal(
+        &self,
+        call: MessageId,
+        signal: &[u8],
+    ) -> Option<BTreeMap<AccountId, Bytes>> {
+        self.seal_bytes(Place::Call, call, signal)
     }
 
     /// Une copie par compte, pour la place que ce contenu occupera. `None` si une
@@ -212,10 +246,18 @@ impl Copies {
             Some(about) if about.kind == AboutKind::Reaction => (Place::Reaction, about.message),
             Some(about) => (Place::Message, about.message),
         };
-        let (from, content) = (self.people[0].0, content.to_bytes());
+        self.seal_bytes(place, message, &content.to_bytes())
+    }
+
+    fn seal_bytes(
+        &self,
+        place: Place,
+        message: MessageId,
+        content: &[u8],
+    ) -> Option<BTreeMap<AccountId, Bytes>> {
+        let from = self.people[0].0;
         let copies = self.people.iter().map(|(to, key)| {
-            let copy =
-                seal_copy(&self.keys, key, &self.label(place, message, from, *to), &content)?;
+            let copy = seal_copy(&self.keys, key, &self.label(place, message, from, *to), content)?;
             Some((*to, Bytes(copy)))
         });
         copies.collect()

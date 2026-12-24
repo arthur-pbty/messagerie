@@ -187,6 +187,7 @@ pub fn text(message: &Message) -> String {
         Body::Text { text, edited: false } => text,
         Body::Text { text, edited: true } => &format!("{text} (modifié)"),
         Body::File { file, text } => &format!("[{}] {text}", file.name),
+        Body::Call { video, outcome } => &format!("[appel {video} {outcome:?}]"),
         Body::Deleted => "[supprimé]",
         Body::Unknown => "[inconnu]",
         Body::Unreadable => "[illisible]",

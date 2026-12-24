@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use messagerie_proto::{AccountId, DeviceCertificate};
+use messagerie_proto::{AccountId, DeviceCertificate, DeviceId};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -34,6 +34,11 @@ pub struct DeviceState {
 }
 
 impl DeviceState {
+    /// Le numéro de cet appareil, que les signaux d'appel portent.
+    pub fn device_id(&self) -> DeviceId {
+        self.device.id
+    }
+
     pub fn to_bytes(&self) -> Zeroizing<Vec<u8>> {
         encode(self)
     }

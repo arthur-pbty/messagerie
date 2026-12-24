@@ -7,7 +7,7 @@ use messagerie_proto::{
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::{Attachment, Error, sealed::encode};
+use crate::{Attachment, Error, Outcome, sealed::encode};
 
 const LONGEST: usize = 4_000;
 const LONGEST_EMOJI_BYTES: usize = 40;
@@ -41,6 +41,8 @@ pub enum Content {
     },
     /// Prend la place de `to` dans l'historique, pour tous.
     Deletion { to: MessageId },
+    /// Un appel terminé, écrit par celui qui a appelé.
+    Call { video: bool, outcome: Outcome },
     /// Écrit par une app plus récente.
     #[serde(other)]
     Unknown,
@@ -78,7 +80,9 @@ impl Content {
     /// Le message que ce contenu change. `None` si c'en est un nouveau.
     pub(crate) fn about(&self) -> Option<About> {
         let (message, kind) = match self {
-            Self::Text { .. } | Self::File { .. } | Self::Unknown => return None,
+            Self::Text { .. } | Self::File { .. } | Self::Call { .. } | Self::Unknown => {
+                return None;
+            }
             Self::Reaction { to, .. } => (*to, AboutKind::Reaction),
             Self::Edit { to, .. } => (*to, AboutKind::Edit),
             Self::Deletion { to } => (*to, AboutKind::Deletion),
@@ -107,6 +111,9 @@ impl Content {
             Self::Reaction { emoji: Some(emoji), .. } if !is_emoji(&emoji) => Some(Self::Unknown),
             Self::File { file, text, reply_to } => {
                 Some(Self::File { file: file.cleaned(), text, reply_to })
+            }
+            Self::Call { video, outcome } => {
+                Some(Self::Call { video, outcome: outcome.sensible() })
             }
             content => Some(content),
         }

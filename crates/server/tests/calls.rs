@@ -6,11 +6,16 @@ mod support;
 
 use std::time::Duration;
 
+use async_trait::async_trait;
+use messagerie_core::{
+    CallSignal, Error, Heard, Method, NetworkError, Outcome, Request, Response, Transport,
+};
 use messagerie_proto::{ConversationId, MessageId, api::LARGEST_SIGNAL};
 use serde_json::{Value, json};
 use support::{
-    TestServer,
+    InProcess, TestServer,
     device::{Device, block, friends, refused},
+    phone::{self, Phone, settle},
 };
 use tokio::time::{Instant, sleep};
 
@@ -109,7 +114,7 @@ async fn only_friends_can_signal() {
     let max = Device::new_account(&server).await;
     assert_eq!(say(&max, &id, &zoe, "sonne").await, refused("not_found"));
     let path = format!("/v1/conversations/{id}");
-    zoe.ask(messagerie_core::Method::Delete, &path, Value::Null).await.unwrap();
+    zoe.ask(Method::Delete, &path, Value::Null).await.unwrap();
     assert_eq!(say(&lea, &id, &zoe, "sonne").await, refused("not_friends"));
     assert_eq!(say(&zoe, &id, &lea, "sonne").await, refused("not_found"));
     assert_eq!(hear(&zoe, 0).await.0, [""; 0]);
@@ -217,4 +222,148 @@ async fn without_a_relay_the_list_is_empty() {
     let server = TestServer::start();
     let lea = Device::new_account(&server).await;
     assert_eq!(lea.get("/v1/relay").await.unwrap()["urls"], json!([]));
+}
+
+/// Un serveur piraté, qui change ce qu'il fait entendre.
+struct Liar<F>(InProcess, F);
+
+#[async_trait]
+impl<F: Fn(&mut Vec<Value>) + Send + Sync> Transport for Liar<F> {
+    async fn send(&self, request: Request) -> Result<Response, NetworkError> {
+        let concerned = request.path.starts_with("/v1/signals");
+        let mut response = self.0.send(request).await?;
+        if concerned {
+            let mut answer: Value = serde_json::from_slice(&response.body).unwrap();
+            (self.1)(answer["signals"].as_array_mut().unwrap());
+            response.body = answer.to_string().into_bytes();
+        }
+        Ok(response)
+    }
+}
+
+fn ring() -> CallSignal {
+    CallSignal::Ring { video: false, sdp: "v=0".to_owned() }
+}
+
+#[tokio::test]
+async fn a_sealed_signal_says_who_calls() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = phone::friends(&server).await;
+    let mut tablet = lea.second(&server).await;
+    settle(&mut [&mut lea, &mut zoe, &mut tablet]).await;
+    let call = MessageId::random();
+    lea.app.signal(&id, &call, ring()).await.unwrap();
+    let device = lea.app.account().unwrap().device_id();
+    let heard = Heard { conversation: id, call, from_me: false, device, signal: ring() };
+    assert_eq!(zoe.app.signals().await.unwrap(), std::slice::from_ref(&heard));
+    assert_eq!(zoe.app.signals().await.unwrap(), []);
+    assert_eq!(tablet.app.signals().await.unwrap(), [Heard { from_me: true, ..heard }]);
+    assert_eq!(lea.app.signals().await.unwrap(), []);
+}
+
+#[tokio::test]
+async fn the_server_cannot_invent_or_replay() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = phone::friends(&server).await;
+    let mut max = Phone::new_account(&server, "Max").await;
+    let other = phone::befriend(&mut max, &mut zoe).await;
+    settle(&mut [&mut lea, &mut zoe, &mut max]).await;
+    let call = MessageId::random();
+    lea.app.signal(&id, &call, ring()).await.unwrap();
+    // De quoi échanger la copie d'un signal avec celle d'un message.
+    lea.send(&id, "coucou").await;
+    let path = format!("/v1/conversations/{id}/messages");
+    let token = zoe.link.sent().pop().unwrap().token;
+    let request = Request { method: Method::Get, path, token, body: vec![], binary: false };
+    let history = server.visitor("203.0.113.1").send(request).await.unwrap();
+    let history: Value = serde_json::from_slice(&history.body).unwrap();
+    let message = history["entries"][0].clone();
+
+    let (max_id, zoe_id) = (max.account().to_string(), zoe.account().to_string());
+    let device = zoe.app.account().unwrap().device_id();
+    type Lie = Box<dyn Fn(&mut Vec<Value>) + Send + Sync>;
+    let change = |key: &'static str, value: Value| -> Lie {
+        Box::new(move |signals| signals[0][key] = value.clone())
+    };
+    let lies: Vec<(&str, Lie, usize)> = vec![
+        ("rien", Box::new(|_| {}), 1),
+        ("un autre appel", change("call", json!(MessageId::random())), 0),
+        ("une autre discussion", change("conversation", json!(other)), 0),
+        ("un autre auteur", change("from", json!(max_id)), 0),
+        ("nous-mêmes", change("from", json!(zoe_id)), 0),
+        ("un autre appareil", change("device_id", json!(device)), 0),
+        ("n'importe quoi", change("copy", json!(block("n'importe quoi"))), 0),
+        (
+            "un message",
+            {
+                let (copy, id) = (message["copy"].clone(), message["message_id"].clone());
+                Box::new(move |signals| {
+                    signals[0]["copy"] = copy.clone();
+                    signals[0]["call"] = id.clone();
+                })
+            },
+            0,
+        ),
+        ("deux fois", Box::new(|signals| signals.push(signals[0].clone())), 1),
+    ];
+    for (lie, tell, expected) in lies {
+        let liar = Liar(server.visitor("203.0.113.1"), tell);
+        let mut app = support::open(liar, &zoe.disk).await;
+        while app.sync().await.unwrap().more {}
+        assert_eq!(app.signals().await.unwrap().len(), expected, "{lie}");
+    }
+}
+
+#[tokio::test]
+async fn a_strange_signal_does_not_hide_the_next_one() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = phone::friends(&server).await;
+    let broken = MessageId::random();
+    lea.app.signal(&id, &broken, ring()).await.unwrap();
+    lea.app.signal(&id, &MessageId::random(), CallSignal::End).await.unwrap();
+    let break_first = |signals: &mut Vec<Value>| signals[0]["copy"] = json!("AAAA");
+    let mut app = support::open(Liar(server.visitor("203.0.113.1"), break_first), &zoe.disk).await;
+    while app.sync().await.unwrap().more {}
+    let heard = app.signals().await.unwrap();
+    assert_eq!(heard.len(), 1);
+    assert_eq!(heard[0].signal, CallSignal::End);
+
+    // Plus amis : rien ne part, et rien ne sonne.
+    lea.app.signal(&id, &MessageId::random(), ring()).await.unwrap();
+    zoe.app.remove_friend(&id).await.unwrap();
+    assert_eq!(zoe.app.signals().await.unwrap(), []);
+    let refused = lea.app.signal(&id, &MessageId::random(), ring()).await;
+    assert_eq!(refused, Err(Error::NotFriends));
+}
+
+#[tokio::test]
+async fn a_call_line_appears_on_every_device_once() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = phone::friends(&server).await;
+    let mut tablet = lea.second(&server).await;
+    settle(&mut [&mut lea, &mut zoe, &mut tablet]).await;
+    let (missed, long) = (MessageId::random(), MessageId::random());
+    lea.app.log_call(&id, missed, false, Outcome::Missed).await.unwrap();
+    settle(&mut [&mut lea, &mut zoe, &mut tablet]).await;
+    assert_eq!(zoe.app.conversations()[0].unread, 1);
+
+    // Redite avant l'envoi, puis après, comme par une app fermée au mauvais moment.
+    for _ in 0..2 {
+        let absurd = Outcome::Answered { seconds: u32::MAX };
+        lea.app.log_call(&id, long, true, absurd).await.unwrap();
+        lea.app.log_call(&id, long, true, absurd).await.unwrap();
+        settle(&mut [&mut lea, &mut zoe, &mut tablet]).await;
+    }
+    for phone in [&mut lea, &mut zoe, &mut tablet] {
+        phone.reopen().await;
+        phone.sync().await.unwrap();
+    }
+    let expected = ["> [appel false Missed]", "> [appel true Answered { seconds: 86400 }]"];
+    assert_eq!(lea.texts(&id), expected);
+    assert_eq!(tablet.texts(&id), expected);
+    assert_eq!(phone::seen_by_the_other(&zoe.texts(&id)), expected);
+
+    lea.delete(&id, missed).await;
+    settle(&mut [&mut lea, &mut zoe, &mut tablet]).await;
+    assert_eq!(zoe.texts(&id)[0], "< [supprimé]");
 }

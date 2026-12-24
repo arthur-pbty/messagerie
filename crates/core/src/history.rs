@@ -37,11 +37,13 @@ pub(crate) fn is_usable(public: &[u8; 32]) -> bool {
     hpke().seal(&to, Place::Message.context(), b"", b"", None, None, from).is_ok()
 }
 
-/// Une réaction ne peut pas passer pour un message, ni l'inverse.
+/// Une réaction ou un signal d'appel ne peuvent pas passer pour un message, ni
+/// l'inverse.
 #[derive(Clone, Copy)]
 pub(crate) enum Place {
     Message,
     Reaction,
+    Call,
 }
 
 impl Place {
@@ -49,6 +51,7 @@ impl Place {
         match self {
             Self::Message => b"messagerie/v1/message/copy",
             Self::Reaction => b"messagerie/v1/reaction/copy",
+            Self::Call => b"messagerie/v1/call/signal",
         }
     }
 }

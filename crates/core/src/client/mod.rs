@@ -1,5 +1,6 @@
 //! L'app telle qu'une interface la pilote : connectée à un compte, ou non.
 
+mod calls;
 mod friends;
 mod messages;
 mod scheduled;
@@ -73,7 +74,7 @@ impl<T: Transport, S: Storage> Client<T, S> {
     /// L'attente a son propre `transport` : l'app doit pouvoir l'interrompre.
     pub fn waiter<W: Transport>(&self, transport: W) -> Option<Waiter<W>> {
         let state = self.state.as_ref()?;
-        Some(Waiter::new(transport, state, self.friends.version))
+        Some(Waiter::new(transport, state, self.friends.version, self.friends.calls.heard))
     }
 
     /// De quoi envoyer et recevoir des fichiers, avec leur propre `transport`.

@@ -33,12 +33,17 @@ pub fn message(message: &Message) -> Value {
     let (kind, text) = match &message.body {
         Body::Text { text, .. } => ("text", text.as_str()),
         Body::File { text, .. } => ("file", text.as_str()),
+        Body::Call { .. } => ("call", ""),
         Body::Deleted => ("deleted", ""),
         Body::Unknown => ("unknown", ""),
         Body::Unreadable => ("unreadable", ""),
     };
     let file = match &message.body {
         Body::File { file, .. } => Some(file),
+        _ => None,
+    };
+    let call = match &message.body {
+        Body::Call { video, outcome } => Some(json!({ "video": video, "outcome": outcome })),
         _ => None,
     };
     let reactions = message.reactions.iter();
@@ -52,6 +57,7 @@ pub fn message(message: &Message) -> Value {
         "kind": kind,
         "text": text,
         "file": file,
+        "call": call,
         "edited": matches!(message.body, Body::Text { edited: true, .. }),
         "replyTo": message.reply_to,
         "reactions": reactions.collect::<Vec<_>>(),
