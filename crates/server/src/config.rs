@@ -1,6 +1,6 @@
 //! Réglages, lus dans les variables d'environnement.
 
-use std::{net::SocketAddr, path::PathBuf};
+use std::{fmt, net::SocketAddr, path::PathBuf};
 
 #[derive(Debug)]
 pub struct Config {
@@ -12,6 +12,21 @@ pub struct Config {
     pub trust_proxy: bool,
     /// La place que les fichiers d'un compte peuvent prendre.
     pub account_bytes: u64,
+    /// Sans relais, deux personnes derrière certains réseaux ne s'entendront pas.
+    pub relay: Option<RelaySettings>,
+}
+
+#[derive(Clone)]
+pub struct RelaySettings {
+    pub urls: Vec<String>,
+    /// Le `static-auth-secret` de coturn.
+    pub secret: String,
+}
+
+impl fmt::Debug for RelaySettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RelaySettings").field("urls", &self.urls).finish_non_exhaustive()
+    }
 }
 
 const ACCOUNT_BYTES: u64 = 5 * 1024 * 1024 * 1024;
@@ -43,8 +58,30 @@ impl Config {
                 format!("MESSAGERIE_ACCOUNT_BYTES est un nombre d'octets, pas « {bytes} »")
             })?,
         };
-        Ok(Self { data_dir, listen, web_dir, trust_proxy, account_bytes })
+        let relay = read_relay(variable("MESSAGERIE_RELAY"), variable("MESSAGERIE_RELAY_SECRET"))?;
+        Ok(Self { data_dir, listen, web_dir, trust_proxy, account_bytes, relay })
     }
+}
+
+fn read_relay(
+    urls: Option<String>,
+    secret: Option<String>,
+) -> Result<Option<RelaySettings>, String> {
+    let (urls, secret) = match (urls, secret.filter(|secret| !secret.is_empty())) {
+        (None, None) => return Ok(None),
+        (Some(urls), Some(secret)) => (urls, secret),
+        (Some(_), None) => return Err("MESSAGERIE_RELAY_SECRET manque au relais".to_owned()),
+        (None, Some(_)) => return Err("MESSAGERIE_RELAY manque : l'adresse du relais".to_owned()),
+    };
+    let urls: Vec<_> = urls.split(',').map(|url| url.trim().to_owned()).collect();
+    if let Some(url) =
+        urls.iter().find(|url| !url.starts_with("turn:") && !url.starts_with("turns:"))
+    {
+        return Err(format!(
+            "MESSAGERIE_RELAY : une adresse commence par turn: ou turns:, pas « {url} »"
+        ));
+    }
+    Ok(Some(RelaySettings { urls, secret }))
 }
 
 #[cfg(test)]
@@ -68,6 +105,7 @@ mod tests {
         assert_eq!(config.web_dir, None);
         assert!(!config.trust_proxy);
         assert_eq!(config.account_bytes, 5 * 1024 * 1024 * 1024);
+        assert!(config.relay.is_none());
     }
 
     #[test]
@@ -78,12 +116,18 @@ mod tests {
             ("MESSAGERIE_WEB_DIR", "web/dist"),
             ("MESSAGERIE_TRUST_PROXY", "oui"),
             ("MESSAGERIE_ACCOUNT_BYTES", "1000000"),
+            ("MESSAGERIE_RELAY", "turn:a:3478, turns:a:5349"),
+            ("MESSAGERIE_RELAY_SECRET", "chut"),
         ])
         .unwrap();
         assert_eq!(config.listen.to_string(), "[::1]:9000");
-        assert_eq!(config.web_dir.unwrap(), Path::new("web/dist"));
+        assert_eq!(config.web_dir.as_deref().unwrap(), Path::new("web/dist"));
         assert!(config.trust_proxy);
         assert_eq!(config.account_bytes, 1_000_000);
+        assert!(!format!("{config:?}").contains("chut"));
+        let relay = config.relay.unwrap();
+        assert_eq!((relay.urls.len(), relay.urls[1].as_str()), (2, "turns:a:5349"));
+        assert_eq!(relay.secret, "chut");
     }
 
     #[test]
@@ -94,6 +138,12 @@ mod tests {
             (vec![data, ("MESSAGERIE_LISTEN", "8080")], "MESSAGERIE_LISTEN"),
             (vec![data, ("MESSAGERIE_TRUST_PROXY", "peut-être")], "MESSAGERIE_TRUST_PROXY"),
             (vec![data, ("MESSAGERIE_ACCOUNT_BYTES", "5 Go")], "MESSAGERIE_ACCOUNT_BYTES"),
+            (vec![data, ("MESSAGERIE_RELAY", "turn:a")], "MESSAGERIE_RELAY_SECRET"),
+            (vec![data, ("MESSAGERIE_RELAY_SECRET", "chut")], "MESSAGERIE_RELAY manque"),
+            (
+                vec![data, ("MESSAGERIE_RELAY", "a:3478"), ("MESSAGERIE_RELAY_SECRET", "chut")],
+                "MESSAGERIE_RELAY :",
+            ),
         ] {
             let message = read(&variables).unwrap_err();
             assert!(message.contains(culprit), "{message}");

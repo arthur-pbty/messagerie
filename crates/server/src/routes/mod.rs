@@ -1,6 +1,7 @@
 //! Routes de l'API.
 
 pub mod account;
+pub mod calls;
 pub mod changes;
 pub mod conversations;
 pub mod devices;

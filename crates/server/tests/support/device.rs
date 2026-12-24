@@ -32,6 +32,12 @@ impl Device {
         Self::seen_by(server, &recording, self.account)
     }
 
+    /// Le même appareil, après un redémarrage du serveur.
+    pub fn moved_to(&self, server: &TestServer) -> Self {
+        let connection = server.visitor("203.0.113.1");
+        Self { connection, account: self.account, id: self.id.clone(), token: self.token.clone() }
+    }
+
     fn seen_by(server: &TestServer, recording: &Recording, account: AccountId) -> Self {
         let (request, response) = recording.exchanges().pop().unwrap();
         let text = |body: &[u8], pointer| {

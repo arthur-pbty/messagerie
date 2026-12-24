@@ -100,7 +100,7 @@ pub async fn send(
 
 #[derive(Deserialize)]
 pub struct After {
-    after: u64,
+    pub after: u64,
 }
 
 pub async fn entries(

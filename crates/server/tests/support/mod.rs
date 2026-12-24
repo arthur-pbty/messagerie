@@ -25,7 +25,7 @@ use axum::{
 use messagerie_core::{
     Client, Method, NetworkError, Record, Request, Response, Storage, StorageError, Transport,
 };
-use messagerie_server::{App, Clock, Config, app};
+use messagerie_server::{App, Clock, Config, RelaySettings, app};
 use serde_json::Value;
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -44,6 +44,7 @@ struct Settings {
     trust_proxy: bool,
     web_dir: Option<PathBuf>,
     account_bytes: Option<u64>,
+    relay: Option<RelaySettings>,
 }
 
 impl TestServer {
@@ -54,6 +55,12 @@ impl TestServer {
     /// Chaque compte ne peut garder que ce nombre d'octets de fichiers.
     pub fn with_room(account_bytes: u64) -> Self {
         Self::with(Settings { account_bytes: Some(account_bytes), ..Settings::default() })
+    }
+
+    pub fn with_relay(urls: &[&str], secret: &str) -> Self {
+        let urls = urls.iter().map(|url| (*url).to_owned()).collect();
+        let relay = Some(RelaySettings { urls, secret: secret.to_owned() });
+        Self::with(Settings { relay, ..Settings::default() })
     }
 
     pub fn behind_a_proxy() -> Self {
@@ -111,13 +118,14 @@ impl TestServer {
 }
 
 fn start(data_dir: &Path, settings: &Settings, clock: Arc<ManualClock>) -> App {
-    let Settings { trust_proxy, web_dir, account_bytes } = settings.clone();
+    let Settings { trust_proxy, web_dir, account_bytes, relay } = settings.clone();
     let config = Config {
         data_dir: data_dir.to_owned(),
         listen: "127.0.0.1:0".parse().unwrap(),
         web_dir,
         trust_proxy,
         account_bytes: account_bytes.unwrap_or(5 << 30),
+        relay,
     };
     app(&config, clock).unwrap()
 }
