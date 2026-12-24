@@ -1,8 +1,16 @@
 //! Le noyau vu de la page : chaque demande part au Worker, qui y répond.
 
 import { deviceName } from '../lib/device-name.ts';
-import { CoreError, type Account, type Client, type News, type Opened } from './types.ts';
-import type { Answer, Call, Methods } from './worker.ts';
+import { film } from '../lib/pictures.ts';
+import {
+  CoreError,
+  type Account,
+  type Client,
+  type News,
+  type Opened,
+  type Watched,
+} from './types.ts';
+import type { Answer, Aside, Asides, Call, Cancel, Methods } from './worker.ts';
 
 /** Rejette avec `unavailable` si l'app ne peut pas démarrer dans ce navigateur. */
 export async function openClient(): Promise<Opened> {
@@ -53,6 +61,13 @@ function client(connection: Connection): Client {
     messages: (id, before) => connection.call('messages', id, before),
     markRead: (id) => connection.call('markRead', id),
     discard: (id, message) => connection.call('discard', id, message),
+    prepare: async (file) =>
+      (await connection.aside('photo', {}, file).catch(() => null)) ??
+      (await film(file)) ?? { blob: file, name: file.name, details: { kind: 'file' } },
+    upload: (id, { blob, name, details }, watched) =>
+      connection.aside('upload', watched, id, blob, name, details),
+    download: (file, watched) => connection.aside('download', watched, file),
+    storageUse: () => connection.call('storageUse'),
     onNews: (callback) => connection.onNews(callback),
     onStopped: (callback) => connection.onStopped(callback),
   };
@@ -69,7 +84,12 @@ async function keep(connecting: Promise<Account>): Promise<Account> {
 }
 
 type Result<M extends keyof Methods> = Awaited<ReturnType<Methods[M]>>;
-type Pending = { resolve(result: unknown): void; reject(error: CoreError): void };
+type Pending = {
+  resolve(result: unknown): void;
+  reject(error: CoreError): void;
+  onProgress?: Watched['onProgress'];
+};
+type Rest<T> = T extends (watch: never, ...rest: infer R) => unknown ? R : never;
 
 class Connection {
   private readonly worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
@@ -98,15 +118,42 @@ class Connection {
   }
 
   call<M extends keyof Methods>(method: M, ...args: Parameters<Methods[M]>): Promise<Result<M>> {
-    return new Promise((resolve, reject) => {
+    return this.ask((id): Call => ({ id, method, args }));
+  }
+
+  /** Pour ce qui peut durer, être suivi et arrêté. */
+  async aside<A extends keyof Asides>(
+    aside: A,
+    { signal, onProgress }: Watched,
+    ...args: Rest<Asides[A]>
+  ): Promise<Awaited<ReturnType<Asides[A]>>> {
+    signal?.throwIfAborted();
+    let cancel: Cancel | undefined;
+    const stop = () => this.worker.postMessage(cancel);
+    signal?.addEventListener('abort', stop);
+    try {
+      const message = (id: number): Aside => {
+        cancel = { cancel: id };
+        return { id, aside, args };
+      };
+      return await this.ask<Awaited<ReturnType<Asides[A]>>>(message, onProgress);
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw error;
+    } finally {
+      signal?.removeEventListener('abort', stop);
+    }
+  }
+
+  private ask<T>(message: (id: number) => Call | Aside, onProgress?: Pending['onProgress']) {
+    return new Promise<T>((resolve, reject) => {
       if (this.ended) {
         reject(new CoreError(this.ended));
         return;
       }
       const id = this.calls++;
-      this.pending.set(id, { resolve: resolve as Pending['resolve'], reject });
-      const call: Call = { id, method, args };
-      this.worker.postMessage(call);
+      this.pending.set(id, { resolve: resolve as Pending['resolve'], reject, onProgress });
+      this.worker.postMessage(message(id));
     });
   }
 
@@ -132,6 +179,10 @@ class Connection {
       return;
     }
     const pending = this.pending.get(answer.id);
+    if ('progress' in answer) {
+      pending?.onProgress?.(answer.progress);
+      return;
+    }
     this.pending.delete(answer.id);
     if (answer.error) pending?.reject(new CoreError(answer.error));
     else pending?.resolve(answer.result);

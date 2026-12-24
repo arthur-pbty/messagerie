@@ -39,7 +39,7 @@ pub enum Error {
     MessageGone,
     #[error("fichier de plus de 100 Mio")]
     FileTooLarge,
-    /// Il a changé pendant l'envoi.
+    /// Il a changé pendant l'envoi, ou il est arrivé abîmé.
     #[error("fichier incomplet ou modifié")]
     InvalidFile,
     /// Effacé avec son message, ou envoyé sans message depuis trop longtemps.

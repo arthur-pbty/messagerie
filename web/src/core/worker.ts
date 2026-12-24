@@ -1,8 +1,20 @@
 //! Le noyau, à l'écart de la page : ses calculs ne la bloquent pas.
 
 import init, { Core, qr } from './pkg/messagerie_wasm.js';
+import { photo } from '../lib/pictures.ts';
 import { DeviceStorage } from './storage.ts';
-import type { Account, Client, Device, Draft, Message, News } from './types.ts';
+import { Transfers, type Watch } from './transfers.ts';
+import type {
+  Account,
+  Attachment,
+  Client,
+  Details,
+  Device,
+  Draft,
+  Message,
+  News,
+  Prepared,
+} from './types.ts';
 
 const NAME = 'messagerie';
 /** Le temps laissé à l'autre onglet pour finir ce qu'il fait. */
@@ -37,7 +49,10 @@ const methods = {
   },
 
   /** Reprend tout de suite, au lieu d'attendre une nouveauté ou le prochain essai. */
-  hurry: (): void => pause.abort(),
+  hurry(): void {
+    pause.abort();
+    comeBack();
+  },
 
   account: (): Account | null => JSON.parse(core.account()),
 
@@ -125,6 +140,29 @@ const methods = {
     JSON.parse(await core.messages(id, before)),
   markRead: (id: string): Promise<void> => core.markRead(id),
   discard: (id: string, message: string): Promise<void> => core.discard(id, message),
+  storageUse: async (): Answered<'storageUse'> => JSON.parse(await core.storageUse()),
+};
+
+const transfers = new Transfers({
+  files: (limit) => soon(() => core.files(limit)),
+  async comeback(failures, signal) {
+    // L'attente en cours ne sait peut-être pas encore que le réseau est tombé.
+    pause.abort();
+    await elapsed(retryAfter(failures), AbortSignal.any([signal, back.signal]));
+  },
+});
+
+/** Celles-ci se passent du noyau : le reste continue pendant ce temps. */
+const asides = {
+  photo: (_: Watch, file: File): Promise<Prepared | null> => photo(file),
+  upload: (
+    watch: Watch,
+    id: string,
+    blob: Blob,
+    name: string,
+    details: Details,
+  ): Promise<Attachment> => transfers.upload(watch, id, blob, name, details),
+  download: (watch: Watch, file: Attachment): Promise<Blob> => transfers.download(watch, file),
 };
 
 /**
@@ -153,20 +191,54 @@ const REPEATABLE: ReadonlySet<keyof Methods> = new Set([
   'markRead',
   'messages',
   'setNickname',
+  'storageUse',
 ]);
 
 type Answered<M extends keyof Client> = ReturnType<Client[M]>;
 export type Methods = typeof methods;
+export type Asides = typeof asides;
 export type Call = { id: number; method: keyof Methods; args: unknown[] };
+export type Aside = { id: number; aside: keyof Asides; args: unknown[] };
+export type Cancel = { cancel: number };
 export type Answer =
   | { id: number; result?: unknown; error?: string }
+  | { id: number; progress: number }
   | { news: News }
   | 'stopped';
 
-self.onmessage = ({ data }: MessageEvent<Call>) => {
-  if (LOCAL.has(data.method)) pass(data);
+self.onmessage = ({ data }: MessageEvent<Call | Aside | Cancel>) => {
+  if ('cancel' in data) running.get(data.cancel)?.abort();
+  else if ('aside' in data) void aside(data);
+  else if (LOCAL.has(data.method)) void soon(() => answer(data));
   else void alone(() => answer(data));
 };
+
+/** Ce qui se fait à côté, et peut être arrêté. */
+const running = new Map<number, AbortController>();
+
+async function aside({ id, aside, args }: Aside): Promise<void> {
+  const cancel = new AbortController();
+  running.set(id, cancel);
+  const watch: Watch = {
+    signal: cancel.signal,
+    onProgress: (progress) => post({ id, progress }),
+  };
+  try {
+    const work = asides[aside] as (watch: Watch, ...args: unknown[]) => Promise<unknown>;
+    post({ id, result: await work(watch, ...args) });
+  } catch (error) {
+    post({ id, error: cancel.signal.aborted ? 'cancelled' : codeOf(error) });
+  } finally {
+    running.delete(id);
+  }
+}
+
+/** Le noyau lance des codes. Le reste est un bug, ou un navigateur trop ancien. */
+function codeOf(error: unknown): string {
+  if (typeof error === 'string') return error;
+  console.error(error);
+  return 'unavailable';
+}
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -189,9 +261,7 @@ async function answer(call: Call): Promise<void> {
     }
     answered = { id, result };
   } catch (error) {
-    // Le noyau lance des codes. Le reste est un bug, ou un navigateur trop ancien.
-    if (typeof error !== 'string') console.error(error);
-    answered = { id, error: typeof error === 'string' ? error : 'unavailable' };
+    answered = { id, error: codeOf(error) };
     // L'attente en cours ne sait peut-être pas encore que le réseau est tombé.
     if (error === 'network') pause.abort();
   }
@@ -202,22 +272,22 @@ async function answer(call: Call): Promise<void> {
 
 const CUT = Symbol('coupé');
 /** Ce qui attend derrière le réseau depuis trop longtemps. */
-const impatient = new Set<Call>();
+const impatient = new Set<object>();
 /** La dernière demande du noyau au serveur : il n'en fait qu'une à la fois. */
 let request = new AbortController();
 /** Le travail en cours peut être coupé. */
 let cuttable = false;
 
-/** Répond sans attendre le réseau, quitte à couper ce qui s'en sert. */
-function pass(call: Call): void {
+/** Comme `alone`, sans attendre le réseau, quitte à couper ce qui s'en sert. */
+function soon<T>(work: () => T | Promise<T>): Promise<T> {
   const patience = setTimeout(() => {
-    impatient.add(call);
+    impatient.add(work);
     cut();
   }, PATIENCE_MILLISECONDS);
-  void alone(() => {
+  return alone(() => {
     clearTimeout(patience);
-    impatient.delete(call);
-    return answer(call);
+    impatient.delete(work);
+    return work();
   });
 }
 
@@ -266,6 +336,17 @@ function publish({ messages, changes, reload }: Told = NOTHING): void {
   post({ news: { ...JSON.parse(state), messages, changes, reload, online } });
 }
 
+/** Interrompt les transferts qui attendent le retour du réseau. */
+let back = new AbortController();
+
+function comeBack(): void {
+  back.abort();
+  back = new AbortController();
+}
+
+const retryAfter = (failures: number): number =>
+  RETRY_SECONDS[failures] ?? RETRY_SECONDS.at(-1)!;
+
 /** L'attente en cours : d'une nouveauté, d'un compte, ou du prochain essai. */
 let pause = new AbortController();
 
@@ -286,8 +367,7 @@ async function follow(): Promise<void> {
         online = false;
         publish();
       });
-      await elapsed(RETRY_SECONDS[failures] ?? RETRY_SECONDS.at(-1)!, signal);
-      failures++;
+      await elapsed(retryAfter(failures++), signal);
     }
   }
 }
@@ -298,6 +378,7 @@ async function step(): Promise<boolean> {
   const synced = await unlessCut(() => core.sync());
   if (synced === CUT) return true;
   const { more, ...update } = JSON.parse(synced);
+  if (!online) comeBack();
   online = true;
   publish(update);
   return more;

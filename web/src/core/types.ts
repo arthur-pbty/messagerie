@@ -25,6 +25,12 @@ export type Device = {
 /** Un fichier déjà envoyé, avec la clé pour l'ouvrir. `size` est en octets. */
 export type Attachment = { id: string; key: string; size: number; name: string } & Details;
 
+/** Un fichier choisi, prêt à être envoyé. */
+export type Prepared = { blob: Blob; name: string; details: Details };
+
+/** Pour suivre un transfert, ou l'arrêter. `onProgress` va de 0 à 1. */
+export type Watched = { signal?: AbortSignal; onProgress?: (done: number) => void };
+
 /** Comment montrer un fichier. */
 export type Details =
   | { kind: 'image'; type: ImageType; width: number; height: number; preview: string }
@@ -155,6 +161,18 @@ export interface Client {
   /** La dernière page, ou celle qui précède `before`, un `seq`. */
   messages(id: string, before?: number): Promise<{ messages: Message[]; more: boolean }>;
   markRead(id: string): Promise<void>;
+
+  /** Allège une photo et en retire le lieu. Le reste ne change pas. */
+  prepare(file: File): Promise<Prepared>;
+  /**
+   * Rend de quoi joindre ce fichier à un message. Une coupure n'arrête rien :
+   * l'envoi reprend quand le réseau revient. Arrêté par `signal`, rejette avec sa
+   * raison.
+   */
+  upload(id: string, file: Prepared, watched: Watched): Promise<Attachment>;
+  download(file: Attachment, watched: Watched): Promise<Blob>;
+  /** La place que prennent nos fichiers sur le serveur, en octets. */
+  storageUse(): Promise<{ used: number; limit: number }>;
   /** Efface un message qui ne partira pas. */
   discard(id: string, message: string): Promise<void>;
 

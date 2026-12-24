@@ -151,10 +151,11 @@ impl Sealer {
 
     fn open(&self, place: u32, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
         let payload = Payload { msg: sealed, aad: &self.associated_data(place) };
-        let bytes = self.cipher().decrypt(&nonce(place), payload).map_err(|_| Error::Server)?;
+        let bytes =
+            self.cipher().decrypt(&nonce(place), payload).map_err(|_| Error::InvalidFile)?;
         let mut bytes = Zeroizing::new(bytes);
         if bytes.len() != Self::length(padded(self.size), place) {
-            return Err(Error::Server);
+            return Err(Error::InvalidFile);
         }
         bytes.truncate(Self::length(self.size, place));
         Ok(bytes)
