@@ -74,9 +74,11 @@ export class Recorder {
     }, TICK_MILLISECONDS);
   }
 
+  /** Rejette avec un `MicrophoneProblem` si le micro n'a rien donné. */
   async stop(): Promise<Prepared> {
     if (this.#recording!.state !== 'inactive') this.#recording!.stop();
     const blob = await this.#ended!;
+    if (blob.size === 0) throw 'busy' satisfies MicrophoneProblem;
     return {
       blob,
       name: blob.type.startsWith('audio/webm') ? 'vocal.webm' : 'vocal.m4a',

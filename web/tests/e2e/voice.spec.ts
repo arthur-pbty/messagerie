@@ -152,12 +152,31 @@ test('a refused microphone is explained, and the reply stays', async ({ page, ot
   await expect(page.getByText('Réponse à Zoé', { exact: true })).toBeHidden();
 });
 
+// Un micro occupé ou en panne s'ouvre parfois, mais ne donne rien.
+test('an empty recording is never sent', async ({ page, otherPage }) => {
+  await meet(page, otherPage);
+  await page.evaluate(() => {
+    window.MediaRecorder = class extends MediaRecorder {
+      override set ondataavailable(listener: (event: BlobEvent) => void) {
+        super.ondataavailable = () => listener(new BlobEvent('dataavailable', { data: new Blob() }));
+      }
+    };
+  });
+  await record(page, '0:01');
+  await expect(page.getByRole('alert')).toContainText('micro');
+  await expect(field(page, 'Ton message')).toBeVisible();
+  await expect(messages(page)).toHaveCount(0);
+  expect(await microphones(page)).toEqual(['ended']);
+});
+
 test('fifteen minutes at most, then it waits', async ({ page, otherPage }) => {
   await meet(page, otherPage);
   await page.clock.install();
   await button(page, 'Message vocal').click();
   await page.clock.runFor(2_000);
   await expect(timer(page)).toHaveText('0:02');
+  // L'horloge de la page est fausse, mais le micro a besoin d'un vrai moment.
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
   await page.clock.fastForward('15:00');
   await expect(timer(page)).toHaveText('15:00');
   await expect(page.getByText("15 minutes, c'est le maximum.")).toBeVisible();

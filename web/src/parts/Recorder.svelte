@@ -23,7 +23,8 @@
   const focus = (element: HTMLElement) => element.focus({ preventScroll: true });
 
   async function send() {
-    if (recorder.seconds >= SHORTEST_SECONDS) onsend(await recorder.stop());
+    if (recorder.seconds < SHORTEST_SECONDS) return;
+    await recorder.stop().then(onsend, oncancel);
   }
 </script>
 
