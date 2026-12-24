@@ -70,7 +70,7 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 
 ## Comment la sécurité fonctionne
 
-**Ce que le serveur voit :** qui est ami avec qui, qui écrit à qui et quand, la taille approximative, et quand un message est lu. Il voit aussi qu'un message réagit à un autre, le modifie ou l'efface, et l'heure d'un message programmé. **Ce qu'il ne voit jamais :** le mot de passe, les noms et les surnoms, le contenu des messages, les fichiers, le son et l'image des appels. Pour lui, un compte n'est qu'un ID.
+**Ce que le serveur voit :** qui est ami avec qui, qui écrit à qui et quand, la taille approximative, et quand un message est lu. Il voit aussi qu'un message réagit à un autre, le modifie ou l'efface, et l'heure d'un message programmé. Pour les appels : qui appelle qui, quand, et à peu près combien de temps ; il ne les écrit nulle part. **Ce qu'il ne voit jamais :** le mot de passe, les noms et les surnoms, le contenu des messages, les fichiers, le son et l'image des appels. Pour lui, un compte n'est qu'un ID.
 
 **Mot de passe.** Il ne quitte jamais l'appareil. La connexion utilise OPAQUE (RFC 9807), qui prouve qu'on le connaît sans l'envoyer. Il est renforcé par Argon2id.
 
@@ -88,7 +88,7 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 
 **Ajout d'ami vérifié. [mon choix]** Le lien contient un secret, placé dans la partie de l'adresse que le navigateur n'envoie jamais au serveur. Les deux appareils s'en servent pour vérifier leurs identités. Même un serveur piraté ne peut donc pas se glisser entre deux amis au moment de l'ajout. Un code de vérification reste consultable dans la fiche de l'ami.
 
-**Appels.** WebRTC, directement entre les deux appareils quand c'est possible, sinon via un relais hébergé chez Arthur qui ne transporte que du chiffré. La mise en relation passe par les messages chiffrés.
+**Appels.** WebRTC, directement entre les deux appareils quand c'est possible, sinon via un relais hébergé chez Arthur qui ne transporte que du chiffré. La mise en relation passe par des signaux scellés comme les messages, que le serveur garde une minute en mémoire. En liaison directe, chacun peut voir l'adresse internet de l'autre, donc sa ville à peu près. Qui est appelé n'envoie la sienne qu'en répondant.
 
 **Notifications.** Pour réveiller une app fermée ou un téléphone verrouillé, Apple, Google et les navigateurs imposent de passer par leurs serveurs. On ne leur confie qu'un signal « il y a du nouveau », sans nom ni contenu. C'est le seul service extérieur utilisé.
 
