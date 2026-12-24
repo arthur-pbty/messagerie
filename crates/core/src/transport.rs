@@ -123,6 +123,7 @@ impl From<Failed> for Error {
             Failed::Refused(ErrorCode::SessionRevoked) => Self::SessionRevoked,
             Failed::Refused(ErrorCode::NotFriends) => Self::NotFriends,
             Failed::Refused(ErrorCode::Expired) => Self::Expired,
+            Failed::Refused(ErrorCode::MessageGone) => Self::MessageGone,
             Failed::Refused(ErrorCode::RateLimited) => Self::RateLimited,
             Failed::Refused(
                 ErrorCode::InvalidRequest

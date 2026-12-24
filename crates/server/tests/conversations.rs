@@ -5,152 +5,15 @@
 
 mod support;
 
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use messagerie_core::{Method, Request, Transport, login, register};
-use messagerie_proto::{AccountId, ConversationId, Fixed, MessageId};
+use messagerie_core::Method;
+use messagerie_proto::MessageId;
 use serde_json::{Value, json};
-use support::{InProcess, Recording, TestServer};
+use support::{
+    TestServer,
+    device::{Device, befriend, block, friends, message, refused, seqs},
+};
 
-const PASSWORD: &str = "trois chats dorment";
 const DAY: i64 = 24 * 3_600;
-
-/// Un appareil connecté, qui parle au serveur sans passer par le noyau.
-struct Device {
-    connection: InProcess,
-    account: AccountId,
-    id: String,
-    token: String,
-}
-
-impl Device {
-    async fn new_account(server: &TestServer) -> Self {
-        let recording = Recording::new(server.visitor("203.0.113.1"));
-        let state = register(&recording, "Léa", PASSWORD, "Chrome").await.unwrap();
-        Self::seen_by(server, &recording, state.account_id)
-    }
-
-    /// Un autre appareil du même compte.
-    async fn second(&self, server: &TestServer) -> Self {
-        let recording = Recording::new(server.visitor("203.0.113.1"));
-        login(&recording, &self.account.to_string(), PASSWORD, "Safari").await.unwrap();
-        Self::seen_by(server, &recording, self.account)
-    }
-
-    fn seen_by(server: &TestServer, recording: &Recording, account: AccountId) -> Self {
-        let (request, response) = recording.exchanges().pop().unwrap();
-        let text = |body: &[u8], pointer| {
-            let body: Value = serde_json::from_slice(body).unwrap();
-            body.pointer(pointer).unwrap().as_str().unwrap().to_owned()
-        };
-        let connection = server.visitor("203.0.113.1");
-        let id = text(&request.body, "/device/certificate/device_id");
-        Self { connection, account, id, token: text(&response.body, "/token") }
-    }
-
-    /// La réponse, ou le code de l'erreur.
-    async fn ask(&self, method: Method, path: &str, body: Value) -> Result<Value, String> {
-        let (path, body) = (path.to_owned(), body.to_string().into_bytes());
-        let request = Request { method, path, token: Some(self.token.clone()), body };
-        let response = self.connection.send(request).await.unwrap();
-        match response.status {
-            204 => Ok(Value::Null),
-            200 => Ok(serde_json::from_slice(&response.body).unwrap()),
-            _ => Err(support::code(&response.body)),
-        }
-    }
-
-    async fn get(&self, path: &str) -> Result<Value, String> {
-        self.ask(Method::Get, path, Value::Null).await
-    }
-
-    async fn post(&self, path: &str, body: Value) -> Result<Value, String> {
-        self.ask(Method::Post, path, body).await
-    }
-
-    async fn listed(&self, id: &ConversationId) -> Value {
-        let changes = self.get("/v1/changes?since=0").await.unwrap();
-        let listed = changes["conversations"].as_array().unwrap().iter();
-        listed.clone().find(|listed| listed["id"] == id.to_string()).unwrap().clone()
-    }
-
-    /// Dépose un changement de clés après l'entrée `after`.
-    async fn change(
-        &self,
-        id: &ConversationId,
-        kind: &str,
-        after: u64,
-        members: &[&Device],
-    ) -> Result<u64, String> {
-        let members: Vec<_> = members.iter().map(|device| &device.id).collect();
-        let mut body = json!({
-            "kind": kind, "after": after, "group_info": block("groupe"), "members": members,
-        });
-        if kind == "change" {
-            body["mls"] = block("changement").into();
-        }
-        let sent = self.post(&format!("/v1/conversations/{id}/changes"), body).await?;
-        Ok(sent["seq"].as_u64().unwrap())
-    }
-
-    /// Envoie un message, avec une copie par compte.
-    async fn message(
-        &self,
-        id: &ConversationId,
-        last_change: u64,
-        friend: &Device,
-        text: &str,
-    ) -> Result<u64, String> {
-        let body = message(&MessageId::random(), last_change, [self, friend], text);
-        let sent = self.post(&format!("/v1/conversations/{id}/messages"), body).await?;
-        Ok(sent["seq"].as_u64().unwrap())
-    }
-
-    async fn entries(&self, id: &ConversationId, after: u64) -> Result<Value, String> {
-        self.get(&format!("/v1/conversations/{id}/entries?after={after}")).await
-    }
-}
-
-fn block(text: &str) -> String {
-    URL_SAFE_NO_PAD.encode(text)
-}
-
-fn message(id: &MessageId, last_change: u64, people: [&Device; 2], text: &str) -> Value {
-    let copies: serde_json::Map<_, _> = people
-        .iter()
-        .map(|person| {
-            let copy = block(&format!("{text} pour {}", person.account));
-            (person.account.to_string(), copy.into())
-        })
-        .collect();
-    json!({ "message_id": id, "last_change": last_change, "mls": block(text), "copies": copies })
-}
-
-/// Deux amis, chacun avec un appareil, dans une discussion déjà commencée : le
-/// dernier changement de clés est le numéro 1.
-async fn friends(server: &TestServer) -> (Device, Device, ConversationId) {
-    let (lea, zoe) = (Device::new_account(server).await, Device::new_account(server).await);
-    let id = befriend(&lea, &zoe).await;
-    assert_eq!(lea.change(&id, "start", 0, &[&lea, &zoe]).await, Ok(1));
-    (lea, zoe, id)
-}
-
-async fn befriend(inviter: &Device, invited: &Device) -> ConversationId {
-    let id = URL_SAFE_NO_PAD.encode(Fixed::<16>::random().0);
-    let link = json!({ "id": id, "card": block("carte"), "sealed_secret": block("secret") });
-    inviter.post("/v1/invitations", link).await.unwrap();
-    let answer = json!({ "card": block("carte"), "contact": block("fiche") });
-    invited.post(&format!("/v1/invitations/{id}/accept"), answer).await.unwrap();
-    ConversationId::between(&inviter.account, &invited.account)
-}
-
-fn seqs(answer: &Value) -> Vec<u64> {
-    let entries = answer["entries"].as_array().unwrap().iter();
-    entries.map(|entry| entry["seq"].as_u64().unwrap()).collect()
-}
-
-fn refused<T>(code: &str) -> Result<T, String> {
-    Err(code.to_owned())
-}
 
 #[tokio::test]
 async fn entries_are_numbered_in_order() {

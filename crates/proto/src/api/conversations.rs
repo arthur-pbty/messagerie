@@ -38,6 +38,23 @@ pub struct ChangeAccepted {
     pub seq: u64,
 }
 
+/// Ce qu'une entrée fait à un message déjà là.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AboutKind {
+    /// À la place de la réaction précédente de la même personne.
+    Reaction,
+    Edit,
+    /// Pour tous.
+    Deletion,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct About {
+    pub message: MessageId,
+    pub kind: AboutKind,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct NewMessage {
     pub message_id: MessageId,
@@ -46,6 +63,8 @@ pub struct NewMessage {
     pub mls: Bytes,
     /// Une par compte, scellée pour lui seul.
     pub copies: BTreeMap<AccountId, Bytes>,
+    /// Absent pour un nouveau message.
+    pub about: Option<About>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,11 +88,24 @@ pub struct Entry {
     pub from: AccountId,
     pub device_id: DeviceId,
     pub message_id: Option<MessageId>,
-    /// Effacé après 30 jours, et absent de l'historique.
+    /// Le message que cette entrée change, ou auquel elle réagit. Jamais dans
+    /// l'historique, qui montre le résultat.
+    pub about: Option<MessageId>,
+    /// Effacé après 30 jours, ou quand le message a changé. Absent de l'historique.
     pub mls: Option<Bytes>,
-    /// Celle de ce compte. Absente s'il avait alors quitté la discussion.
+    /// Celle de ce compte. Absente s'il avait alors quitté la discussion, ou s'il a
+    /// effacé ce message pour lui.
     pub copy: Option<Bytes>,
+    /// Seulement dans l'historique.
+    pub reactions: Vec<SealedReaction>,
     pub at: i64,
+}
+
+/// La dernière réaction d'une personne à un message.
+#[derive(Serialize, Deserialize)]
+pub struct SealedReaction {
+    pub from: AccountId,
+    pub copy: Bytes,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -109,6 +141,8 @@ pub struct ListedConversation {
     /// À transformer en fiche par le premier appareil qui la voit.
     pub received: Option<ReceivedCard>,
     pub last_seq: u64,
+    /// Une autre valeur : ce compte a changé quelque chose que le journal ne dit pas.
+    pub revision: u64,
     pub unread: u32,
     /// Le dernier message, sans son bloc MLS.
     pub last: Option<Entry>,

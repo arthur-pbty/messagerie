@@ -1,15 +1,18 @@
 //! Le journal numéroté d'une discussion : les changements de clés et les messages.
 
+use std::collections::BTreeMap;
+
 use messagerie_proto::{
     AccountId, Bytes, ConversationId, DeviceId, MessageId,
     api::{
-        ChangeKind, Entries, Entry, EntryKind, ErrorCode, GroupState, History, MessageAccepted,
-        NewChange, NewMessage,
+        About, ChangeKind, Entries, Entry, EntryKind, ErrorCode, GroupState, History,
+        MessageAccepted, NewChange, NewMessage,
     },
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::{
+    amend,
     auth::Session,
     conversations::{account_id, touch},
     error::ApiError,
@@ -17,6 +20,8 @@ use crate::{
 
 const ENTRIES_AT_ONCE: usize = 200;
 const HISTORY_PAGE: usize = 50;
+/// Messages cherchés un par un, d'un coup.
+const FOUND_AT_ONCE: usize = 50;
 
 /// Où en est la discussion, pour un compte qui la voit encore.
 struct Head {
@@ -76,7 +81,8 @@ pub fn change(
     if *after != head.last_seq || (needs_a_group && head.last_change == 0) {
         return Err(ErrorCode::Outdated.into());
     }
-    let seq = append(db, id, session, (kind, None, mls.as_ref()), now)?;
+    let seq =
+        append(db, id, session, New { kind, message: None, about: None, mls: mls.as_ref() }, now)?;
     let sql = "UPDATE conversations SET last_change = ?2, group_info = ?3 WHERE id = ?1";
     db.execute(sql, params![id.as_bytes(), seq, group_info.0])?;
     db.execute("DELETE FROM group_members WHERE conversation_id = ?1", [id.as_bytes()])?;
@@ -94,7 +100,7 @@ pub fn send(
     message: &NewMessage,
     now: i64,
 ) -> Result<MessageAccepted, ApiError> {
-    let NewMessage { message_id, last_change, mls, copies } = message;
+    let NewMessage { message_id, last_change, mls, copies, about } = message;
     // Notre réponse s'est perdue, et l'app renvoie le même message.
     let sql = "SELECT seq, created_at FROM entries
         WHERE conversation_id = ?1 AND message_id = ?2 AND account_id = ?3";
@@ -113,7 +119,13 @@ pub fn send(
     if !participants(db, id)?.iter().eq(copies.keys()) {
         return Err(ErrorCode::InvalidRequest.into());
     }
-    let seq = append(db, id, session, ("message", Some(message_id), Some(mls)), now)?;
+    let new =
+        New { kind: "message", message: Some(message_id), about: about.as_ref(), mls: Some(mls) };
+    let seq = append(db, id, session, new, now)?;
+    if let Some(about) = about {
+        amend::apply(db, id, &session.account_id, seq, about, copies)?;
+        return Ok(MessageAccepted { seq, at: now });
+    }
     let mut insert = db.prepare("INSERT INTO copies VALUES (?1, ?2, ?3, ?4)")?;
     for (account, copy) in copies {
         insert.execute(params![id.as_bytes(), seq, account.to_string(), copy.0])?;
@@ -121,19 +133,27 @@ pub fn send(
     Ok(MessageAccepted { seq, at: now })
 }
 
+/// Une entrée à ajouter.
+struct New<'a> {
+    kind: &'a str,
+    message: Option<&'a MessageId>,
+    about: Option<&'a About>,
+    mls: Option<&'a Bytes>,
+}
+
 fn append(
     db: &Connection,
     id: &ConversationId,
     session: &Session,
-    (kind, message_id, mls): (&str, Option<&MessageId>, Option<&Bytes>),
+    New { kind, message, about, mls }: New<'_>,
     now: i64,
 ) -> Result<u64, ApiError> {
     let sql = "UPDATE conversations SET last_seq = last_seq + 1 WHERE id = ?1 RETURNING last_seq";
     let seq: u64 = db.query_row(sql, [id.as_bytes()], |row| row.get(0))?;
     let added = db.execute(
         "INSERT INTO entries
-            (conversation_id, seq, kind, account_id, device_id, message_id, mls, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            (conversation_id, seq, kind, account_id, device_id, message_id, mls, created_at, about)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT (conversation_id, message_id) DO NOTHING",
         params![
             id.as_bytes(),
@@ -141,9 +161,10 @@ fn append(
             kind,
             session.account_id.to_string(),
             session.device_id.as_bytes(),
-            message_id.map(MessageId::as_bytes),
+            message.map(MessageId::as_bytes),
             mls.map(|mls| &mls.0),
             now,
+            about.map(|about| about.message.as_bytes()),
         ],
     )?;
     if added == 0 {
@@ -174,9 +195,6 @@ fn gone(db: &Connection, id: &ConversationId) -> rusqlite::Result<Vec<DeviceId>>
     devices.collect()
 }
 
-const COLUMNS: &str =
-    "entries.seq, kind, entries.account_id, device_id, message_id, content, created_at";
-
 pub fn entries(
     db: &Connection,
     id: &ConversationId,
@@ -184,13 +202,14 @@ pub fn entries(
     after: u64,
 ) -> Result<Entries, ApiError> {
     let Head { last_seq, last_change, .. } = Head::read(db, id, account)?;
-    let mut statement = db.prepare(&format!(
-        "SELECT {COLUMNS}, mls FROM entries
+    let mut statement = db.prepare(
+        "SELECT entries.seq, kind, entries.account_id, device_id, message_id, content, created_at,
+            about, mls FROM entries
          LEFT JOIN copies ON copies.conversation_id = entries.conversation_id
             AND copies.seq = entries.seq AND copies.account_id = ?2
          WHERE entries.conversation_id = ?1 AND entries.seq > ?3
-         ORDER BY entries.seq LIMIT ?4"
-    ))?;
+         ORDER BY entries.seq LIMIT ?4",
+    )?;
     let place = params![id.as_bytes(), account.to_string(), after, ENTRIES_AT_ONCE + 1];
     let entries = statement.query_map(place, entry)?.collect::<Result<_, _>>()?;
     let (entries, more) = page(entries, ENTRIES_AT_ONCE);
@@ -205,7 +224,30 @@ pub fn history(
 ) -> Result<History, ApiError> {
     Head::read(db, id, account)?;
     let (entries, more) = page(copied(db, id, account, before, HISTORY_PAGE + 1)?, HISTORY_PAGE);
-    Ok(History { entries, more })
+    Ok(History { entries: with_reactions(db, id, account, entries)?, more })
+}
+
+/// Ces messages-là, sauf ceux dont ce compte n'a pas de copie.
+pub fn find(
+    db: &Connection,
+    id: &ConversationId,
+    account: &AccountId,
+    messages: &[MessageId],
+) -> Result<History, ApiError> {
+    Head::read(db, id, account)?;
+    if messages.len() > FOUND_AT_ONCE {
+        return Err(ErrorCode::InvalidRequest.into());
+    }
+    let mut statement = db.prepare(&format!("{COPIED} AND message_id = ?3"))?;
+    let mut found = BTreeMap::new();
+    for message in messages {
+        let place = params![id.as_bytes(), account.to_string(), message.as_bytes()];
+        if let Some(entry) = statement.query_row(place, entry).optional()? {
+            found.insert(entry.seq, entry);
+        }
+    }
+    let entries = found.into_values().rev().collect();
+    Ok(History { entries: with_reactions(db, id, account, entries)?, more: false })
 }
 
 pub fn latest(
@@ -213,8 +255,14 @@ pub fn latest(
     id: &ConversationId,
     account: &AccountId,
 ) -> rusqlite::Result<Option<Entry>> {
-    Ok(copied(db, id, account, None, 1)?.pop())
+    let latest = with_reactions(db, id, account, copied(db, id, account, None, 1)?);
+    Ok(latest?.pop())
 }
+
+const COPIED: &str = "SELECT entries.seq, kind, entries.account_id, device_id, message_id, content,
+        created_at, about, NULL FROM copies
+    JOIN entries USING (conversation_id, seq)
+    WHERE conversation_id = ?1 AND copies.account_id = ?2";
 
 /// Les messages dont ce compte a une copie, du plus récent au plus ancien.
 fn copied(
@@ -224,14 +272,22 @@ fn copied(
     before: Option<u64>,
     limit: usize,
 ) -> rusqlite::Result<Vec<Entry>> {
-    let mut statement = db.prepare(&format!(
-        "SELECT {COLUMNS}, NULL FROM copies
-         JOIN entries USING (conversation_id, seq)
-         WHERE conversation_id = ?1 AND copies.account_id = ?2 AND (?3 IS NULL OR seq < ?3)
-         ORDER BY seq DESC LIMIT ?4"
-    ))?;
+    let mut statement =
+        db.prepare(&format!("{COPIED} AND (?3 IS NULL OR seq < ?3) ORDER BY seq DESC LIMIT ?4"))?;
     let place = params![id.as_bytes(), account.to_string(), before, limit];
     statement.query_map(place, entry)?.collect()
+}
+
+fn with_reactions(
+    db: &Connection,
+    id: &ConversationId,
+    account: &AccountId,
+    mut entries: Vec<Entry>,
+) -> rusqlite::Result<Vec<Entry>> {
+    for entry in &mut entries {
+        entry.reactions = amend::reactions(db, id, account, entry.seq)?;
+    }
+    Ok(entries)
 }
 
 /// Une entrée demandée en trop dit s'il y a une suite.
@@ -254,7 +310,9 @@ fn entry(row: &Row<'_>) -> rusqlite::Result<Entry> {
         message_id: row.get::<_, Option<_>>(4)?.map(MessageId::from_bytes),
         copy: row.get::<_, Option<_>>(5)?.map(Bytes),
         at: row.get(6)?,
-        mls: row.get::<_, Option<_>>(7)?.map(Bytes),
+        about: row.get::<_, Option<_>>(7)?.map(MessageId::from_bytes),
+        mls: row.get::<_, Option<_>>(8)?.map(Bytes),
+        reactions: Vec::new(),
     })
 }
 

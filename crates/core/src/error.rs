@@ -34,6 +34,9 @@ pub enum Error {
     SessionRevoked,
     #[error("étape trop ancienne ou déjà faite")]
     Expired,
+    /// Supprimé entre-temps, peut-être depuis un autre appareil.
+    #[error("message disparu")]
+    MessageGone,
     #[error("trop d'essais")]
     RateLimited,
     #[error("serveur injoignable")]
@@ -64,6 +67,7 @@ impl Error {
             Self::InvalidCredentials => "invalid_credentials",
             Self::SessionRevoked => "session_revoked",
             Self::Expired => "expired",
+            Self::MessageGone => "message_gone",
             Self::RateLimited => "rate_limited",
             Self::Network => "network",
             Self::Server => "server",

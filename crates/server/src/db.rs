@@ -14,9 +14,10 @@ use crate::error::{ApiError, StartError};
 
 /// Une base existante reçoit les étapes qui lui manquent. Ne jamais modifier
 /// une étape publiée : en ajouter une à la fin.
-const MIGRATIONS: [&str; 2] = [
+const MIGRATIONS: [&str; 3] = [
     include_str!("../migrations/0001_accounts.sql"),
     include_str!("../migrations/0002_conversations.sql"),
+    include_str!("../migrations/0003_discussion.sql"),
 ];
 
 #[derive(Clone)]
@@ -142,6 +143,30 @@ mod tests {
         for name in ["messagerie.db", "messagerie.db-wal", "messagerie.db-shm"] {
             assert_eq!(mode(name), 0o600, "{name}, après une copie");
         }
+    }
+
+    #[test]
+    fn an_older_database_is_upgraded() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = Connection::open(dir.path().join("messagerie.db")).unwrap();
+        for sql in &MIGRATIONS[..2] {
+            old.execute_batch(sql).unwrap();
+        }
+        old.pragma_update(None, "user_version", 2).unwrap();
+        old.execute_batch(
+            "INSERT INTO conversations (id, last_seq) VALUES (x'01', 1);
+             INSERT INTO entries VALUES (x'01', 1, 'message', 'K7Q4-9MTX', x'02', x'03', x'04', 5);",
+        )
+        .unwrap();
+        drop(old);
+
+        let db = Db::open(dir.path()).unwrap();
+        let kept = "SELECT mls, about, erased FROM entries WHERE message_id = x'03'";
+        let kept: (Vec<u8>, Option<Vec<u8>>, bool) = db
+            .lock()
+            .query_row(kept, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap();
+        assert_eq!(kept, (vec![4], None, false));
     }
 
     #[tokio::test]

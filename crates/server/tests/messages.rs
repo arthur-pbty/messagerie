@@ -697,8 +697,8 @@ async fn a_forged_member_is_never_trusted() {
             .unwrap();
         database
             .execute(
-                "INSERT INTO entries SELECT id, ?1, 'change', ?2, zeroblob(16), NULL, ?3, 0
-                 FROM conversations",
+                "INSERT INTO entries (conversation_id, seq, kind, account_id, device_id, mls, created_at)
+                 SELECT id, ?1, 'change', ?2, zeroblob(16), ?3, 0 FROM conversations",
                 params![seq, zoe.account().to_string(), change],
             )
             .unwrap();

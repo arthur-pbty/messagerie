@@ -1,6 +1,7 @@
 //! Serveur : ne garde que des identifiants et des blocs chiffrés.
 #![forbid(unsafe_code)]
 
+mod amend;
 mod app;
 mod auth;
 mod cleanup;

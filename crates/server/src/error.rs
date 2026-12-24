@@ -55,7 +55,7 @@ impl IntoResponse for ApiError {
             ErrorCode::NotFriends => StatusCode::FORBIDDEN,
             ErrorCode::NotFound => StatusCode::NOT_FOUND,
             ErrorCode::Outdated => StatusCode::CONFLICT,
-            ErrorCode::Expired => StatusCode::GONE,
+            ErrorCode::Expired | ErrorCode::MessageGone => StatusCode::GONE,
             ErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         };

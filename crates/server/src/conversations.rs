@@ -164,7 +164,9 @@ pub fn changes(db: &Connection, account: &AccountId, since: u64) -> rusqlite::Re
     let mut statement = db.prepare(
         "SELECT id, friend_id, status, contact, card, sealed_secret, last_seq,
             (SELECT count(*) FROM entries WHERE conversation_id = id AND kind = 'message'
-                AND seq > read_seq AND entries.account_id != participants.account_id)
+                AND about IS NULL AND NOT erased
+                AND seq > read_seq AND entries.account_id != participants.account_id),
+            revision
          FROM participants JOIN conversations ON id = conversation_id
          WHERE account_id = ?1 AND version > ?2",
     )?;
@@ -196,6 +198,7 @@ fn listed(row: &Row<'_>) -> rusqlite::Result<ListedConversation> {
         received,
         last_seq: row.get(6)?,
         unread: row.get(7)?,
+        revision: row.get(8)?,
         last: None,
     })
 }

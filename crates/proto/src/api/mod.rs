@@ -28,6 +28,8 @@ pub enum ErrorCode {
     /// L'appareil n'a pas encore tout lu : à refaire après.
     Outdated,
     Expired,
+    /// Ce message n'est plus là : rien ne peut plus s'y appliquer.
+    MessageGone,
     RateLimited,
     Internal,
 }

@@ -326,6 +326,7 @@ impl<S: Storage> Exchange<'_, S> {
                 last_change: self.thread.last_change,
                 mls: Bytes(mls),
                 copies: self.copies.seal(waiting.id, &content).ok_or(Failed::Unreadable)?,
+                about: None,
             };
             let sent = self.server.post(&self.path("messages"), &message).await?;
             self.sent(waiting, sent);

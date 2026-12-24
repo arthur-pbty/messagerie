@@ -1,6 +1,8 @@
 //! Un vrai serveur, sans réseau, et des connexions qui se comportent mal.
 #![allow(dead_code, reason = "chaque fichier de tests n'en utilise qu'une partie")]
 
+pub mod device;
+
 use std::{
     collections::BTreeMap,
     fs, io,

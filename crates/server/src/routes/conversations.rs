@@ -5,7 +5,7 @@ use axum::{
     http::StatusCode,
 };
 use messagerie_proto::{
-    ConversationId,
+    ConversationId, MessageId,
     api::{
         ChangeAccepted, Entries, ErrorCode, GroupState, History, MessageAccepted, NewChange,
         NewMessage, ReadUpTo, SaveContact,
@@ -14,6 +14,7 @@ use messagerie_proto::{
 use serde::Deserialize;
 
 use crate::{
+    amend,
     app::{AppState, Json, Query},
     auth::Session,
     conversations,
@@ -113,20 +114,45 @@ pub async fn entries(
     Ok(Json(entries.await?))
 }
 
+/// Une page, ou des messages précis.
 #[derive(Deserialize)]
-pub struct Before {
+pub struct Wanted {
     before: Option<u64>,
+    /// Séparés par des virgules.
+    ids: Option<String>,
 }
 
 pub async fn history(
     session: Session,
     State(app): State<AppState>,
     Path(id): Path<String>,
-    Query(Before { before }): Query<Before>,
+    Query(Wanted { before, ids }): Query<Wanted>,
 ) -> Result<Json<History>, ApiError> {
     let id = conversation_id(&id)?;
-    let history = app.db.call(move |db| journal::history(db, &id, &session.account_id, before));
+    let ids = ids.map(|ids| ids.split(',').map(str::parse).collect::<Result<Vec<MessageId>, _>>());
+    let ids = ids.transpose().map_err(|_| ErrorCode::InvalidRequest)?;
+    let history = app.db.call(move |db| match ids {
+        Some(ids) => journal::find(db, &id, &session.account_id, &ids),
+        None => journal::history(db, &id, &session.account_id, before),
+    });
     Ok(Json(history.await?))
+}
+
+/// Efface un message pour soi seulement.
+pub async fn erase(
+    session: Session,
+    State(app): State<AppState>,
+    Path((id, message)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    let id = conversation_id(&id)?;
+    let message: MessageId = message.parse().map_err(|_| ErrorCode::NotFound)?;
+    let erased = app.db.call(move |db| {
+        let transaction = db.transaction()?;
+        let erased = amend::erase(&transaction, &id, &session.account_id, &message)?;
+        transaction.commit()?;
+        Ok(erased)
+    });
+    done(erased.await?)
 }
 
 pub async fn read(

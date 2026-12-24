@@ -82,6 +82,7 @@ pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<App, StartError> {
             "/v1/conversations/{id}/messages",
             get(conversations::history).post(conversations::send).layer(entry),
         )
+        .route("/v1/conversations/{id}/messages/{message}", delete(conversations::erase))
         .route("/v1/conversations/{id}/entries", get(conversations::entries))
         .route("/v1/conversations/{id}/read", post(conversations::read))
         .route("/v1", any(not_found))
