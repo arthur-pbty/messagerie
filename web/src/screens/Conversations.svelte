@@ -12,7 +12,7 @@
 
   function preview({ kind, state, fromMe, text: written }: Message): string {
     if (state === 'refused') return text.conversations.refused;
-    if (kind !== 'text') return text.conversation[kind];
+    if (kind !== 'text') return text.message.notice[kind];
     return fromMe ? `${text.conversation.me} : ${written}` : written;
   }
 </script>

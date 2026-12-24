@@ -57,19 +57,15 @@ pub fn message(message: &Message) -> Value {
 }
 
 fn change(conversation: &ConversationId, change: &Change) -> Value {
-    let (kind, emoji, text) = match &change.what {
-        Changed::Reaction(emoji) => ("reaction", emoji.as_deref(), ""),
-        Changed::Edited(text) => ("edited", None, text.as_str()),
-        Changed::Deleted => ("deleted", None, ""),
+    let Change { message, from_me, what } = change;
+    let mut shown = match what {
+        Changed::Reaction(emoji) => json!({ "kind": "reaction", "emoji": emoji }),
+        Changed::Edited(text) => json!({ "kind": "edited", "text": text }),
+        Changed::Deleted => json!({ "kind": "deleted" }),
     };
-    json!({
-        "conversation": conversation,
-        "message": change.message,
-        "fromMe": change.from_me,
-        "kind": kind,
-        "emoji": emoji,
-        "text": text,
-    })
+    shown["message"] = json!(message);
+    shown["fromMe"] = json!(from_me);
+    json!({ "conversation": conversation, "change": shown })
 }
 
 pub fn update(update: &Update) -> Value {

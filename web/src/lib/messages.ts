@@ -142,8 +142,48 @@ export const text = {
     discard: 'Effacer',
     removed: "Vous n'êtes plus amis. Tu peux relire la discussion, mais plus y écrire.",
     deleted: "Ce compte n'existe plus. Tu peux relire la discussion, mais plus y écrire.",
-    unknown: "Ce message demande une version plus récente de l'app.",
-    unreadable: 'Ce message est illisible.',
+    replying: (name: string) => `Réponse à ${name}`,
+    replyingToMe: 'Réponse à ton message',
+    stopReplying: 'Ne plus répondre',
+    editing: 'Modifier ton message',
+    stopEditing: 'Ne plus modifier',
+    save: 'Enregistrer',
+  },
+
+  message: {
+    /** À la place du texte. */
+    notice: {
+      deleted: 'Message supprimé',
+      unknown: "Ce message demande une version plus récente de l'app.",
+      unreadable: 'Ce message est illisible.',
+    },
+    edited: 'modifié',
+    inReplyTo: 'En réponse à',
+    /** Cité, mais introuvable. */
+    lost: "Message d'avant",
+    reaction: (emoji: string, names: string[]) => `${emoji} : ${names.join(' et ')}`,
+    me: 'toi',
+  },
+
+  actions: {
+    title: 'Actions',
+    react: 'Réagir',
+    otherEmoji: 'Autre emoji',
+    emoji: 'Un emoji de ton clavier',
+    notEmoji: 'Il faut un emoji, et un seul.',
+    reply: 'Répondre',
+    copy: 'Copier',
+    copied: 'Copié',
+    edit: 'Modifier',
+    delete: 'Supprimer',
+    deleteTitle: 'Supprimer ce message ?',
+    forMe: 'Pour moi',
+    forMeUse: (name: string) =>
+      `Pour moi : il disparaît de tous tes appareils. ${name} garde le sien.`,
+    forAll: 'Pour tous',
+    forAllUse: (name: string) =>
+      `Pour tous : il disparaît aussi chez ${name}, qui a pu le lire avant.`,
+    cancel: 'Annuler',
   },
 
   add: {

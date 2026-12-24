@@ -22,6 +22,8 @@ export type Device = {
   verified: boolean;
 };
 
+export type Reaction = { fromMe: boolean; emoji: string };
+
 export type Message = {
   id: string;
   /** Sa place dans la discussion. `null` tant que le serveur ne l'a pas reçu. */
@@ -29,11 +31,26 @@ export type Message = {
   fromMe: boolean;
   /** Secondes depuis 1970, à l'heure du serveur. */
   at: number | null;
-  /** `unknown` : écrit par une app plus récente. */
-  kind: 'text' | 'unknown' | 'unreadable';
+  /** `deleted` : pour tous. `unknown` : écrit par une app plus récente. */
+  kind: 'text' | 'deleted' | 'unknown' | 'unreadable';
   text: string;
+  edited: boolean;
+  /** Le message auquel il répond. Il n'existe peut-être plus. */
+  replyTo: string | null;
+  /** Une par personne au plus, l'ami d'abord. */
+  reactions: Reaction[];
   state: 'sent' | 'pending' | 'refused';
 };
+
+/** Ce que quelqu'un vient de faire à un message. `emoji: null` retire sa réaction. */
+export type Change = { message: string; fromMe: boolean } & (
+  | { kind: 'reaction'; emoji: string | null }
+  | { kind: 'edited'; text: string }
+  | { kind: 'deleted' }
+);
+
+/** Un message à écrire. */
+export type Draft = { text: string; replyTo?: string };
 
 export type Conversation = {
   id: string;
@@ -59,6 +76,8 @@ export type News = {
   conversations: Conversation[];
   /** Reçus, envoyés ou refusés. Un message déjà montré est à remplacer. */
   messages: { conversation: string; message: Message }[];
+  /** À appliquer ensuite aux messages déjà montrés. */
+  changes: { conversation: string; change: Change }[];
   /** Les discussions à relire avec `messages`. */
   reload: string[];
   /** `false` : le serveur ne répond plus. L'app réessaie toute seule. */
@@ -103,7 +122,19 @@ export interface Client {
   removeFriend(id: string): Promise<void>;
 
   /** Répond dès que le message est enregistré ici. Il part ensuite tout seul. */
-  send(id: string, text: string): Promise<Message>;
+  send(id: string, draft: Draft): Promise<Message>;
+  /**
+   * Remplace la réaction précédente, ou la retire. Comme `edit` et `deleteForAll`,
+   * répond dès que c'est enregistré ici : c'est à la page de le montrer.
+   */
+  react(id: string, message: string, emoji: string | null): Promise<void>;
+  /** `replyTo` : ce à quoi ce message répondait déjà. */
+  edit(id: string, message: string, text: string, replyTo: string | null): Promise<void>;
+  deleteForAll(id: string, message: string): Promise<void>;
+  /** L'efface de tous nos appareils. Demande le réseau. */
+  deleteForMe(id: string, message: string): Promise<void>;
+  /** Dans l'ordre. Manquent ceux que nous n'avons plus. */
+  find(id: string, messages: string[]): Promise<Message[]>;
   /** La dernière page, ou celle qui précède `before`, un `seq`. */
   messages(id: string, before?: number): Promise<{ messages: Message[]; more: boolean }>;
   markRead(id: string): Promise<void>;

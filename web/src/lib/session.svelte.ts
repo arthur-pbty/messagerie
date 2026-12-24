@@ -6,6 +6,7 @@ import {
   type Account,
   type Client,
   type Conversation,
+  type Draft,
   type Invited,
   type News,
   type Opened,
@@ -33,7 +34,7 @@ export class Session {
   now = $state(Date.now() / 1_000);
   readonly unread = $derived(this.conversations.reduce((sum, { unread }) => sum + unread, 0));
   /** Ce qui est écrit et pas encore envoyé, par discussion. */
-  readonly drafts = new Map<string, string>();
+  readonly drafts = new Map<string, Draft>();
   invitation = $state.raw<Invitation | null>(null);
   accepting = $state(false);
   route = $state('');
@@ -257,7 +258,16 @@ export class Session {
   }
 
   messages = (id: string, before?: number) => this.#ask((client) => client.messages(id, before));
-  send = (id: string, text: string) => this.#ask((client) => client.send(id, text));
+  send = (id: string, draft: Draft) => this.#ask((client) => client.send(id, draft));
+  react = (id: string, message: string, emoji: string | null) =>
+    this.#ask((client) => client.react(id, message, emoji));
+  edit = (id: string, message: string, text: string, replyTo: string | null) =>
+    this.#ask((client) => client.edit(id, message, text, replyTo));
+  deleteForAll = (id: string, message: string) =>
+    this.#ask((client) => client.deleteForAll(id, message));
+  deleteForMe = (id: string, message: string) =>
+    this.#ask((client) => client.deleteForMe(id, message));
+  find = (id: string, messages: string[]) => this.#ask((client) => client.find(id, messages));
   discard = (id: string, message: string) => this.#ask((client) => client.discard(id, message));
 
   /** Un échec se rattrape à la nouveauté suivante. */

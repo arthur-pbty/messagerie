@@ -4,8 +4,9 @@
   import { dayOf } from '../lib/dates.ts';
   import { isAmbiguous, nameOf } from '../lib/friends.ts';
   import { messageFor, text } from '../lib/messages.ts';
-  import type { Session } from '../lib/session.svelte.ts';
+  import { codeOf, type Session } from '../lib/session.svelte.ts';
   import { Thread } from '../lib/thread.svelte.ts';
+  import Actions from '../parts/Actions.svelte';
   import Bubble from '../parts/Bubble.svelte';
   import Composer from '../parts/Composer.svelte';
   import Title from '../parts/Title.svelte';
@@ -18,8 +19,10 @@
   const NEAR_PIXELS = 80;
 
   const name = $derived(nameOf(conversation));
+  const friends = $derived(conversation.status === 'friends');
   const { id } = untrack(() => conversation);
   const thread = untrack(() => new Thread(session, id));
+  thread.replyTo(untrack(() => session.drafts.get(id)?.replyTo ?? null));
   void thread.load();
   $effect(() => session.listen((news) => thread.heard(news)));
 
@@ -81,9 +84,50 @@
     scrolled();
   }
 
-  function send(written: string) {
-    toBottom();
-    return thread.send(written);
+  let composer = $state<Composer>();
+  /** Le message dont le menu est ouvert, et ce qui l'a ouvert. */
+  let chosen = $state.raw<{ id: string; anchor: Element }>();
+  const target = $derived(thread.messages.find((message) => message.id === chosen?.id));
+  let failure = $state('');
+
+  /** Ce changement est déjà à l'écran. S'il échoue, il se défait. */
+  function attempt(change: Promise<void>) {
+    failure = '';
+    change.catch((error) => (failure = messageFor(codeOf(error), 'other')));
+  }
+
+  async function deleteForMe(message: Message) {
+    await thread.deleteForMe(message);
+    void tick().then(() => {
+      // Le bouton qui avait le clavier est parti avec le message.
+      if (document.activeElement === document.body) scroller.focus({ preventScroll: true });
+    });
+  }
+
+  /** Le clavier ne s'arrête qu'une fois dans la discussion : ici, ou au dernier message. */
+  let current = $state<string>();
+  const sent = $derived(thread.messages.filter(({ seq }) => seq !== null));
+  const stop = $derived((sent.find(({ key }) => key === current) ?? sent.at(-1))?.key);
+
+  function moved(event: KeyboardEvent) {
+    const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    const from = event.target as Element;
+    if (!step || !from.matches('.more')) return;
+    event.preventDefault();
+    const all = [...scroller.querySelectorAll<HTMLElement>('.more')];
+    all[all.indexOf(from as HTMLElement) + step]?.focus();
+  }
+
+  let reached = $state<string>();
+
+  async function follow(quoted: string) {
+    if (!(await thread.reach(quoted))) return;
+    reached = undefined;
+    await tick();
+    const found = scroller.querySelector<HTMLElement>(`[data-id="${CSS.escape(quoted)}"]`);
+    found?.scrollIntoView({ block: 'center' });
+    found?.focus({ preventScroll: true });
+    reached = quoted;
   }
 
   async function older() {
@@ -110,7 +154,7 @@
   </header>
 
   <div class="reading">
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div
       class="scroll"
       role="log"
@@ -118,6 +162,8 @@
       aria-live={thread.loading ? 'off' : 'polite'}
       tabindex="0"
       onscroll={scrolled}
+      onkeydown={moved}
+      onfocusout={() => (current = undefined)}
       bind:this={scroller}
     >
       <div>
@@ -143,8 +189,17 @@
           <Bubble
             {message}
             {last}
-            author={message.fromMe ? text.conversation.me : name}
+            {friends}
+            quoted={message.replyTo === null ? null : thread.quoted(message.replyTo)}
+            friend={name}
+            stop={message.key === stop}
+            reached={message.id === reached}
+            onactions={(anchor) => (chosen = { id: message.id, anchor })}
+            onfollow={() => void follow(message.replyTo!)}
+            onreact={(emoji) => attempt(thread.react(message, emoji))}
             ondiscard={() => void thread.discard(message)}
+            onreached={() => (reached = undefined)}
+            onfocus={() => (current = message.key)}
           />
         {/each}
       </div>
@@ -157,13 +212,29 @@
   </div>
 
   <footer>
+    {#if failure}<p role="alert" class="error">{failure}</p>{/if}
     {#if conversation.status === 'friends'}
-      <Composer {session} {id} {send} />
+      <Composer {session} {id} {thread} friend={name} onsend={toBottom} bind:this={composer} />
     {:else}
       <p>{text.conversation[conversation.status]}</p>
     {/if}
   </footer>
 </div>
+
+{#if target && chosen}
+  <Actions
+    message={target}
+    anchor={chosen.anchor}
+    {name}
+    {friends}
+    onreact={(emoji) => attempt(thread.react(target, emoji))}
+    onreply={() => composer?.reply(target)}
+    onedit={() => void composer?.edit(target)}
+    ondeleteforall={() => attempt(thread.deleteForAll(target))}
+    ondeleteforme={() => deleteForMe(target)}
+    onclose={() => (chosen = undefined)}
+  />
+{/if}
 
 <style>
   .conversation {
@@ -258,6 +329,10 @@
 
   footer p {
     margin: 0;
+  }
+
+  footer .error {
+    margin-bottom: 0.6rem;
   }
 
   @media (min-width: 50rem) {

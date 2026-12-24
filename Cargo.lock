@@ -1512,6 +1512,7 @@ dependencies = [
  "messagerie-core",
  "messagerie-proto",
  "openmls",
+ "serde",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",

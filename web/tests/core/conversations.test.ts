@@ -69,11 +69,13 @@ async function write(core: Core, conversation: string, text: string): Promise<vo
 class Screen {
   news: News | undefined;
   readonly received: string[] = [];
+  readonly changes: News['changes'] = [];
 
   constructor(client: Client) {
     client.onNews((news) => {
       this.news = news;
       this.received.push(...news.messages.map(({ message }) => message.text));
+      this.changes.push(...news.changes);
     });
   }
 
@@ -94,7 +96,7 @@ async function friends(tab: Tab, name = 'Zoé'): Promise<Friends> {
   await zoe.openInvitation(secret);
   const id = await zoe.acceptInvitation();
   await expect.poll(() => screen.friend?.name, SOON).toBe(name);
-  await client.send(id, 'bonjour');
+  await client.send(id, { text: 'bonjour' });
   await expect.poll(() => texts(zoe, id), SOON).toEqual(['bonjour']);
   await expect.poll(() => screen.friend?.last?.state, SOON).toBe('sent');
   return { client, screen, zoe, id };
@@ -131,7 +133,7 @@ test('a message written offline leaves when the network is back', async () => {
   const tab = await openTab();
   const { client, screen, zoe, id } = await friends(tab);
   await commands.block(SERVER);
-  const message = await client.send(id, 'dans le tunnel');
+  const message = await client.send(id, { text: 'dans le tunnel' });
   expect(message).toMatchObject({ text: 'dans le tunnel', state: 'pending', seq: null, at: null });
   expect(screen.friend?.last).toEqual(message);
   await expect.poll(() => screen.news?.online, SOON).toBe(false);
@@ -148,10 +150,10 @@ test('a message is saved while the network hangs', async () => {
   const tab = await openTab();
   const { client, screen, zoe, id } = await friends(tab);
   await commands.hold(SERVER);
-  await client.send(id, 'un');
+  await client.send(id, { text: 'un' });
   await commands.isHeld(SERVER);
   // L'envoi du premier attend une réponse qui ne viendra pas.
-  const second = await atOnce(client.send(id, 'deux'));
+  const second = await atOnce(client.send(id, { text: 'deux' }));
   expect(second).toMatchObject({ text: 'deux', state: 'pending' });
   // Couper cet envoi pour enregistrer n'est pas une panne.
   await atOnce(client.account());
@@ -173,7 +175,7 @@ test('writing does not wait for a reading that hangs, and the reading goes on', 
   const reading = client.messages(id);
   await commands.isHeld(READING);
   await commands.repair(READING);
-  await atOnce(client.send(id, 'deux'));
+  await atOnce(client.send(id, { text: 'deux' }));
   const { messages } = await atOnce(reading);
   expect(messages.map(({ text }) => text)).toEqual(['bonjour', 'deux']);
 });
@@ -185,7 +187,7 @@ test('what cannot be done twice is never interrupted', async () => {
   const renewing = client.renewRecoveryCode(PASSWORD);
   await commands.isHeld(RENEWING);
   const reading = client.messages(id);
-  const sending = client.send(id, 'deux');
+  const sending = client.send(id, { text: 'deux' });
   await expect(atOnce(sending)).rejects.toThrow('toujours rien');
 
   // Le message attend depuis longtemps : la lecture, elle, le laisse passer.
@@ -214,7 +216,7 @@ test('the network coming back replaces a request that hangs', async () => {
   const tab = await openTab();
   const { client, screen, zoe, id } = await friends(tab);
   await commands.hold(SERVER);
-  await client.send(id, 'dans le tunnel');
+  await client.send(id, { text: 'dans le tunnel' });
   await commands.isHeld(SERVER);
   await commands.repair(SERVER);
   tab.window.dispatchEvent(new Event('online'));
@@ -225,7 +227,7 @@ test('the network coming back replaces a request that hangs', async () => {
 test('a request that hangs is given up after 30 seconds', async () => {
   const { client, screen, id } = await friends(await openTab());
   await commands.hold(SERVER);
-  await client.send(id, 'un');
+  await client.send(id, { text: 'un' });
   await commands.isHeld(SERVER);
   await expect.poll(() => screen.news?.online, { timeout: 35_000 }).toBe(false);
 });
@@ -255,19 +257,19 @@ test('conversations survive a reload', async () => {
   expect(new Screen(reopened).friend).toEqual(screen.friend);
   const { messages } = await reopened.messages(id);
   expect(messages.map(({ text }) => text)).toEqual(['bonjour', 'coucou']);
-  await reopened.send(id, 'me revoilà');
+  await reopened.send(id, { text: 'me revoilà' });
   await expect.poll(() => texts(zoe, id), SOON).toContain('me revoilà');
 });
 
 test('another tab takes over with the waiting messages', async () => {
   const { client, screen, zoe, id } = await friends(await openTab());
   await commands.block(SERVER);
-  await client.send(id, 'un');
-  await client.send(id, 'deux');
+  await client.send(id, { text: 'un' });
+  await client.send(id, { text: 'deux' });
   await expect.poll(() => screen.news?.online, SOON).toBe(false);
 
   const second = await (await waiting(await openTab()))();
-  await expect(client.send(id, 'trop tard')).rejects.toMatchObject({ code: 'stopped' });
+  await expect(client.send(id, { text: 'trop tard' })).rejects.toMatchObject({ code: 'stopped' });
   await commands.unblock(SERVER);
   const after = new Screen(second);
   await expect.poll(() => after.friend?.last, { timeout: 15_000 }).toMatchObject({
@@ -284,7 +286,7 @@ test('nothing readable is stored', async () => {
   expect(await client.openInvitation(secret)).toMatchObject({ secret, name: 'Maximilien' });
   await client.setNickname(id, 'Mon frère');
   await commands.block(SERVER);
-  await client.send(id, 'rendez-vous au phare');
+  await client.send(id, { text: 'rendez-vous au phare' });
   await expect.poll(() => screen.news?.online, SOON).toBe(false);
 
   const stored = await everythingStored();
@@ -366,7 +368,7 @@ test('a removed friend keeps the conversation, without writing', async () => {
   const { client, screen, zoe, id } = await friends(await openTab());
   await zoe.removeFriend(id);
   await expect.poll(() => screen.friend?.status, SOON).toBe('removed');
-  await expect(client.send(id, 'reviens')).rejects.toMatchObject({ code: 'not_friends' });
+  await expect(client.send(id, { text: 'reviens' })).rejects.toMatchObject({ code: 'not_friends' });
   expect((await client.messages(id)).messages).toHaveLength(1);
   await client.removeFriend(id);
   expect(screen.news?.conversations).toEqual([]);
@@ -375,13 +377,55 @@ test('a removed friend keeps the conversation, without writing', async () => {
 test('a refused message can be discarded', async () => {
   const { client, screen, zoe, id } = await friends(await openTab());
   await commands.block(SERVER);
-  const { id: message } = await client.send(id, 'tu viens ?');
+  const { id: message } = await client.send(id, { text: 'tu viens ?' });
   await threeFailures();
   await commands.unblock(SERVER);
   await zoe.removeFriend(id);
   await expect.poll(() => screen.friend?.last?.state, { timeout: 15_000 }).toBe('refused');
   await client.discard(id, message);
   expect(screen.friend?.last).toMatchObject({ text: 'bonjour', state: 'sent' });
+});
+
+test('reactions, edits and deletions go through', async () => {
+  const { client, screen, zoe, id } = await friends(await openTab());
+  const { messages } = await client.messages(id);
+  const first = messages[0]!.id;
+  const reply = await client.send(id, { text: 'et toi ?', replyTo: first });
+  expect(reply.replyTo).toBe(first);
+  await client.react(id, first, '👍');
+  await client.edit(id, reply.id, 'et vous ?', first);
+  expect(screen.friend?.last).toMatchObject({ text: 'et vous ?', edited: true });
+  await expect.poll(() => texts(zoe, id), SOON).toEqual(['bonjour', 'et vous ?']);
+
+  await zoe.react(id, reply.id, '🎉');
+  await texts(zoe, id);
+  const reaction = { message: reply.id, fromMe: false, kind: 'reaction', emoji: '🎉' };
+  await expect
+    .poll(() => screen.changes, SOON)
+    .toContainEqual({ conversation: id, change: reaction });
+  expect(await client.find(id, [first, reply.id, first])).toMatchObject([
+    { text: 'bonjour', reactions: [{ fromMe: true, emoji: '👍' }] },
+    { edited: true, replyTo: first, reactions: [{ fromMe: false, emoji: '🎉' }] },
+  ]);
+
+  await client.deleteForAll(id, first);
+  await expect.poll(() => texts(zoe, id), SOON).toEqual(['', 'et vous ?']);
+  await client.deleteForMe(id, reply.id);
+  await expect.poll(() => screen.friend?.last?.kind, SOON).toBe('deleted');
+  expect((await client.messages(id)).messages).toHaveLength(1);
+  expect(await texts(zoe, id)).toHaveLength(2);
+  await expect(client.react(id, first, 'bof')).rejects.toMatchObject({ code: 'invalid_message' });
+});
+
+test('reacting does not wait for the network', async () => {
+  const { client, id } = await friends(await openTab());
+  const { messages } = await client.messages(id);
+  await commands.hold(SERVER);
+  await client.send(id, { text: 'un' });
+  await commands.isHeld(SERVER);
+  await atOnce(client.react(id, messages[0]!.id, '👍'));
+  await atOnce(client.edit(id, messages[0]!.id, 'bonsoir', null));
+  await atOnce(client.deleteForAll(id, messages[0]!.id));
 });
 
 test('the account can change its code, then disappear', async () => {

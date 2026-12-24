@@ -10,6 +10,9 @@ const received = (seq: number): Message => ({
   at: 1_000 + seq,
   kind: 'text',
   text: `message ${seq}`,
+  edited: false,
+  replyTo: null,
+  reactions: [],
   state: 'sent',
 });
 
@@ -18,6 +21,7 @@ const news = (change: Partial<News>): News => ({
   conversations: [],
   online: true,
   messages: [],
+  changes: [],
   reload: [],
   ...change,
 });
@@ -50,7 +54,7 @@ test('a message is not shown as saved too early', async () => {
   const send = () => new Promise<Message>((resolve) => (saved = resolve));
   const thread = new Thread({ ...session([]), send } as unknown as Session, 'zoé');
   await thread.load();
-  const sending = thread.send(' coucou ');
+  const sending = thread.send({ text: ' coucou ' });
   const waiting = { fromMe: true, state: 'pending', text: 'coucou' } as const;
   expect(thread.messages).toMatchObject([{ ...waiting, unsaved: true }]);
 

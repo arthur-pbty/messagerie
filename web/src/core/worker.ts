@@ -2,7 +2,7 @@
 
 import init, { Core, qr } from './pkg/messagerie_wasm.js';
 import { DeviceStorage } from './storage.ts';
-import type { Account, Client, Device, Message, News } from './types.ts';
+import type { Account, Client, Device, Draft, Message, News } from './types.ts';
 
 const NAME = 'messagerie';
 /** Le temps laissé à l'autre onglet pour finir ce qu'il fait. */
@@ -91,11 +91,35 @@ const methods = {
     core.setNickname(id, nickname),
   removeFriend: (id: string): Promise<void> => core.removeFriend(id),
 
-  async send(id: string, text: string): Promise<Message> {
-    const message = await core.compose(id, JSON.stringify({ text }));
+  async send(id: string, draft: Draft): Promise<Message> {
+    const message = await core.compose(id, JSON.stringify(draft));
     pause.abort();
     return JSON.parse(message);
   },
+
+  async react(id: string, message: string, emoji: string | null): Promise<void> {
+    await core.react(id, message, emoji);
+    pause.abort();
+  },
+
+  async edit(id: string, message: string, text: string, replyTo: string | null): Promise<void> {
+    await core.edit(id, message, text, replyTo);
+    pause.abort();
+  },
+
+  async deleteForAll(id: string, message: string): Promise<void> {
+    await core.deleteForAll(id, message);
+    pause.abort();
+  },
+
+  async deleteForMe(id: string, message: string): Promise<void> {
+    await core.deleteForMe(id, message);
+    // Le serveur ne réveille que nos autres appareils : la liste est à relire ici.
+    pause.abort();
+  },
+
+  find: async (id: string, messages: string[]): Answered<'find'> =>
+    JSON.parse(await core.find(id, messages)),
 
   messages: async (id: string, before?: number): Answered<'messages'> =>
     JSON.parse(await core.messages(id, before)),
@@ -110,17 +134,22 @@ const methods = {
 const LOCAL: ReadonlySet<keyof Methods> = new Set([
   'account',
   'confirmCode',
+  'deleteForAll',
   'discard',
+  'edit',
   'forgetInvitation',
   'hurry',
   'pendingInvitation',
   'qr',
+  'react',
   'send',
 ]);
 
 /** Coupées puis refaites après les autres, celles-ci donnent le même résultat. */
 const REPEATABLE: ReadonlySet<keyof Methods> = new Set([
+  'deleteForMe',
   'devices',
+  'find',
   'markRead',
   'messages',
   'setNickname',
@@ -225,13 +254,16 @@ function post(answer: Answer): void {
 let online = true;
 let published = '';
 
+type Told = Pick<News, 'messages' | 'changes' | 'reload'>;
+const NOTHING: Told = { messages: [], changes: [], reload: [] };
+
 /** Dit à la page ce qui a changé depuis la dernière fois. */
-function publish(update: Pick<News, 'messages' | 'reload'> = { messages: [], reload: [] }): void {
-  const { messages, reload } = update;
+function publish({ messages, changes, reload }: Told = NOTHING): void {
   const state = `{"account":${core.account()},"conversations":${core.conversations()}}`;
-  if (`${online}${state}` === published && !messages.length && !reload.length) return;
+  const told = messages.length || changes.length || reload.length;
+  if (`${online}${state}` === published && !told) return;
   published = `${online}${state}`;
-  post({ news: { ...JSON.parse(state), messages, reload, online } });
+  post({ news: { ...JSON.parse(state), messages, changes, reload, online } });
 }
 
 /** L'attente en cours : d'une nouveauté, d'un compte, ou du prochain essai. */

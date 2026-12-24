@@ -1,40 +1,124 @@
 <script lang="ts">
+  import type { Message } from '../core/types.ts';
   import { timeOf } from '../lib/dates.ts';
+  import { parts } from '../lib/links.ts';
   import { text } from '../lib/messages.ts';
   import type { Shown } from '../lib/thread.svelte.ts';
+  import Quote from './Quote.svelte';
+  import Reactions from './Reactions.svelte';
 
   let {
     message,
-    author,
+    quoted,
+    friend,
     last,
+    friends,
+    stop,
+    reached,
+    onactions,
+    onfollow,
+    onreact,
     ondiscard,
+    onreached,
+    onfocus,
   }: {
     message: Shown;
-    author: string;
+    /** Le message cité. `null` : introuvable. `undefined` : pas encore trouvé. */
+    quoted: Message | null | undefined;
+    /** Le nom de l'ami. */
+    friend: string;
     /** Le dernier d'une suite : lui seul porte l'heure. */
     last: boolean;
+    friends: boolean;
+    /** Le clavier s'arrête sur lui. Les flèches mènent aux autres. */
+    stop: boolean;
+    /** Une citation vient de mener ici. */
+    reached: boolean;
+    onactions: (anchor: Element) => void;
+    onfollow: () => void;
+    onreact: (emoji: string | null) => void;
     ondiscard: () => void;
+    onreached: () => void;
+    /** Le clavier est sur le bouton « Actions ». */
+    onfocus: () => void;
   } = $props();
 
-  const notice = $derived(message.kind === 'text' ? '' : text.conversation[message.kind]);
+  const id = $props.id();
+  /** Pour les navigateurs qui ne disent pas ce qui a touché l'écran. */
+  const touch = matchMedia('(pointer: coarse)').matches;
+
+  const authorOf = ({ fromMe }: Message) => (fromMe ? text.conversation.me : friend);
+  const notice = $derived(message.kind === 'text' ? '' : text.message.notice[message.kind]);
+  const time = $derived(last && message.at !== null ? timeOf(message.at) : '');
+
+  function touched(event: MouseEvent & { currentTarget: Element }) {
+    const { target, currentTarget } = event;
+    const finger = 'pointerType' in event && event.pointerType ? event.pointerType === 'touch' : touch;
+    const elsewhere = (target as Element).closest('a, button') || getSelection()?.toString();
+    if (finger && !elsewhere && message.seq !== null) onactions(currentTarget);
+  }
 </script>
 
-<div class={['message', message.state, { mine: message.fromMe, last }]}>
-  <span class="visually-hidden">{author} :</span>
-  <p class={['text', { notice }]} dir="auto">{notice || message.text}</p>
+<div
+  class={['message', message.state, { mine: message.fromMe, last, reached }]}
+  data-id={message.id}
+  tabindex="-1"
+  onanimationend={onreached}
+>
+  <span class="visually-hidden">{authorOf(message)} :</span>
+  <div class="row">
+    <!-- Le clavier et le lecteur d'écran ont le bouton « Actions ». -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class={['text', { notice }]} onclick={touched}>
+      {#if message.replyTo}
+        {#if quoted}
+          <button type="button" class="follow" onclick={onfollow}>
+            <span class="visually-hidden">{text.message.inReplyTo}</span>
+            <Quote message={quoted} author={authorOf(quoted)} />
+          </button>
+        {:else}
+          <Quote message={quoted} author="" />
+        {/if}
+      {/if}
+      <p class="said" id="{id}-said" dir="auto">{#if notice}{notice}{:else}{#each parts(message.text) as part, index (index)}{#if typeof part === 'string'}{part}{:else}<a href={part.href} target="_blank" rel="noopener noreferrer">{part.href}</a>{/if}{/each}{/if}</p>
+    </div>
+    {#if message.seq !== null}
+      <!-- Garder le clavier là où la personne écrivait. -->
+      <button
+        type="button"
+        class="more"
+        aria-label={text.actions.title}
+        aria-describedby="{id}-said"
+        aria-haspopup="dialog"
+        aria-live="off"
+        tabindex={stop ? 0 : -1}
+        {onfocus}
+        onpointerdown={(event) => event.preventDefault()}
+        onclick={(event) => onactions(event.currentTarget)}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" />
+          <circle cx="13" cy="8" r="1.4" />
+        </svg>
+      </button>
+    {/if}
+  </div>
+  {#if message.reactions.length}
+    <Reactions reactions={message.reactions} {friend} disabled={!friends} {onreact} />
+  {/if}
   {#if message.state === 'refused'}
     <p class="under error">
       {text.conversation.refused}
       <button type="button" onclick={ondiscard}>{text.conversation.discard}</button>
     </p>
-  {:else if last}
-    {#if message.at === null}
-      <p class="under late">
-        {message.unsaved ? text.conversation.saving : text.conversation.waiting}
-      </p>
-    {:else}
-      <p class="under">{timeOf(message.at)}</p>
-    {/if}
+  {:else if last && message.at === null}
+    <p class="under late">
+      {message.unsaved ? text.conversation.saving : text.conversation.waiting}
+    </p>
+  {:else if time || message.edited}
+    <p class="under">
+      {[time, message.edited && text.message.edited].filter(Boolean).join(', ')}
+    </p>
   {/if}
 </div>
 
@@ -44,6 +128,10 @@
     flex-direction: column;
     align-items: start;
     margin-bottom: 0.2rem;
+  }
+
+  .message:focus {
+    outline: none;
   }
 
   .mine {
@@ -59,14 +147,34 @@
     margin: 0;
   }
 
+  .row {
+    display: flex;
+    gap: 0.25rem;
+    align-items: center;
+    width: 100%;
+  }
+
+  .mine .row {
+    flex-direction: row-reverse;
+  }
+
   .text {
     box-sizing: border-box;
+    min-width: 0;
     max-width: min(85%, 34rem);
     padding: 0.4rem 0.75rem;
     border: 2px solid transparent;
     border-radius: var(--corner);
     background: var(--gum) border-box;
+  }
+
+  .said {
     white-space: pre-wrap;
+  }
+
+  .said a {
+    color: inherit;
+    unicode-bidi: isolate;
   }
 
   .mine .text {
@@ -99,6 +207,19 @@
     color: var(--ink-soft);
   }
 
+  /* Un coup de surligneur sur le message qu'on cherchait. */
+  .reached .text {
+    animation: reached 2s;
+  }
+
+  @keyframes reached {
+    0%,
+    70% {
+      background: var(--marker) border-box;
+      color: var(--on-marker);
+    }
+  }
+
   .under {
     margin-top: 0.15rem;
     color: var(--ink-soft);
@@ -110,7 +231,7 @@
     color: var(--red);
   }
 
-  button {
+  .under button {
     padding: 0.25rem;
     border: 0;
     background: none;
@@ -118,5 +239,66 @@
     font: inherit;
     text-decoration: underline;
     cursor: pointer;
+  }
+
+  .follow {
+    display: block;
+    width: 100%;
+    margin: 0.2rem 0 0.4rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .mine .follow:focus-visible,
+  .mine .said a:focus-visible {
+    outline-color: #ffffff;
+    outline-offset: 0;
+  }
+
+  .more {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--corner);
+    background: none;
+    color: var(--ink-soft);
+    cursor: pointer;
+  }
+
+  .more svg {
+    width: 1.1rem;
+    fill: currentcolor;
+  }
+
+  .more:not(:focus-visible) {
+    opacity: 0;
+  }
+
+  .message:hover .more {
+    opacity: 1;
+  }
+
+  .more:hover {
+    background: var(--gum);
+  }
+
+  /* Un doigt touche le message lui-même : le bouton ne prend pas de place. */
+  @media (hover: none) {
+    .more:not(:focus-visible) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
 </style>

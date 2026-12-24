@@ -1,6 +1,7 @@
 //! Les messages d'une discussion ouverte.
 
-import type { Message, News } from '../core/types.ts';
+import type { Change, Draft, Message, News } from '../core/types.ts';
+import { changed } from './changes.ts';
 import { codeOf, type Session } from './session.svelte.ts';
 
 export type Shown = Message & {
@@ -9,6 +10,9 @@ export type Shown = Message & {
   /** Fermer la page maintenant le perdrait. */
   unsaved?: true;
 };
+
+/** Une relecture reprend tout ce qui était à l'écran, et jusqu'à autant de nouveaux. */
+const PAGE = 50;
 
 export class Thread {
   /** Dans l'ordre, ceux qui attendent en dernier. */
@@ -19,83 +23,221 @@ export class Thread {
   failure = $state('');
   /** De vieux messages arrivent : rien à annoncer. */
   loading = $state(true);
+  /** Le message auquel la personne est en train de répondre. */
+  replyingTo = $state<string | null>(null);
 
-  #known = new Map<string, Shown>();
+  /** Ce que le noyau en sait. */
+  readonly #known = new Map<string, Shown>();
+  readonly #keys = new Map<string, string>();
   /** Écrits à l'instant, pas encore enregistrés par le noyau. */
   #sending: Shown[] = [];
+  /** Décidés à l'instant, pas encore enregistrés par le noyau. */
+  #acting: Change[] = [];
   #written = 0;
+
+  readonly #shown = $derived(new Map(this.messages.map((message) => [message.id, message])));
+  /** Cités, mais pas à l'écran. `null` : introuvable. */
+  #quoted = $state.raw<ReadonlyMap<string, Message | null>>(new Map());
+  readonly #wanted = new Set<string>();
+
+  /** La lecture en cours, ou la dernière. */
+  #reading = Promise.resolve();
+  /** Ce qui est arrivé pendant cette lecture. */
+  #meanwhile: News[] = [];
 
   constructor(
     private readonly session: Session,
     private readonly id: string,
   ) {}
 
-  async load(): Promise<void> {
-    await this.#read(async () => {
-      const page = await this.session.messages(this.id);
+  /** Relit tout ce qui était à l'écran. */
+  load(): Promise<void> {
+    return this.#read(async () => {
+      const { length } = this.messages;
+      const oldest = this.messages[0]?.seq ?? Infinity;
+      let page = await this.session.messages(this.id);
+      const read = page.messages;
+      while (page.more && read.length < length + PAGE && read[0]!.seq! > oldest) {
+        page = await this.session.messages(this.id, read[0]!.seq!);
+        read.unshift(...page.messages);
+      }
       this.#known.clear();
-      return page;
+      this.#quoted = new Map();
+      return { messages: read, more: page.more };
     });
   }
 
-  async older(): Promise<void> {
+  older(): Promise<void> {
     const first = this.messages[0]?.seq;
-    if (this.loading || !first) return;
-    await this.#read(() => this.session.messages(this.id, first));
+    if (this.loading || !first) return this.#reading;
+    return this.#read(() => this.session.messages(this.id, first));
   }
 
-  async #read(ask: () => ReturnType<Session['messages']>): Promise<void> {
-    this.loading = true;
-    this.failure = '';
-    try {
-      const { messages, more } = await ask();
-      this.#receive(messages);
-      this.more = more;
-    } catch (error) {
-      this.failure = codeOf(error);
-    } finally {
-      this.loading = false;
+  /** Lit les pages d'avant jusqu'à ce message. `false` s'il n'y est pas. */
+  async reach(id: string): Promise<boolean> {
+    await this.#reading;
+    while (!this.#known.has(id)) {
+      const first = this.messages[0]?.seq;
+      if (!this.more) return false;
+      await this.older();
+      if (this.messages[0]?.seq === first) return false;
+    }
+    return true;
+  }
+
+  /** Une lecture à la fois : la seconde part de ce que la première a trouvé. */
+  #read(ask: () => ReturnType<Session['messages']>): Promise<void> {
+    return (this.#reading = this.#reading.then(async () => {
+      this.loading = true;
+      this.failure = '';
+      this.#meanwhile = [];
+      try {
+        const { messages, more } = await ask();
+        for (const message of messages) this.#keep(message);
+        for (const news of this.#meanwhile) this.#learn(news);
+        this.more = more;
+        this.#show();
+      } catch (error) {
+        this.failure = codeOf(error);
+      } finally {
+        this.loading = false;
+      }
+    }));
+  }
+
+  heard(news: News): void {
+    if (this.loading) this.#meanwhile.push(news);
+    this.#learn(news);
+    this.#show();
+    if (news.reload.includes(this.id)) void this.load();
+  }
+
+  #learn({ messages, changes }: News): void {
+    for (const { conversation, message } of messages) {
+      if (conversation === this.id) this.#keep(message);
+    }
+    for (const { conversation, change } of changes) {
+      if (conversation === this.id) this.#apply(change);
     }
   }
 
-  heard({ messages, reload }: News): void {
-    const mine = messages.filter(({ conversation }) => conversation === this.id);
-    if (mine.length) this.#receive(mine.map(({ message }) => message));
-    if (reload.includes(this.id)) void this.load();
+  #keep(message: Message): void {
+    this.#known.set(message.id, { ...message, key: this.#keys.get(message.id) ?? message.id });
+  }
+
+  #apply(change: Change): void {
+    const known = this.#known.get(change.message);
+    if (known) this.#known.set(known.id, changed(known, change));
+    const quoted = this.#quoted.get(change.message);
+    if (quoted) this.#quoted = new Map(this.#quoted).set(quoted.id, changed(quoted, change));
   }
 
   /** Montre le message tout de suite, même si le noyau est occupé. */
-  async send(text: string): Promise<void> {
+  async send(draft: Draft): Promise<void> {
     const key = `written-${this.#written++}`;
-    const written = { seq: null, fromMe: true, at: null, kind: 'text', state: 'pending' } as const;
-    this.#sending.push({ ...written, id: key, key, text: text.trim(), unsaved: true });
+    this.#sending.push({
+      id: key,
+      key,
+      seq: null,
+      fromMe: true,
+      at: null,
+      kind: 'text',
+      text: draft.text.trim(),
+      edited: false,
+      replyTo: draft.replyTo ?? null,
+      reactions: [],
+      state: 'pending',
+      unsaved: true,
+    });
     this.#show();
     try {
-      const message = await this.session.send(this.id, text);
-      this.#known.set(message.id, { ...message, key });
+      const message = await this.session.send(this.id, draft);
+      this.#keys.set(message.id, key);
+      this.#keep(message);
     } finally {
       this.#sending = this.#sending.filter((one) => one.key !== key);
       this.#show();
     }
   }
 
+  react({ id }: Message, emoji: string | null): Promise<void> {
+    const change: Change = { message: id, fromMe: true, kind: 'reaction', emoji };
+    return this.#act(change, () => this.session.react(this.id, id, emoji));
+  }
+
+  edit({ id, replyTo }: Message, text: string): Promise<void> {
+    const change: Change = { message: id, fromMe: true, kind: 'edited', text: text.trim() };
+    return this.#act(change, () => this.session.edit(this.id, id, text, replyTo));
+  }
+
+  deleteForAll({ id }: Message): Promise<void> {
+    const change: Change = { message: id, fromMe: true, kind: 'deleted' };
+    return this.#act(change, () => this.session.deleteForAll(this.id, id));
+  }
+
+  /** Montre le changement tout de suite, et le défait s'il n'a pas pu être enregistré. */
+  async #act(change: Change, save: () => Promise<void>): Promise<void> {
+    this.#acting.push(change);
+    this.#show();
+    try {
+      await save();
+      this.#apply(change);
+    } finally {
+      this.#acting = this.#acting.filter((one) => one !== change);
+      this.#show();
+    }
+  }
+
+  async deleteForMe(message: Message): Promise<void> {
+    await this.session.deleteForMe(this.id, message.id);
+    this.#forget(message);
+  }
+
   async discard(message: Message): Promise<void> {
     await this.session.discard(this.id, message.id);
-    this.#known.delete(message.id);
+    this.#forget(message);
+  }
+
+  #forget({ id }: Message): void {
+    this.#known.delete(id);
     this.#show();
   }
 
-  #receive(messages: Message[]): void {
-    for (const message of messages) {
-      const key = this.#known.get(message.id)?.key ?? message.id;
-      this.#known.set(message.id, { ...message, key });
+  /** `null` pour ne plus répondre. */
+  replyTo(id: string | null): void {
+    this.replyingTo = id;
+    void this.#findQuoted();
+  }
+
+  /** `null` : introuvable. `undefined` : pas encore trouvé. */
+  quoted(id: string): Message | null | undefined {
+    return this.#shown.get(id) ?? this.#quoted.get(id);
+  }
+
+  async #findQuoted(): Promise<void> {
+    const isMissing = (id: string | null): id is string =>
+      id !== null && !this.#known.has(id) && !this.#quoted.has(id) && !this.#wanted.has(id);
+    const cited = [this.replyingTo, ...this.messages.map(({ replyTo }) => replyTo)];
+    const wanted = [...new Set(cited.filter(isMissing))];
+    if (!wanted.length) return;
+    for (const id of wanted) this.#wanted.add(id);
+    try {
+      const found = await this.session.find(this.id, wanted);
+      const quoted = new Map(this.#quoted);
+      for (const id of wanted) quoted.set(id, found.find((message) => message.id === id) ?? null);
+      this.#quoted = quoted;
+    } catch {
+      // Un nouvel essai viendra avec la prochaine nouveauté.
+    } finally {
+      for (const id of wanted) this.#wanted.delete(id);
     }
-    this.#show();
   }
 
   #show(): void {
     const place = ({ seq }: Message) => seq ?? Number.MAX_SAFE_INTEGER;
     const known = [...this.#known.values()].sort((a, b) => place(a) - place(b));
-    this.messages = [...known, ...this.#sending];
+    const shown = known.map((message) => this.#acting.reduce(changed<Shown>, message));
+    this.messages = [...shown, ...this.#sending];
+    void this.#findQuoted();
   }
 }
