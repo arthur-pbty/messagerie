@@ -33,24 +33,37 @@ use zeroize::Zeroizing;
 pub struct TestServer {
     pub clock: Arc<ManualClock>,
     pub data_dir: TempDir,
-    trust_proxy: bool,
+    settings: Settings,
     app: App,
+}
+
+/// Ce qu'un test change dans les réglages du serveur.
+#[derive(Clone, Default)]
+struct Settings {
+    trust_proxy: bool,
+    web_dir: Option<PathBuf>,
+    account_bytes: Option<u64>,
 }
 
 impl TestServer {
     pub fn start() -> Self {
-        Self::with(false)
+        Self::with(Settings::default())
+    }
+
+    /// Chaque compte ne peut garder que ce nombre d'octets de fichiers.
+    pub fn with_room(account_bytes: u64) -> Self {
+        Self::with(Settings { account_bytes: Some(account_bytes), ..Settings::default() })
     }
 
     pub fn behind_a_proxy() -> Self {
-        Self::with(true)
+        Self::with(Settings { trust_proxy: true, ..Settings::default() })
     }
 
-    fn with(trust_proxy: bool) -> Self {
+    fn with(settings: Settings) -> Self {
         let clock = Arc::new(ManualClock(AtomicI64::new(1_800_000_000)));
         let data_dir = tempfile::tempdir().unwrap();
-        let app = start(data_dir.path(), None, trust_proxy, clock.clone());
-        Self { clock, data_dir, trust_proxy, app }
+        let app = start(data_dir.path(), &settings, clock.clone());
+        Self { clock, data_dir, settings, app }
     }
 
     /// Le site est dans le dossier des données, à un `..` de la base.
@@ -62,13 +75,14 @@ impl TestServer {
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, content).unwrap();
         }
-        server.app = start(server.data_dir.path(), Some(site), false, server.clock.clone());
+        server.settings.web_dir = Some(site);
+        server.restart();
         server
     }
 
     /// Comme après une mise à jour : la mémoire est perdue, la base reste.
     pub fn restart(&mut self) {
-        self.app = start(self.data_dir.path(), None, self.trust_proxy, self.clock.clone());
+        self.app = start(self.data_dir.path(), &self.settings, self.clock.clone());
     }
 
     /// Le ménage que le serveur fait toutes les heures.
@@ -90,14 +104,16 @@ impl TestServer {
     }
 }
 
-fn start(
-    data_dir: &Path,
-    web_dir: Option<PathBuf>,
-    trust_proxy: bool,
-    clock: Arc<ManualClock>,
-) -> App {
-    let listen = "127.0.0.1:0".parse().unwrap();
-    app(&Config { data_dir: data_dir.to_owned(), listen, web_dir, trust_proxy }, clock).unwrap()
+fn start(data_dir: &Path, settings: &Settings, clock: Arc<ManualClock>) -> App {
+    let Settings { trust_proxy, web_dir, account_bytes } = settings.clone();
+    let config = Config {
+        data_dir: data_dir.to_owned(),
+        listen: "127.0.0.1:0".parse().unwrap(),
+        web_dir,
+        trust_proxy,
+        account_bytes: account_bytes.unwrap_or(5 << 30),
+    };
+    app(&config, clock).unwrap()
 }
 
 pub struct ManualClock(AtomicI64);

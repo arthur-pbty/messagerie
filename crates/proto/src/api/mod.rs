@@ -2,12 +2,14 @@
 
 mod account;
 mod conversations;
+mod files;
 mod friends;
 
 use serde::{Deserialize, Serialize};
 
 pub use account::*;
 pub use conversations::*;
+pub use files::*;
 pub use friends::*;
 
 /// Corps de toute réponse d'erreur.
@@ -30,6 +32,10 @@ pub enum ErrorCode {
     Expired,
     /// Ce message n'est plus là : rien ne peut plus s'y appliquer.
     MessageGone,
+    /// Effacé, jamais complété, ou à quelqu'un d'autre : on ne dit pas lequel.
+    FileGone,
+    /// Les fichiers de ce compte prennent déjà toute la place permise.
+    StorageFull,
     RateLimited,
     Internal,
 }

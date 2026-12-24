@@ -365,6 +365,7 @@ impl<S: Storage> Exchange<'_, S> {
                 mls: Bytes(mls),
                 copies: self.copies.seal(waiting.id, &waiting.content).ok_or(Failed::Unreadable)?,
                 about: waiting.content.about(),
+                file: None,
             };
             match self.server.post(&self.path("messages"), &message).await {
                 Ok(sent) => self.sent(waiting, sent),

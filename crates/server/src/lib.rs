@@ -11,6 +11,7 @@ mod conversations;
 mod db;
 mod error;
 mod expiring;
+mod files;
 mod journal;
 mod limits;
 mod routes;

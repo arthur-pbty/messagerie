@@ -6,7 +6,7 @@ use messagerie_core::{Method, Request, Transport, login, register};
 use messagerie_proto::{AccountId, ConversationId, Fixed, MessageId};
 use serde_json::{Value, json};
 
-use super::{InProcess, Recording, TestServer};
+use super::{Disk, InProcess, Recording, TestServer, open};
 
 const PASSWORD: &str = "trois chats dorment";
 
@@ -45,14 +45,26 @@ impl Device {
 
     /// La réponse, ou le code de l'erreur.
     pub async fn ask(&self, method: Method, path: &str, body: Value) -> Result<Value, String> {
-        let (path, body) = (path.to_owned(), body.to_string().into_bytes());
-        let request = Request { method, path, token: Some(self.token.clone()), body };
+        let answer = self.raw(method, path, body.to_string().into_bytes()).await?;
+        Ok(if answer.is_empty() { Value::Null } else { serde_json::from_slice(&answer).unwrap() })
+    }
+
+    /// Des octets quelconques, dans les deux sens.
+    pub async fn raw(&self, method: Method, path: &str, body: Vec<u8>) -> Result<Vec<u8>, String> {
+        let request =
+            Request { method, path: path.to_owned(), token: Some(self.token.clone()), body };
         let response = self.connection.send(request).await.unwrap();
         match response.status {
-            204 => Ok(Value::Null),
-            200 => Ok(serde_json::from_slice(&response.body).unwrap()),
+            200 | 204 => Ok(response.body),
             _ => Err(super::code(&response.body)),
         }
+    }
+
+    /// Il faut le mot de passe, donc une vraie app.
+    pub async fn delete_account(&self, server: &TestServer) {
+        let mut app = open(server.visitor("203.0.113.1"), &Disk::default()).await;
+        app.login(&self.account.to_string(), PASSWORD, "Firefox").await.unwrap();
+        app.delete_account(PASSWORD).await.unwrap();
     }
 
     pub async fn get(&self, path: &str) -> Result<Value, String> {

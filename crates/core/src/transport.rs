@@ -129,6 +129,8 @@ impl From<Failed> for Error {
                 ErrorCode::InvalidRequest
                 | ErrorCode::NotFound
                 | ErrorCode::Outdated
+                | ErrorCode::FileGone
+                | ErrorCode::StorageFull
                 | ErrorCode::Internal,
             )
             | Failed::Unreadable => Self::Server,

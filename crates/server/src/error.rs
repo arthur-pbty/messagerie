@@ -2,7 +2,7 @@
 
 use axum::{
     Json,
-    extract::rejection::{JsonRejection, QueryRejection},
+    extract::rejection::{BytesRejection, JsonRejection, QueryRejection},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -40,6 +40,12 @@ impl From<QueryRejection> for ApiError {
     }
 }
 
+impl From<BytesRejection> for ApiError {
+    fn from(_: BytesRejection) -> Self {
+        Self(ErrorCode::InvalidRequest)
+    }
+}
+
 /// Une app honnête n'envoie jamais de message OPAQUE mal formé.
 impl From<ProtocolError> for ApiError {
     fn from(_: ProtocolError) -> Self {
@@ -55,7 +61,8 @@ impl IntoResponse for ApiError {
             ErrorCode::NotFriends => StatusCode::FORBIDDEN,
             ErrorCode::NotFound => StatusCode::NOT_FOUND,
             ErrorCode::Outdated => StatusCode::CONFLICT,
-            ErrorCode::Expired | ErrorCode::MessageGone => StatusCode::GONE,
+            ErrorCode::Expired | ErrorCode::MessageGone | ErrorCode::FileGone => StatusCode::GONE,
+            ErrorCode::StorageFull => StatusCode::INSUFFICIENT_STORAGE,
             ErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         };

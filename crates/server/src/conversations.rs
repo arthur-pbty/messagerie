@@ -6,7 +6,7 @@ use messagerie_proto::{
 };
 use rusqlite::{Connection, OptionalExtension, Row, params, types::Type};
 
-use crate::journal;
+use crate::{files, journal};
 
 /// Deux comptes deviennent amis. S'ils le sont déjà, rien ne change.
 ///
@@ -87,6 +87,7 @@ pub fn leave(db: &Connection, id: &ConversationId, account: &AccountId) -> rusql
         touch(db, id, &friend)?;
     }
     erase_if_abandoned(db, id)?;
+    files::sweep(db, id)?;
     Ok(true)
 }
 
@@ -108,6 +109,7 @@ pub fn delete_account(db: &Connection, account: &AccountId) -> rusqlite::Result<
             touch(db, &id, &friend)?;
         }
         erase_if_abandoned(db, &id)?;
+        files::sweep(db, &id)?;
         // Plus aucun compte ne la connaît : même sa numérotation ne sert plus.
         let sql = "DELETE FROM conversations WHERE id = ?1
             AND NOT EXISTS (SELECT 1 FROM participants WHERE conversation_id = ?1)";

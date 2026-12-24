@@ -1,10 +1,10 @@
-//! Ce que seul le mot de passe permet, même depuis un appareil connecté : un
-//! appareil volé déjà ouvert ne doit pas suffire.
+//! Le compte lui-même. L'effacer ou changer son code de secours demande le mot de
+//! passe : un appareil volé déjà ouvert ne doit pas suffire.
 
 use axum::{extract::State, http::StatusCode};
 use messagerie_proto::{
     Fixed,
-    api::{DeleteAccount, ErrorCode, RenewRecovery},
+    api::{DeleteAccount, ErrorCode, RenewRecovery, StorageUse},
 };
 use rusqlite::{OptionalExtension, params};
 use sha2::{Digest, Sha256};
@@ -14,6 +14,7 @@ use crate::{
     auth::Session,
     conversations,
     error::ApiError,
+    files,
     routes::login::Ticket,
 };
 
@@ -34,6 +35,15 @@ pub async fn delete(
     });
     deleted.await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn storage(
+    session: Session,
+    State(app): State<AppState>,
+) -> Result<Json<StorageUse>, ApiError> {
+    let limit = app.account_bytes;
+    let storage = app.db.call(move |db| Ok(files::storage(db, &session.account_id, limit)?));
+    Ok(Json(storage.await?))
 }
 
 /// Remplace le code de secours. L'ancien ne sert plus à rien.

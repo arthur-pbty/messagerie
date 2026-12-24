@@ -4,6 +4,7 @@ pub mod account;
 pub mod changes;
 pub mod conversations;
 pub mod devices;
+pub mod files;
 pub mod invitations;
 pub mod login;
 pub mod recover;

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{ReceivedCard, Status};
-use crate::{AccountId, Bytes, ConversationId, DeviceId, MessageId};
+use crate::{AccountId, Bytes, ConversationId, DeviceId, FileId, MessageId};
 
 /// De quoi entrer dans le groupe d'une discussion.
 #[derive(Serialize, Deserialize)]
@@ -65,6 +65,8 @@ pub struct NewMessage {
     pub copies: BTreeMap<AccountId, Bytes>,
     /// Absent pour un nouveau message.
     pub about: Option<About>,
+    /// Déjà envoyé en entier. Le serveur le garde tant que quelqu'un a ce message.
+    pub file: Option<FileId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

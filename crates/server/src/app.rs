@@ -15,7 +15,11 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{any, delete, get, post},
 };
-use messagerie_proto::{AccountId, Fixed, api::ErrorCode, opaque::Suite};
+use messagerie_proto::{
+    AccountId, Fixed,
+    api::{CHUNK_BYTES, ErrorCode},
+    opaque::Suite,
+};
 use opaque_ke::ServerSetup;
 use rand::{Rng, rngs::OsRng};
 use rusqlite::{Connection, OptionalExtension};
@@ -28,7 +32,7 @@ use crate::{
     expiring::Expiring,
     limits::Limits,
     routes::{
-        account, changes, conversations, devices, invitations,
+        account, changes, conversations, devices, files, invitations,
         login::{self, Login, Ticket},
         recover::{self, Recovery},
         register,
@@ -58,6 +62,7 @@ impl App {
 pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<App, StartError> {
     let state = AppState::new(config, clock)?;
     let entry = DefaultBodyLimit::max(LARGEST_ENTRY);
+    let chunk = DefaultBodyLimit::max(CHUNK_BYTES as usize);
     let api = Router::new()
         .route("/v1/register/start", post(register::start))
         .route("/v1/register/finish", post(register::finish))
@@ -69,6 +74,7 @@ pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<App, StartError> {
         .route("/v1/recover/finish", post(recover::finish))
         .route("/v1/account/delete", post(account::delete))
         .route("/v1/account/recovery", post(account::renew_recovery))
+        .route("/v1/account/storage", get(account::storage))
         .route("/v1/invitations", post(invitations::create))
         .route("/v1/invitations/{id}", get(invitations::find))
         .route("/v1/invitations/{id}/accept", post(invitations::accept))
@@ -85,6 +91,8 @@ pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<App, StartError> {
         .route("/v1/conversations/{id}/messages/{message}", delete(conversations::erase))
         .route("/v1/conversations/{id}/entries", get(conversations::entries))
         .route("/v1/conversations/{id}/read", post(conversations::read))
+        .route("/v1/conversations/{id}/files", post(files::create))
+        .route("/v1/files/{id}/{place}", get(files::read).post(files::write).layer(chunk))
         .route("/v1", any(not_found))
         .route("/v1/", any(not_found))
         .route("/v1/{*unknown}", any(not_found))
@@ -121,6 +129,8 @@ pub struct Shared {
     /// Tiré au hasard à chaque démarrage. Voir `shown_version`.
     run: NonZeroU32,
     trust_proxy: bool,
+    /// La place que les fichiers d'un compte peuvent prendre.
+    pub(crate) account_bytes: u64,
     /// Le réglage semble oublié, et le journal l'a déjà dit.
     proxy_reported: Once,
 }
@@ -140,6 +150,7 @@ impl AppState {
             clock,
             run: OsRng.r#gen(),
             trust_proxy: config.trust_proxy,
+            account_bytes: config.account_bytes,
             proxy_reported: Once::new(),
         })))
     }

@@ -16,6 +16,7 @@ use crate::{
     auth::Session,
     conversations::{account_id, touch},
     error::ApiError,
+    files,
 };
 
 const ENTRIES_AT_ONCE: usize = 200;
@@ -24,7 +25,7 @@ const HISTORY_PAGE: usize = 50;
 const FOUND_AT_ONCE: usize = 50;
 
 /// Où en est la discussion, pour un compte qui la voit encore.
-struct Head {
+pub struct Head {
     friends: bool,
     last_seq: u64,
     last_change: u64,
@@ -41,7 +42,8 @@ impl Head {
         Ok(head.optional()?.ok_or(ErrorCode::NotFound)?)
     }
 
-    fn writable(
+    /// Écrire ici demande d'être encore amis.
+    pub fn writable(
         db: &Connection,
         id: &ConversationId,
         account: &AccountId,
@@ -100,7 +102,7 @@ pub fn send(
     message: &NewMessage,
     now: i64,
 ) -> Result<MessageAccepted, ApiError> {
-    let NewMessage { message_id, last_change, mls, copies, about } = message;
+    let NewMessage { message_id, last_change, mls, copies, about, file } = message;
     // Notre réponse s'est perdue, et l'app renvoie le même message.
     let sql = "SELECT seq, created_at FROM entries
         WHERE conversation_id = ?1 AND message_id = ?2 AND account_id = ?3";
@@ -116,7 +118,8 @@ pub fn send(
     if head.last_change == 0 || *last_change != head.last_change || !gone(db, id)?.is_empty() {
         return Err(ErrorCode::Outdated.into());
     }
-    if !participants(db, id)?.iter().eq(copies.keys()) {
+    let carried_by_a_change = about.is_some() && file.is_some();
+    if carried_by_a_change || !participants(db, id)?.iter().eq(copies.keys()) {
         return Err(ErrorCode::InvalidRequest.into());
     }
     let new =
@@ -125,6 +128,9 @@ pub fn send(
     if let Some(about) = about {
         amend::apply(db, id, &session.account_id, seq, about, copies)?;
         return Ok(MessageAccepted { seq, at: now });
+    }
+    if let Some(file) = file {
+        files::attach(db, id, &session.account_id, message_id, file)?;
     }
     let mut insert = db.prepare("INSERT INTO copies VALUES (?1, ?2, ?3, ?4)")?;
     for (account, copy) in copies {

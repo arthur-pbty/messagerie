@@ -14,6 +14,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::{
     conversations::{account_id, touch},
     error::ApiError,
+    files,
 };
 
 /// À appeler après avoir ajouté l'entrée numéro `seq`, qui porte ce changement.
@@ -55,6 +56,7 @@ pub fn apply(
         db.execute("DELETE FROM reactions WHERE conversation_id = ?1 AND seq = ?2", place)?;
         let sql = "UPDATE entries SET erased = 1 WHERE conversation_id = ?1 AND seq = ?2";
         db.execute(sql, place)?;
+        files::sweep(db, id)?;
     }
     Ok(())
 }
@@ -113,5 +115,6 @@ pub fn erase(
         WHERE conversation_id = ?1 AND account_id = ?2";
     db.execute(sql, params![id.as_bytes(), account.to_string()])?;
     touch(db, id, account)?;
+    files::sweep(db, id)?;
     Ok(true)
 }

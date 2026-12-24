@@ -36,6 +36,7 @@ pour les tests.
 | `MESSAGERIE_DATA` | dossier des données, obligatoire |
 | `MESSAGERIE_WEB_DIR` | dossier du site ; sans elle, le serveur ne livre que l'API |
 | `MESSAGERIE_LISTEN` | adresse d'écoute, `127.0.0.1:8080` par défaut |
+| `MESSAGERIE_ACCOUNT_BYTES` | place permise aux fichiers de chaque compte, en octets, 5 Gio par défaut |
 | `MESSAGERIE_TRUST_PROXY` | `oui` seulement derrière un proxy, qui donne alors l'adresse des visiteurs |
 
 ```bash

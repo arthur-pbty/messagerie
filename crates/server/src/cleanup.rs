@@ -7,6 +7,8 @@ const DAY: i64 = 24 * 3_600;
 const MLS_SECONDS: i64 = 30 * DAY;
 /// Six mois : un appareil perdu ou oublié ne reste pas connecté pour toujours.
 const FORGOTTEN_SECONDS: i64 = 183 * DAY;
+/// Un fichier dont le message n'est jamais parti.
+const UNSENT_FILE_SECONDS: i64 = 7 * DAY;
 
 pub fn run(db: &mut Connection, now: i64) -> rusqlite::Result<()> {
     let transaction = db.transaction()?;
@@ -17,6 +19,10 @@ pub fn run(db: &mut Connection, now: i64) -> rusqlite::Result<()> {
             now - MLS_SECONDS,
         ),
         ("DELETE FROM devices WHERE last_seen_at <= ?1", now - FORGOTTEN_SECONDS),
+        (
+            "DELETE FROM files WHERE message_id IS NULL AND created_at <= ?1",
+            now - UNSENT_FILE_SECONDS,
+        ),
     ] {
         transaction.execute(sql, [limit])?;
     }

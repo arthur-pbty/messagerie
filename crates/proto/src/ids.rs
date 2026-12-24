@@ -1,4 +1,5 @@
-//! Identifiants : comptes, appareils, discussions, messages et liens d'ami.
+//! Identifiants : comptes, appareils, discussions, messages, fichiers et liens
+//! d'ami.
 
 use std::{fmt, str::FromStr};
 
@@ -92,6 +93,7 @@ sixteen_bytes!(
     /// Tiré au hasard par l'appareil qui écrit : renvoyé après une coupure, un
     /// message se reconnaît.
     MessageId,
+    FileId,
     /// Dérivé du secret d'un lien d'ami. Il ne permet pas de retrouver ce secret.
     InvitationId,
 );
@@ -103,6 +105,12 @@ impl DeviceId {
 }
 
 impl MessageId {
+    pub fn random() -> Self {
+        Self(random_bytes())
+    }
+}
+
+impl FileId {
     pub fn random() -> Self {
         Self(random_bytes())
     }
@@ -161,7 +169,7 @@ macro_rules! text_conversions {
     )+};
 }
 
-text_conversions!(AccountId, DeviceId, ConversationId, MessageId, InvitationId);
+text_conversions!(AccountId, DeviceId, ConversationId, MessageId, FileId, InvitationId);
 
 #[cfg(test)]
 mod tests {

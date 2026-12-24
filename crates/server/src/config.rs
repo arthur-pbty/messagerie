@@ -10,7 +10,11 @@ pub struct Config {
     /// À activer seulement derrière un proxy : sinon, n'importe qui peut
     /// s'inventer une adresse avec l'en-tête `X-Forwarded-For`.
     pub trust_proxy: bool,
+    /// La place que les fichiers d'un compte peuvent prendre.
+    pub account_bytes: u64,
 }
+
+const ACCOUNT_BYTES: u64 = 5 * 1024 * 1024 * 1024;
 
 impl Config {
     pub fn from_env() -> Result<Self, String> {
@@ -33,7 +37,13 @@ impl Config {
             }
         };
         let web_dir = variable("MESSAGERIE_WEB_DIR").map(PathBuf::from);
-        Ok(Self { data_dir, listen, web_dir, trust_proxy })
+        let account_bytes = match variable("MESSAGERIE_ACCOUNT_BYTES") {
+            None => ACCOUNT_BYTES,
+            Some(bytes) => bytes.parse().map_err(|_| {
+                format!("MESSAGERIE_ACCOUNT_BYTES est un nombre d'octets, pas « {bytes} »")
+            })?,
+        };
+        Ok(Self { data_dir, listen, web_dir, trust_proxy, account_bytes })
     }
 }
 
@@ -57,6 +67,7 @@ mod tests {
         assert_eq!(config.listen.to_string(), "127.0.0.1:8080");
         assert_eq!(config.web_dir, None);
         assert!(!config.trust_proxy);
+        assert_eq!(config.account_bytes, 5 * 1024 * 1024 * 1024);
     }
 
     #[test]
@@ -66,11 +77,13 @@ mod tests {
             ("MESSAGERIE_LISTEN", "[::1]:9000"),
             ("MESSAGERIE_WEB_DIR", "web/dist"),
             ("MESSAGERIE_TRUST_PROXY", "oui"),
+            ("MESSAGERIE_ACCOUNT_BYTES", "1000000"),
         ])
         .unwrap();
         assert_eq!(config.listen.to_string(), "[::1]:9000");
         assert_eq!(config.web_dir.unwrap(), Path::new("web/dist"));
         assert!(config.trust_proxy);
+        assert_eq!(config.account_bytes, 1_000_000);
     }
 
     #[test]
@@ -80,6 +93,7 @@ mod tests {
             (vec![], "MESSAGERIE_DATA"),
             (vec![data, ("MESSAGERIE_LISTEN", "8080")], "MESSAGERIE_LISTEN"),
             (vec![data, ("MESSAGERIE_TRUST_PROXY", "peut-être")], "MESSAGERIE_TRUST_PROXY"),
+            (vec![data, ("MESSAGERIE_ACCOUNT_BYTES", "5 Go")], "MESSAGERIE_ACCOUNT_BYTES"),
         ] {
             let message = read(&variables).unwrap_err();
             assert!(message.contains(culprit), "{message}");
