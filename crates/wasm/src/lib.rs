@@ -196,6 +196,13 @@ impl Core {
         Ok(json!(scheduled.iter().map(shown::message).collect::<Vec<_>>()).to_string())
     }
 
+    /// Ceux que le serveur n'a pas, en JSON.
+    #[wasm_bindgen(js_name = scheduledHere)]
+    pub async fn scheduled_here(&mut self, id: String) -> Result<String, JsValue> {
+        let scheduled = self.0.scheduled_here(&conversation(&id)?).await.map_err(code)?;
+        Ok(json!(scheduled.iter().map(shown::message).collect::<Vec<_>>()).to_string())
+    }
+
     /// `draft` est comme pour `compose`. Sans heure, le message part tout de suite.
     pub async fn reschedule(
         &mut self,

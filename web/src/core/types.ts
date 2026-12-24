@@ -61,8 +61,12 @@ export type Message = {
   replyTo: string | null;
   /** Une par personne au plus, l'ami d'abord. */
   reactions: Reaction[];
-  /** `refused` : plus amis. `lost` : son fichier n'est plus sur le serveur. */
-  state: 'sent' | 'pending' | 'refused' | 'lost';
+  /**
+   * `refused` : plus amis, ou trop de messages programmés. `lost` : son fichier n'est
+   * plus sur le serveur. `scheduled` : partira à `at`. `missed` : n'est pas parti,
+   * faute d'être encore amis à l'heure dite.
+   */
+  state: 'sent' | 'pending' | 'refused' | 'lost' | 'scheduled' | 'missed';
 };
 
 /** Ce que quelqu'un vient de faire à un message. `emoji: null` retire sa réaction. */
@@ -72,8 +76,8 @@ export type Change = { message: string; fromMe: boolean } & (
   | { kind: 'deleted' }
 );
 
-/** Un message à écrire. */
-export type Draft = { text: string; file?: Attachment; replyTo?: string };
+/** Un message à écrire. `at` : quand il doit partir, en secondes depuis 1970. */
+export type Draft = { text: string; file?: Attachment; replyTo?: string; at?: number };
 
 export type Conversation = {
   id: string;
@@ -84,6 +88,9 @@ export type Conversation = {
   name: string;
   nickname: string | null;
   unread: number;
+  /** Nos messages programmés, avec ceux qui ne partiront pas. */
+  scheduled: number;
+  /** Jamais un message programmé. */
   last: Message | null;
   verificationCode: string;
 };
@@ -144,7 +151,10 @@ export interface Client {
   setNickname(id: string, nickname: string | null): Promise<void>;
   removeFriend(id: string): Promise<void>;
 
-  /** Répond dès que le message est enregistré ici. Il part ensuite tout seul. */
+  /**
+   * Répond dès que le message est enregistré ici. Il part ensuite tout seul, tout de
+   * suite ou à son heure, même si l'app est fermée.
+   */
   send(id: string, draft: Draft): Promise<Message>;
   /**
    * Remplace la réaction précédente, ou la retire. Comme `edit` et `deleteForAll`,
@@ -173,6 +183,21 @@ export interface Client {
   download(file: Attachment, watched: Watched): Promise<Blob>;
   /** La place que prennent nos fichiers sur le serveur, en octets. */
   storageUse(): Promise<{ used: number; limit: number }>;
+  /**
+   * Nos messages programmés, par heure. À redemander quand leur nombre change, ou que
+   * la discussion est à relire.
+   */
+  scheduled(id: string): Promise<Message[]>;
+  /** Parmi eux, ceux que le serveur n'a pas. Répond sans réseau. */
+  scheduledHere(id: string): Promise<Message[]>;
+  /**
+   * Remplace un message programmé. Sans `at`, il part tout de suite. `message_gone`
+   * s'il est déjà parti, ou annulé depuis un autre appareil.
+   */
+  reschedule(id: string, message: string, draft: Draft): Promise<void>;
+  /** `message_gone` s'il est déjà parti. */
+  unschedule(id: string, message: string): Promise<void>;
+
   /** Efface un message qui ne partira pas. */
   discard(id: string, message: string): Promise<void>;
 

@@ -8,6 +8,7 @@
   import type { Prepared } from '../core/types.ts';
   import Quote from './Quote.svelte';
   import Recorder from './Recorder.svelte';
+  import Schedule from './Schedule.svelte';
 
   let {
     session,
@@ -28,6 +29,7 @@
   const touch = matchMedia('(pointer: coarse)').matches;
   /** En caractères, comme le noyau. */
   const LONGEST = 4_000;
+  const MOST_SCHEDULED = 100;
 
   let draft = $state(untrack(() => session.drafts.get(id)?.text ?? ''));
   let editing = $state.raw<Shown | null>(null);
@@ -117,6 +119,36 @@
     void recorded();
   }
 
+  let scheduling = $state(false);
+
+  function openSchedule() {
+    menu.hidePopover();
+    failure = '';
+    if (draft.trim() || chosen.length) {
+      scheduling = true;
+    } else {
+      failure = text.schedule.noMessage;
+      field.focus({ preventScroll: true });
+    }
+  }
+
+  function closeSchedule() {
+    scheduling = false;
+    field.focus({ preventScroll: true });
+  }
+
+  /** Rend pourquoi c'est impossible, ou rien. */
+  async function schedule(at: number): Promise<string> {
+    const count = Math.max(1, chosen.length) + (chosen.length > 1 && draft.trim() ? 1 : 0);
+    if (session.scheduledCount + count > MOST_SCHEDULED) return text.schedule.tooMany;
+    if (chosen.length) return sendFiles(at);
+    const written = { text: draft, at, ...(replyingTo !== null && { replyTo: replyingTo }) };
+    await session.send(id, written);
+    draft = '';
+    thread.replyTo(null);
+    return '';
+  }
+
   function remove(one: Chosen) {
     chosen = chosen.filter((other) => other !== one);
     one.forget();
@@ -188,7 +220,7 @@
     if (!draft.trim() && (editing || !chosen.length)) return;
     failure = '';
     if (editing) await saveEdit(editing, draft);
-    else if (chosen.length) await sendFiles();
+    else if (chosen.length) failure = await sendFiles();
     else await send(draft);
   }
 
@@ -203,28 +235,30 @@
     }
   }
 
-  /** Un seul fichier part avec le texte. Plusieurs partent un par un, puis le texte. */
-  async function sendFiles() {
-    if (preparing) return;
-    if ([...draft.trim()].length > LONGEST) {
-      failure = messageFor('invalid_message', 'other');
-      return;
-    }
+  /**
+   * Un seul fichier part avec le texte. Plusieurs partent un par un, puis le texte.
+   * Rend pourquoi c'est impossible, ou rien.
+   */
+  async function sendFiles(at?: number): Promise<string> {
+    if (preparing) return '';
+    if ([...draft.trim()].length > LONGEST) return messageFor('invalid_message', 'other');
     preparing = true;
     const files = await Promise.all(chosen.map(({ ready }) => ready));
     preparing = false;
     // Entre-temps, un fichier trop lourd ou retiré : la personne décide à nouveau.
-    if (files.length !== chosen.length || editing) return;
+    if (files.length !== chosen.length || editing) return failure;
     const alone = files.length === 1;
     const posts: Post[] = files.map((file) => ({ text: alone ? draft : '', file }));
     if (!alone && draft.trim()) posts.push({ text: draft });
     if (replyingTo !== null) posts[0]!.replyTo = replyingTo;
+    if (at !== undefined) for (const post of posts) post.at = at;
     for (const one of chosen) one.forget();
     chosen = [];
     draft = '';
     thread.replyTo(null);
     session.outbox.add(id, posts);
     onsend();
+    return '';
   }
 
   async function send(written: string) {
@@ -250,6 +284,9 @@
 </script>
 
 {#if recording}<Recorder onsend={sendVoice} oncancel={recorded} />{/if}
+{#if scheduling}
+  <Schedule onconfirm={schedule} onclose={closeSchedule} />
+{/if}
 <form onsubmit={submit} hidden={recording}>
   {#if failure}<p role="alert" class="error">{failure}</p>{/if}
   {#if editing || replyingTo !== null}
@@ -306,6 +343,7 @@
   <div id="{menuId}-menu" class="menu" popover onbeforetoggle={place} bind:this={menu}>
     <button type="button" onclick={() => pick(pictures)}>{text.conversation.pictures}</button>
     <button type="button" onclick={() => pick(anything)}>{text.conversation.files}</button>
+    <button type="button" onclick={openSchedule}>{text.schedule.title}</button>
   </div>
   <input type="file" accept="image/*,video/*" multiple hidden bind:this={pictures} onchange={picked} />
   <input type="file" multiple hidden bind:this={anything} onchange={picked} />

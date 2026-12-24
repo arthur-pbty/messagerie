@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Message } from '../core/types.ts';
-  import { timeOf } from '../lib/dates.ts';
+  import { momentOf, timeOf } from '../lib/dates.ts';
   import { parts } from '../lib/links.ts';
   import type { Files } from '../lib/files.svelte.ts';
   import { messageFor, summary, text } from '../lib/messages.ts';
@@ -28,6 +28,7 @@
     onretry,
     onreached,
     onfocus,
+    now,
   }: {
     message: Shown;
     files: Files;
@@ -55,6 +56,8 @@
     onreached: () => void;
     /** Le clavier est sur le bouton « Actions ». */
     onfocus: () => void;
+    /** En secondes depuis 1970. */
+    now: number;
   } = $props();
 
   const id = $props.id();
@@ -68,6 +71,8 @@
   const failure = $derived(message.outgoing?.failure ?? '');
   /** Pour ces erreurs, le même fichier serait refusé de nouveau. */
   const hopeless = $derived(['invalid_file', 'file_too_large', 'not_friends'].includes(failure));
+  /** Il attend d'être sur le serveur pour être programmé. */
+  const leaves = $derived(message.outgoing?.post.at);
   const time = $derived(last && message.at !== null ? timeOf(message.at) : '');
 
   function touched(event: MouseEvent & { currentTarget: Element }) {
@@ -144,7 +149,11 @@
       <button type="button" onclick={oncancel}>{text.conversation.discard}</button>
     </p>
   {:else if message.outgoing}
-    {#if !online}<p class="under">{text.conversation.waiting}</p>{/if}
+    {#if leaves !== undefined}
+      <p class="under">{text.schedule.willLeave(momentOf(leaves, now))}</p>
+    {:else if !online}
+      <p class="under">{text.conversation.waiting}</p>
+    {/if}
   {:else if message.state === 'refused' || message.state === 'lost'}
     <p class="under error">
       {message.state === 'lost' ? messageFor('file_gone', 'other') : text.conversation.refused}

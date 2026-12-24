@@ -61,6 +61,10 @@ function client(connection: Connection): Client {
     messages: (id, before) => connection.call('messages', id, before),
     markRead: (id) => connection.call('markRead', id),
     discard: (id, message) => connection.call('discard', id, message),
+    scheduled: (id) => connection.call('scheduled', id),
+    scheduledHere: (id) => connection.call('scheduledHere', id),
+    reschedule: (id, message, draft) => connection.call('reschedule', id, message, draft),
+    unschedule: (id, message) => connection.call('unschedule', id, message),
     prepare: async (file) =>
       (await connection.aside('photo', {}, file).catch(() => null)) ??
       (await film(file)) ?? { blob: file, name: file.name, details: { kind: 'file' } },

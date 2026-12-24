@@ -133,6 +133,21 @@ const methods = {
     pause.abort();
   },
 
+  scheduled: async (id: string): Answered<'scheduled'> => JSON.parse(await core.scheduled(id)),
+  scheduledHere: async (id: string): Answered<'scheduledHere'> =>
+    JSON.parse(await core.scheduledHere(id)),
+
+  async reschedule(id: string, message: string, draft: Draft): Promise<void> {
+    await core.reschedule(id, message, JSON.stringify(draft));
+    // Comme pour `deleteForMe`.
+    pause.abort();
+  },
+
+  async unschedule(id: string, message: string): Promise<void> {
+    await core.unschedule(id, message);
+    pause.abort();
+  },
+
   find: async (id: string, messages: string[]): Answered<'find'> =>
     JSON.parse(await core.find(id, messages)),
 
@@ -180,6 +195,7 @@ const LOCAL: ReadonlySet<keyof Methods> = new Set([
   'pendingInvitation',
   'qr',
   'react',
+  'scheduledHere',
   'send',
 ]);
 
@@ -190,6 +206,7 @@ const REPEATABLE: ReadonlySet<keyof Methods> = new Set([
   'find',
   'markRead',
   'messages',
+  'scheduled',
   'setNickname',
   'storageUse',
 ]);

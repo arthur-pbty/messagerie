@@ -10,7 +10,8 @@ import {
 } from '../core/types.ts';
 import type { Files } from './files.svelte.ts';
 
-export type Post = { text: string; file?: Prepared; replyTo?: string };
+/** `at` : quand il doit partir, en secondes depuis 1970. */
+export type Post = { text: string; file?: Prepared; replyTo?: string; at?: number };
 
 type Host = {
   files: Files;
@@ -96,7 +97,7 @@ export class Outbox {
 
   async #deliver(item: Outgoing, before: Promise<void>): Promise<void> {
     const { conversation, post, cancel } = item;
-    const { text, file, replyTo } = post;
+    const { text, file, replyTo, at } = post;
     try {
       const uploading = file && (item.uploaded ?? this.#upload(item, file));
       // Son échec se lit plus bas, après ceux d'avant.
@@ -108,11 +109,15 @@ export class Outbox {
         text,
         ...(uploaded && { file: uploaded }),
         ...(replyTo !== undefined && { replyTo }),
+        ...(at !== undefined && { at }),
       };
       const message = await this.host.send(conversation, draft);
       if (file && uploaded) this.host.files.keep(uploaded, file.blob);
-      for (const listener of this.#listeners.get(conversation) ?? []) {
-        listener(item.shown.key, message);
+      // Un message programmé quitte la discussion : il a sa place dans une liste à part.
+      if (at === undefined) {
+        for (const listener of this.#listeners.get(conversation) ?? []) {
+          listener(item.shown.key, message);
+        }
       }
       this.#remove(item);
     } catch (error) {

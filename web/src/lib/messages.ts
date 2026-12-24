@@ -198,6 +198,48 @@ export const text = {
     speed: (speed: number) => `Vitesse ${speed.toLocaleString('fr')}×`,
   },
 
+  schedule: {
+    /** Dans le menu « Joindre », et en titre. */
+    title: 'Programmer',
+    message: 'Message',
+    suggested: 'Propositions',
+    when: 'Date et heure',
+    submit: (moment: string) => `Programmer pour ${moment}`,
+    cancel: 'Annuler',
+    noMessage: "Écris d'abord ton message.",
+    noDate: 'Choisis une date et une heure.',
+    past: 'Choisis une heure à venir.',
+    tooFar: "Un an à l'avance, c'est le maximum.",
+    tooMany: 'Tu peux programmer 100 messages à la fois, pas plus.',
+    /** Au-dessus du champ. */
+    count: (count: number) =>
+      count === 1 ? '1 message programmé' : `${count} messages programmés`,
+    /** Sous un fichier qui n'est pas encore sur le serveur. */
+    willLeave: (moment: string) => `Partira ${moment}`,
+
+    list: 'Messages programmés',
+    to: (name: string) => `Pour ${name}`,
+    empty: 'Aucun message programmé.',
+    edit: 'Modifier',
+    sendNow: 'Envoyer maintenant',
+    remove: {
+      button: 'Supprimer',
+      title: 'Supprimer ce message programmé ?',
+      text: 'Il ne partira pas.',
+      cancel: 'Garder',
+      action: 'Supprimer',
+    },
+    retry: 'Réessayer',
+    pending: 'Sera programmé au retour du réseau.',
+    missed: "N'est pas parti : vous n'étiez plus amis.",
+    refused: "N'est pas programmé : tu en as déjà 100, c'est le maximum.",
+    sent: 'Envoyé.',
+    removed: 'Supprimé.',
+    changed: (moment: string) => `Partira ${moment}.`,
+    tooLate: 'Il vient de partir.',
+    removedElsewhere: 'Il a été supprimé depuis un autre appareil.',
+  },
+
   message: {
     /** À la place du texte. */
     notice: {

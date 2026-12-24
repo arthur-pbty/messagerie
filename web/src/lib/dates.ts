@@ -8,6 +8,7 @@ const format = (options: Intl.DateTimeFormatOptions) => {
 };
 const weekday = format({ weekday: 'long' });
 const thisYear = format({ weekday: 'long', day: 'numeric', month: 'long' });
+const anotherYear = format({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const longAgo = format({ day: 'numeric', month: 'long', year: 'numeric' });
 const thisYearShort = format({ day: 'numeric', month: 'short' });
 const longAgoShort = format({ day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -31,6 +32,50 @@ export function shortDate(at: number, now: number): string {
   if (days === 1) return 'hier';
   if (days < 7) return weekday(at);
   return sameYear(at, now) ? thisYearShort(at) : longAgoShort(at);
+}
+
+/** « demain à 8:00 », « le lundi 28 décembre à 8:00 » */
+export function momentOf(at: number, now: number): string {
+  const date = new Date(1_000 * at);
+  const time = `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
+  const near = { [-1]: 'demain', 0: "aujourd'hui", 1: 'hier' }[daysBetween(at, now)];
+  const day = near ?? `le ${sameYear(at, now) ? thisYear(at) : anotherYear(at)}`;
+  // L'heure ne va jamais seule à la ligne.
+  return `${day} à\u00a0${time}`;
+}
+
+export type Suggestion = { label: string; at: Date };
+
+/** En heures. Avant, la nuit d'hier n'est pas finie. */
+const DAWN = 5;
+/** En minutes depuis minuit. Après, « ce soir » serait trop proche. */
+const LATEST_FOR_TONIGHT = 19 * 60 + 30;
+
+/** Les heures à proposer pour un message programmé, de la plus proche à la plus lointaine. */
+export function suggestions(now: Date): Suggestion[] {
+  const on = (days: number, hour: number) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hour);
+  // De 1 à 7 jours. Le dimanche, lundi est déjà « demain ».
+  const toMonday = ((7 - now.getDay()) % 7) + 1;
+  const isNight = now.getHours() < DAWN;
+  const minutes = 60 * now.getHours() + now.getMinutes();
+  const all: (Suggestion | false)[] = [
+    isNight && { label: 'Ce matin à 8:00', at: on(0, 8) },
+    minutes <= LATEST_FOR_TONIGHT && { label: 'Ce soir à 20:00', at: on(0, 20) },
+    !isNight && { label: 'Demain à 8:00', at: on(1, 8) },
+    toMonday > 1 && {
+      label: toMonday === 7 ? 'Lundi prochain à 8:00' : 'Lundi à 8:00',
+      at: on(toMonday, 8),
+    },
+  ];
+  return all.filter((one) => one !== false);
+}
+
+/** Comme l'écrit un champ `datetime-local`, à l'heure d'ici. */
+export function toField(at: Date): string {
+  const two = (value: number) => String(value).padStart(2, '0');
+  const day = [at.getFullYear(), two(at.getMonth() + 1), two(at.getDate())].join('-');
+  return `${day}T${two(at.getHours())}:${two(at.getMinutes())}`;
 }
 
 /** Compte les minuits, pas les heures : hier soir n'est pas aujourd'hui. */

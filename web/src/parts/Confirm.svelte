@@ -10,6 +10,8 @@
     cancel,
     action,
     danger = false,
+    small = false,
+    describedby,
     onconfirm,
   }: {
     button: string;
@@ -18,6 +20,9 @@
     cancel: string;
     action: string;
     danger?: boolean;
+    small?: boolean;
+    /** L'ID de ce que ce bouton concerne, s'il y en a plusieurs. */
+    describedby?: string;
     onconfirm: () => Promise<void>;
   } = $props();
 
@@ -46,7 +51,14 @@
   }
 </script>
 
-<button type="button" class={['button', { danger }]} onclick={ask}>{button}</button>
+<button
+  type="button"
+  class={['button', { danger, small }]}
+  aria-describedby={describedby}
+  onclick={ask}
+>
+  {button}
+</button>
 
 <dialog bind:this={dialog} aria-labelledby="{id}-title" aria-describedby="{id}-text">
   <h2 id="{id}-title">{title}</h2>

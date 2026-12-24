@@ -258,6 +258,7 @@
             onretry={() => session.outbox.retry(message.outgoing!)}
             onreached={() => (reached = undefined)}
             onfocus={() => (current = message.key)}
+            now={session.now}
           />
         {/each}
       </div>
@@ -272,6 +273,11 @@
 
   <footer>
     {#if failure}<p role="alert" class="error">{failure}</p>{/if}
+    <p role="status" class={{ planned: conversation.scheduled }}>
+      {#if conversation.scheduled}
+        <a href="#discussion/{id}/programmes">{text.schedule.count(conversation.scheduled)}</a>
+      {/if}
+    </p>
     {#if conversation.status === 'friends'}
       <Composer {session} {id} {thread} friend={name} onsend={toBottom} bind:this={composer} />
     {:else}
@@ -417,7 +423,8 @@
     margin: 0;
   }
 
-  footer .error {
+  footer .error,
+  .planned {
     margin-bottom: 0.6rem;
   }
 

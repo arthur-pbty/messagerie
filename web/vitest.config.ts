@@ -34,7 +34,10 @@ export default defineConfig({
       enabled: true,
       headless: true,
       screenshotFailures: false,
-      provider: playwright({ launchOptions: { channel: 'chrome' } }),
+      provider: playwright({
+        launchOptions: { channel: 'chrome' },
+        contextOptions: { locale: 'fr-FR', timezoneId: 'Europe/Paris' },
+      }),
       instances: [{ browser: 'chromium' }],
       commands: { ...network },
     },

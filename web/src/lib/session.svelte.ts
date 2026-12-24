@@ -42,6 +42,10 @@ export class Session {
   /** En secondes depuis 1970, à jour chaque fois que quelque chose change. */
   now = $state(Date.now() / 1_000);
   readonly unread = $derived(this.conversations.reduce((sum, { unread }) => sum + unread, 0));
+  /** Dans toutes les discussions. */
+  readonly scheduledCount = $derived(
+    this.conversations.reduce((sum, { scheduled }) => sum + scheduled, 0),
+  );
   /** Par discussion. */
   readonly drafts = new Map<string, Unsent>();
   invitation = $state.raw<Invitation | null>(null);
@@ -280,6 +284,12 @@ export class Session {
   deleteForMe = (id: string, message: string) =>
     this.#ask((client) => client.deleteForMe(id, message));
   find = (id: string, messages: string[]) => this.#ask((client) => client.find(id, messages));
+  scheduled = (id: string) => this.#ask((client) => client.scheduled(id));
+  scheduledHere = (id: string) => this.#ask((client) => client.scheduledHere(id));
+  reschedule = (id: string, message: string, draft: Draft) =>
+    this.#ask((client) => client.reschedule(id, message, draft));
+  unschedule = (id: string, message: string) =>
+    this.#ask((client) => client.unschedule(id, message));
   discard = (id: string, message: string) => this.#ask((client) => client.discard(id, message));
 
   prepare = (file: File) => this.#ask((client) => client.prepare(file));

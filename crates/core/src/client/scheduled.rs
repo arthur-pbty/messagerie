@@ -37,6 +37,16 @@ impl<T: Transport, S: Storage> Client<T, S> {
         Ok(messages)
     }
 
+    /// Ceux que le serveur n'a pas, par heure : ils attendent le réseau, ou il les a
+    /// refusés. Ne demande pas le réseau.
+    pub async fn scheduled_here(&mut self, id: &ConversationId) -> Result<Vec<Message>, Error> {
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let thread = Thread::load(&self.storage, state, id).await?;
+        let mut messages: Vec<_> = thread.scheduled().filter_map(Waiting::shown).collect();
+        messages.sort_by_key(|message| message.at);
+        Ok(messages)
+    }
+
     /// Remplace un message programmé. Sans heure dans `draft`, il part tout de suite.
     /// `MessageGone` s'il est déjà parti, ou annulé depuis un autre appareil.
     pub async fn reschedule(

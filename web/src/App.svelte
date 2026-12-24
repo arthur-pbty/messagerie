@@ -15,6 +15,7 @@
   import Recover from './screens/Recover.svelte';
   import RenewCode from './screens/RenewCode.svelte';
   import SaveCode from './screens/SaveCode.svelte';
+  import Scheduled from './screens/Scheduled.svelte';
   import SignUp from './screens/SignUp.svelte';
   import Unavailable from './screens/Unavailable.svelte';
   import Welcome from './screens/Welcome.svelte';
@@ -34,7 +35,10 @@
     if (session.route === '#recuperation') return 'recover';
     if (session.route === '#ami' && session.invitation) return 'invited';
     if (session.account) {
-      if (conversation) return session.route.endsWith('/fiche') ? 'friend' : 'conversation';
+      if (conversation) {
+        if (session.route.endsWith('/fiche')) return 'friend';
+        return session.route.endsWith('/programmes') ? 'scheduled' : 'conversation';
+      }
       if (session.route === '#ajouter') return 'addFriend';
       if (session.route === '#compte') return 'account';
       if (session.route === '#compte/code') return 'renewCode';
@@ -46,16 +50,18 @@
     return 'welcome';
   });
 
+  const inConversation = $derived(
+    screen === 'conversation' || screen === 'friend' || screen === 'scheduled',
+  );
+
   /** Sur un grand écran, la liste reste à côté de la discussion. */
   const beside = $derived(
-    screen === 'conversation' ||
-      screen === 'friend' ||
-      (screen === 'conversations' && session.conversations.length > 0),
+    inConversation || (screen === 'conversations' && session.conversations.length > 0),
   );
 
   /** L'enveloppe est celle de la personne dont parle l'écran. */
   const owner = $derived.by(() => {
-    if (screen === 'conversation' || screen === 'friend') return conversation?.friend;
+    if (inConversation) return conversation?.friend;
     if (screen === 'invited' && session.invitation?.state === 'open') {
       return session.invitation.from.id;
     }
@@ -99,6 +105,8 @@
             {#key `${conversation.id} ${screen}`}
               {#if screen === 'friend'}
                 <div class="page"><Friend {session} {conversation} /></div>
+              {:else if screen === 'scheduled'}
+                <div class="page"><Scheduled {session} {conversation} /></div>
               {:else}<Conversation {session} {conversation} />{/if}
             {/key}
           {/if}

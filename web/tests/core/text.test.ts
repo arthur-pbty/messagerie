@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { draw, tiles } from '../../src/lib/lining.ts';
-import { dayOf, shortDate } from '../../src/lib/dates.ts';
+import { dayOf, momentOf, shortDate, suggestions } from '../../src/lib/dates.ts';
 import type { Details, Message } from '../../src/core/types.ts';
 import { lastSeen, messageFor, sizeOf, summary } from '../../src/lib/messages.ts';
 
@@ -98,6 +98,82 @@ test.each([
 ])('%s is « %s », or « %s » in the list', (date, day, short) => {
   expect(dayOf(date.getTime() / 1000, NOW)).toBe(day);
   expect(shortDate(date.getTime() / 1000, NOW)).toBe(short);
+});
+
+test.each([
+  [new Date(2026, 11, 23, 20, 0), "aujourd'hui à 20:00"],
+  [new Date(2026, 11, 24, 0, 5), 'demain à 0:05'],
+  [new Date(2026, 11, 22, 8, 0), 'hier à 8:00'],
+  [new Date(2026, 11, 28, 8, 0), 'le lundi 28 décembre à 8:00'],
+  [new Date(2027, 0, 4, 18, 30), 'le lundi 4 janvier 2027 à 18:30'],
+])('%s is told as « %s »', (date, told) => {
+  // L'heure ne va jamais seule à la ligne.
+  expect(momentOf(date.getTime() / 1000, NOW)).toBe(told.replace(' à ', ' à\u00a0'));
+});
+
+const TONIGHT = 'Ce soir à 20:00';
+const TOMORROW = 'Demain à 8:00';
+const MONDAY = 'Lundi à 8:00';
+
+test.each<[now: Date, suggested: [label: string, at: Date][]]>([
+  [
+    new Date(2026, 11, 23, 7, 0),
+    [
+      [TONIGHT, new Date(2026, 11, 23, 20)],
+      [TOMORROW, new Date(2026, 11, 24, 8)],
+      [MONDAY, new Date(2026, 11, 28, 8)],
+    ],
+  ],
+  // Trop près de 20 heures pour le proposer.
+  [
+    new Date(2026, 11, 23, 19, 45),
+    [
+      [TOMORROW, new Date(2026, 11, 24, 8)],
+      [MONDAY, new Date(2026, 11, 28, 8)],
+    ],
+  ],
+  [
+    new Date(2026, 11, 31, 23, 59),
+    [
+      [TOMORROW, new Date(2027, 0, 1, 8)],
+      [MONDAY, new Date(2027, 0, 4, 8)],
+    ],
+  ],
+  // Pour qui n'est pas encore couché, « demain » serait ambigu.
+  [
+    new Date(2026, 11, 24, 0, 30),
+    [
+      ['Ce matin à 8:00', new Date(2026, 11, 24, 8)],
+      [TONIGHT, new Date(2026, 11, 24, 20)],
+      [MONDAY, new Date(2026, 11, 28, 8)],
+    ],
+  ],
+  // Un dimanche, lundi et demain sont le même jour.
+  [
+    new Date(2026, 11, 27, 12, 0),
+    [
+      [TONIGHT, new Date(2026, 11, 27, 20)],
+      [TOMORROW, new Date(2026, 11, 28, 8)],
+    ],
+  ],
+  [
+    new Date(2026, 11, 28, 12, 0),
+    [
+      [TONIGHT, new Date(2026, 11, 28, 20)],
+      [TOMORROW, new Date(2026, 11, 29, 8)],
+      ['Lundi prochain à 8:00', new Date(2027, 0, 4, 8)],
+    ],
+  ],
+])('suggestions make sense at any hour: %s', (now, suggested) => {
+  expect(suggestions(now).map(({ label, at }) => [label, at])).toEqual(suggested);
+});
+
+test('the night the clocks change, tomorrow at 8:00 is still 8:00', () => {
+  // Les essais tournent à l'heure de Paris : cette nuit-là n'a que 23 heures.
+  const now = new Date(2027, 2, 27, 10, 0);
+  const tomorrow = suggestions(now).find(({ label }) => label === TOMORROW)!.at;
+  expect(tomorrow.getHours()).toBe(8);
+  expect((tomorrow.getTime() - now.getTime()) / 3_600_000).toBe(21);
 });
 
 test('sizes are short, and never fall between two units', () => {

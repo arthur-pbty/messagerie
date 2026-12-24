@@ -5,7 +5,9 @@
 
 mod support;
 
-use messagerie_core::{Attachment, AttachmentKind, Body, Draft, Error, Method, Request, SendState};
+use messagerie_core::{
+    Attachment, AttachmentKind, Body, Draft, Error, Message, Method, Request, SendState,
+};
 use messagerie_proto::{ConversationId, MessageId};
 use serde_json::{Value, json};
 use support::{
@@ -44,25 +46,12 @@ impl Phone {
     /// La liste des messages programmés : « 60 bonjour », puis leur état s'il n'est
     /// pas habituel.
     async fn planned(&mut self, id: &ConversationId) -> Vec<String> {
-        let planned = self.app.scheduled(id).await.unwrap();
-        assert!(planned.iter().all(|message| message.from_me && message.seq.is_none()));
-        let planned = planned.iter().map(|message| {
-            let text = match &message.body {
-                Body::Text { text, .. } => text.clone(),
-                Body::File { file, text } => format!("[{}] {text}", file.name),
-                _ => "[illisible]".to_owned(),
-            };
-            let state = match message.state {
-                SendState::Scheduled => "",
-                SendState::Pending => " (en attente)",
-                SendState::Missed => " (manqué)",
-                SendState::Refused => " (refusé)",
-                SendState::Lost => " (perdu)",
-                SendState::Sent => " (parti)",
-            };
-            format!("{} {text}{state}", message.at.unwrap() - START)
-        });
-        planned.collect()
+        told(&self.app.scheduled(id).await.unwrap())
+    }
+
+    /// De même, pour ceux que le serveur n'a pas.
+    async fn kept_here(&mut self, id: &ConversationId) -> Vec<String> {
+        told(&self.app.scheduled_here(id).await.unwrap())
     }
 
     /// Le nombre annoncé dans la liste des discussions.
@@ -85,6 +74,27 @@ impl Phone {
 }
 
 const NOTHING: [&str; 0] = [];
+
+fn told(planned: &[Message]) -> Vec<String> {
+    assert!(planned.iter().all(|message| message.from_me && message.seq.is_none()));
+    let planned = planned.iter().map(|message| {
+        let text = match &message.body {
+            Body::Text { text, .. } => text.clone(),
+            Body::File { file, text } => format!("[{}] {text}", file.name),
+            _ => "[illisible]".to_owned(),
+        };
+        let state = match message.state {
+            SendState::Scheduled => "",
+            SendState::Pending => " (en attente)",
+            SendState::Missed => " (manqué)",
+            SendState::Refused => " (refusé)",
+            SendState::Lost => " (perdu)",
+            SendState::Sent => " (parti)",
+        };
+        format!("{} {text}{state}", message.at.unwrap() - START)
+    });
+    planned.collect()
+}
 
 fn is_schedule(request: &Request) -> bool {
     request.method == Method::Post && request.path.ends_with("/scheduled")
@@ -531,6 +541,8 @@ async fn written_offline_and_due_already() {
     assert!(shown.state == SendState::Pending && shown.at == Some(START + 60));
     lea.plan(&id, "minuit", DAY).await;
     assert_eq!(lea.announced(&id), 2);
+    assert_eq!(lea.app.scheduled(&id).await.err(), Some(Error::Network));
+    assert_eq!(lea.kept_here(&id).await, ["60 midi (en attente)", "86400 minuit (en attente)"]);
     assert_eq!(lea.sync().await, Err(Error::Network));
     lea.reopen().await;
     server.clock.advance(3_600);
@@ -541,6 +553,7 @@ async fn written_offline_and_due_already() {
     assert_eq!(zoe.screen[&id][0].at, Some(START + 3_600));
     assert_eq!(lea.planned(&id).await, ["86400 minuit"]);
     assert_eq!(lea.announced(&id), 1);
+    assert_eq!(lea.kept_here(&id).await, NOTHING, "le serveur les a");
 }
 
 /// Dépose un message programmé sans passer par le noyau.
