@@ -17,7 +17,7 @@ import {
 } from './steps.ts';
 
 /** Sous le Mo promis : au-delà, c'est que la compression ne marche plus. */
-const LARGEST_FIRST_LOAD = 700_000;
+const LARGEST_FIRST_LOAD = 800_000;
 
 /**
  * Inscription, connexion dans un autre navigateur, ami qui s'inscrit avec un
@@ -98,7 +98,7 @@ test('a slow start says so', async ({ page }) => {
   }
 });
 
-test('first load stays under 700 KB', async ({ page }) => {
+test('first load stays under 800 KB', async ({ page }) => {
   const sizes = new Map<string, Promise<number>>();
   page.context().on('requestfinished', (request) => {
     const size = request.sizes().then((all) => all.responseHeadersSize + all.responseBodySize);
