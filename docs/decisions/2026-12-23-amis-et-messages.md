@@ -24,7 +24,13 @@ plan. Chaque ligne donne la raison, puis ce que ça coûte si le choix est mauva
   à moins de 5 minutes d'écart. *Coût : une durée à changer.*
 - Sur un grand écran, la fiche d'un ami s'ouvre à la place de la discussion, et la
   liste reste à gauche. *Coût : de la mise en page.*
+- La liste des discussions montre aussi un message en attente ou refusé : on y voit
+  ce qu'on vient d'écrire. *Coût : rien.*
+- « Ouverture… » est écrit dans la page elle-même, avant que l'app n'arrive.
+  *Coût : rien.*
 - Un lien expiré, chez celui qui l'a créé, propose d'en créer un autre. *Coût :
+  rien.*
+- Si le réseau coupe pendant l'ajout d'un ami, l'écran garde « Accepter ». *Coût :
   rien.*
 - Au lancement, une invitation encore valable s'affiche à nouveau. *Coût : un écran
   de plus, pendant 10 minutes au plus.*
@@ -50,6 +56,9 @@ plan. Chaque ligne donne la raison, puis ce que ça coûte si le choix est mauva
   *Coût : un échange de plus.*
 - Si la réponse à « Supprimer mon compte » se perd, l'app le garde affiché jusqu'à
   la preuve qu'il n'existe plus. *Coût : quelques secondes d'incertitude.*
+- Une panne du serveur pendant qu'on refait son code de secours laisse le doute,
+  comme une coupure : il a pu l'enregistrer juste avant. *Coût : un code refait
+  pour rien.*
 - Disque plein : le code de secours n'est pas changé, car le doute doit être noté
   avant. *Coût : il faut faire de la place d'abord.*
 - Une récupération commencée avec l'ancien code ne peut plus finir une fois le
@@ -89,6 +98,8 @@ plan. Chaque ligne donne la raison, puis ce que ça coûte si le choix est mauva
   peut l'oublier. *Coût : de petites lectures pour rien.*
 - L'attente dure 25 secondes au plus. *Coût : une petite demande toutes les 25
   secondes par app ouverte.*
+- L'oubli du réglage du proxy est écrit une fois dans le journal. *Coût : un
+  avertissement pour rien si un visiteur invente l'en-tête.*
 - La base est fermée aux autres comptes de la machine à chaque démarrage, même si
   on l'a remise en place à la main. *Coût : rien.*
 
@@ -104,13 +115,49 @@ plan. Chaque ligne donne la raison, puis ce que ça coûte si le choix est mauva
   *Coût : rien.*
 - Le chiffrement utilise les pièces fournies par OpenMLS, au lieu d'un assemblage
   maison. *Coût : rien.*
+- OpenMLS reste en 0.9 : la 0.10 est trop récente. *Coût : une mise à jour à faire
+  plus tard.*
 
 ## Organisation du code
 
 Sans effet pour les utilisateurs, et sans coût si c'est à changer.
 
 - `journal.rs`, `message.rs` et `thread.rs` sont des fichiers à part.
+- Un message texte est enregistré sous une forme qui accueillera les réactions et
+  les réponses.
+- La fiche d'un ami ne répète pas son ID : elle y est liée, et ne s'ouvre pas avec
+  un autre.
+- Ouvrir le lien d'un ami qu'on a déjà rend sa discussion, pour que l'écran
+  l'ouvre.
+- L'invitation en attente est aussi gardée en mémoire : elle marche même sur un
+  appareil plein.
+- Les clés sont enregistrées même quand un échange est coupé. Sinon, un nouvel
+  appareil les changerait à chaque essai.
+- Un changement de clés trop gros est remis à plus tard, sans clés neuves.
+- Après un disque plein, un message déjà affiché peut être rendu une deuxième fois :
+  l'écran le remplace.
+- Les nouveautés portent aussi le compte : l'écran apprend ainsi qu'on l'a
+  déconnecté depuis un autre appareil.
+- L'attente des nouveautés a sa propre connexion, coupée dès qu'on écrit ou que le
+  réseau revient.
+- La taille d'une discussion enregistrée est vérifiée après 32 changements de clés :
+  OpenMLS garde les 32 derniers, soit 5 Ko au plus.
 - Les tests du navigateur attendent plus longtemps : l'ordinateur est partagé.
+- Un test du premier morceau utilise « Wilhelmine » : « Margaux » est maintenant
+  refusé plus tôt.
+
+## Laissé pour plus tard
+
+- La place maximale par compte vient au morceau 3, et les abus à grande échelle au
+  morceau 5. *Coût : rien, personne d'autre n'y a accès d'ici là.*
+- Ce qu'un serveur piraté, un téléphone volé ou un ami tricheur peuvent encore
+  faire est écrit à la fin du
+  [plan](../superpowers/plans/2026-12-22-amis-et-messages.md). *Coût : à reprendre à
+  la relecture de sécurité.*
+- Un appareil ajouté après une sauvegarde est déconnecté quand on la remet. *Coût :
+  une connexion à refaire.*
+- Les appareils d'un compte supprimé restent inscrits dans les anciennes
+  discussions, sans clé ni accès. *Coût : rien, quelques octets.*
 
 ## Petits défauts connus
 
