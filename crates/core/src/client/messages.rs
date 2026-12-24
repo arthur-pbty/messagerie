@@ -73,7 +73,8 @@ impl<T: Transport, S: Storage> Client<T, S> {
         Ok(Page { messages, more })
     }
 
-    /// Tout ce que cet appareil a reçu de cette discussion est lu.
+    /// Tout ce que cet appareil a reçu de cette discussion est lu. S'il en reste à
+    /// recevoir, `unread` ne bouge pas : à redire quand ce sera arrivé.
     pub async fn mark_read(&mut self, id: &ConversationId) -> Result<(), Error> {
         self.save().await;
         let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
@@ -85,7 +86,9 @@ impl<T: Transport, S: Storage> Client<T, S> {
             (format!("/v1/conversations/{id}/read"), ReadUpTo { seq: conversation.seq });
         let marked: Result<(), _> = session(&self.transport, state).post(&path, &read).await;
         self.forget_if_revoked(marked.map_err(left)).await?;
-        if let Some(conversation) = self.friends.conversations.get_mut(id) {
+        if let Some(conversation) = self.friends.conversations.get_mut(id)
+            && conversation.is_up_to_date()
+        {
             conversation.unread = 0;
         }
         Ok(())

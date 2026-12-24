@@ -84,6 +84,21 @@ async fn a_link_makes_friends_on_both_sides() {
 }
 
 #[tokio::test]
+async fn a_new_link_comes_with_the_list_of_friends() {
+    let server = TestServer::start();
+    let disk = Disk::default();
+    let mut lea = person_on(server.visitor(HOME), &disk, "Léa").await;
+    let secret = lea.invite().await.unwrap().secret;
+    accept(&mut person(&server, "Zoé").await, &secret).await;
+
+    // L'écran reconnaît la personne invitée à ce qu'elle n'était pas là avant.
+    let mut reopened = open(server.visitor(HOME), &disk).await;
+    assert!(friends(&reopened).is_empty());
+    reopened.invite().await.unwrap();
+    assert_eq!(friends(&reopened), [("Zoé", Status::Friends)]);
+}
+
+#[tokio::test]
 async fn a_link_works_once() {
     let server = TestServer::start();
     let (mut lea, mut zoe) = (person(&server, "Léa").await, person(&server, "Zoé").await);

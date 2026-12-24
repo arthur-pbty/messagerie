@@ -77,6 +77,11 @@ impl Conversation {
         self.last = thread.outbox.last().map(Waiting::shown).or_else(|| self.last_sent.clone());
     }
 
+    /// Cet appareil a reçu tout ce que le serveur a annoncé.
+    pub(crate) fn is_up_to_date(&self) -> bool {
+        self.seq >= self.last_seq
+    }
+
     /// Il y a quelque chose à lire ou à envoyer.
     pub(crate) fn needs_attention(&self) -> bool {
         self.last_seq != self.seq || self.waiting

@@ -10,19 +10,32 @@ const PASSWORD = 'trois chats dorment';
 const SERVER = '**/v1/**';
 /** Bien moins que les 25 secondes d'une attente, même sur un ordinateur occupé. */
 const SOON = { timeout: 5_000 };
+const READING = '**/v1/conversations/*/messages';
+const RENEWING = '**/v1/account/recovery';
+const OPENING = '**/v1/invitations/*';
 
 afterEach(async () => {
-  await commands.unblock(SERVER);
+  for (const pattern of [SERVER, READING, RENEWING, OPENING]) await commands.unblock(pattern);
   await resetBrowser();
 });
+
+const seconds = (count: number) => new Promise((resolve) => setTimeout(resolve, 1_000 * count));
+
+/** Bien moins que les 30 secondes laissées à une demande qui ne répond pas. */
+function atOnce<T>(answer: Promise<T>): Promise<T> {
+  const late = seconds(3).then(() => Promise.reject(new Error('toujours rien')));
+  return Promise.race([answer, late]);
+}
 
 /** Le noyau seul, sans page : une autre personne, sur son propre appareil. */
 async function person(name: string): Promise<Core> {
   await init();
-  const core = await Core.open(memory());
+  const core = await Core.open(memory(), limit);
   await core.register(name, PASSWORD, 'Téléphone');
   return core;
 }
+
+const limit = () => AbortSignal.timeout(30_000);
 
 function memory(): DeviceStorage {
   const records = new Map<string, Uint8Array>();
@@ -131,6 +144,102 @@ test('a message written offline leaves when the network is back', async () => {
   expect(await texts(zoe, id)).toEqual(['bonjour', 'dans le tunnel']);
 });
 
+test('a message is saved while the network hangs', async () => {
+  const tab = await openTab();
+  const { client, screen, zoe, id } = await friends(tab);
+  await commands.hold(SERVER);
+  await client.send(id, 'un');
+  await commands.isHeld(SERVER);
+  // L'envoi du premier attend une réponse qui ne viendra pas.
+  const second = await atOnce(client.send(id, 'deux'));
+  expect(second).toMatchObject({ text: 'deux', state: 'pending' });
+  // Couper cet envoi pour enregistrer n'est pas une panne.
+  await atOnce(client.account());
+  expect(screen.news?.online).toBe(true);
+  tab.close();
+
+  await commands.unblock(SERVER);
+  const after = new Screen(await ready(await openTab()));
+  await expect.poll(() => after.friend?.last, { timeout: 15_000 }).toMatchObject({
+    text: 'deux',
+    state: 'sent',
+  });
+  expect(await texts(zoe, id)).toEqual(['bonjour', 'un', 'deux']);
+});
+
+test('writing does not wait for a reading that hangs, and the reading goes on', async () => {
+  const { client, id } = await friends(await openTab());
+  await commands.hold(READING);
+  const reading = client.messages(id);
+  await commands.isHeld(READING);
+  await commands.repair(READING);
+  await atOnce(client.send(id, 'deux'));
+  const { messages } = await atOnce(reading);
+  expect(messages.map(({ text }) => text)).toEqual(['bonjour', 'deux']);
+});
+
+test('what cannot be done twice is never interrupted', async () => {
+  const { client, id } = await friends(await openTab());
+  await commands.hold(RENEWING);
+  await commands.hold(READING);
+  const renewing = client.renewRecoveryCode(PASSWORD);
+  await commands.isHeld(RENEWING);
+  const reading = client.messages(id);
+  const sending = client.send(id, 'deux');
+  await expect(atOnce(sending)).rejects.toThrow('toujours rien');
+
+  // Le message attend depuis longtemps : la lecture, elle, le laisse passer.
+  await commands.release(RENEWING);
+  expect((await atOnce(renewing)).unconfirmedCode).not.toBeNull();
+  await atOnce(sending);
+  await commands.release(READING);
+  expect((await atOnce(reading)).messages).toHaveLength(2);
+});
+
+test('a link refused while it opens stays refused', async () => {
+  const { secret } = JSON.parse(await (await person('Zoé')).invite());
+  const client = await ready(await openTab());
+  await client.register('Léa', PASSWORD);
+  await commands.hold(OPENING);
+  const opening = client.openInvitation(secret);
+  await commands.isHeld(OPENING);
+  const refusing = client.forgetInvitation();
+  await seconds(1);
+  await commands.release(OPENING);
+  await Promise.all([opening, refusing]);
+  expect(await client.pendingInvitation()).toBeNull();
+});
+
+test('the network coming back replaces a request that hangs', async () => {
+  const tab = await openTab();
+  const { client, screen, zoe, id } = await friends(tab);
+  await commands.hold(SERVER);
+  await client.send(id, 'dans le tunnel');
+  await commands.isHeld(SERVER);
+  await commands.repair(SERVER);
+  tab.window.dispatchEvent(new Event('online'));
+  await expect.poll(() => screen.friend?.last?.state, SOON).toBe('sent');
+  expect(await texts(zoe, id)).toEqual(['bonjour', 'dans le tunnel']);
+});
+
+test('a request that hangs is given up after 30 seconds', async () => {
+  const { client, screen, id } = await friends(await openTab());
+  await commands.hold(SERVER);
+  await client.send(id, 'un');
+  await commands.isHeld(SERVER);
+  await expect.poll(() => screen.news?.online, { timeout: 35_000 }).toBe(false);
+});
+
+test('the account opens while the network hangs', async () => {
+  const tab = await openTab();
+  const { id } = await (await ready(tab)).register('Léa', PASSWORD);
+  tab.close();
+  await commands.hold(SERVER);
+  const reopened = await ready(await openTab());
+  expect((await atOnce(reopened.account()))?.id).toBe(id);
+  expect(await atOnce(reopened.pendingInvitation())).toBeNull();
+});
+
 test('conversations survive a reload', async () => {
   const tab = await openTab();
   const { client, screen, zoe, id } = await friends(tab);
@@ -189,7 +298,7 @@ test('nothing readable is stored', async () => {
 test('a revoked session stops everything', async () => {
   const { client, screen, id } = await friends(await openTab());
   const account = await client.account();
-  const elsewhere = await Core.open(memory());
+  const elsewhere = await Core.open(memory(), limit);
   await elsewhere.login(account!.id, PASSWORD, 'Un autre appareil');
   const [, lost] = JSON.parse(await elsewhere.devices());
   await elsewhere.disconnect(lost.id);
@@ -198,7 +307,7 @@ test('a revoked session stops everything', async () => {
   expect(screen.news?.conversations).toEqual([]);
   expect(contains(await everythingStored(), id)).toBe(false);
   await commands.requested();
-  await new Promise((resolve) => setTimeout(resolve, 3_000));
+  await seconds(3);
   expect(await commands.requested()).toEqual([]);
 
   // Se reconnecter relance tout.

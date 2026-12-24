@@ -2,6 +2,7 @@
 
 use std::{
     net::{IpAddr, SocketAddr},
+    num::NonZeroU32,
     ops::Deref,
     sync::{Arc, Once},
 };
@@ -16,7 +17,7 @@ use axum::{
 };
 use messagerie_proto::{AccountId, Fixed, api::ErrorCode, opaque::Suite};
 use opaque_ke::ServerSetup;
-use rand::rngs::OsRng;
+use rand::{Rng, rngs::OsRng};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 
@@ -116,6 +117,8 @@ pub struct Shared {
     pub(crate) tickets: Expiring<Fixed<32>, Ticket>,
     pub(crate) recoveries: Expiring<Fixed<32>, Recovery>,
     clock: Arc<dyn Clock>,
+    /// Tiré au hasard à chaque démarrage. Voir `shown_version`.
+    run: NonZeroU32,
     trust_proxy: bool,
     /// Le réglage semble oublié, et le journal l'a déjà dit.
     proxy_reported: Once,
@@ -134,6 +137,7 @@ impl AppState {
             tickets: Expiring::new(STEP_SECONDS),
             recoveries: Expiring::new(STEP_SECONDS),
             clock,
+            run: OsRng.r#gen(),
             trust_proxy: config.trust_proxy,
             proxy_reported: Once::new(),
         })))
@@ -151,6 +155,20 @@ impl Deref for AppState {
 impl Shared {
     pub(crate) fn now(&self) -> i64 {
         self.clock.now()
+    }
+
+    /// Les versions telles que les apps les connaissent ne valent que jusqu'au
+    /// prochain démarrage. Une base ramenée en arrière finit sinon par rattraper
+    /// celle d'une app restée ouverte, qui croirait n'avoir rien manqué.
+    pub(crate) fn shown_version(&self, version: u64) -> u64 {
+        u64::from(self.run.get()) << 32 | version
+    }
+
+    /// La version d'un compte, à partir de ce qu'une app connaît. 0 si elle ne
+    /// connaît rien d'utile.
+    pub(crate) fn known_version(&self, shown: u64) -> u64 {
+        let ours = shown >> 32 == u64::from(self.run.get());
+        if ours { shown & u64::from(u32::MAX) } else { 0 }
     }
 }
 

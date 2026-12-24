@@ -32,10 +32,6 @@ async fn befriend(inviter: &mut App, invited: &mut App) -> ConversationId {
 /// Fait tout ce qu'il y a à faire, puis rend de quoi attendre la suite.
 async fn caught_up(server: &TestServer, app: &mut App) -> Waiter<InProcess> {
     while app.sync().await.unwrap().more {}
-    waiter(server, app)
-}
-
-fn waiter(server: &TestServer, app: &App) -> Waiter<InProcess> {
     app.waiter(server.visitor("203.0.113.1")).unwrap()
 }
 
@@ -63,7 +59,7 @@ async fn a_message_wakes_the_friend_at_once() {
     let mut zoe = new_account(&server, "Zoé").await;
 
     // Un lien accepté se voit aussi tout de suite.
-    let waiter = waiter(&server, &lea);
+    let waiter = caught_up(&server, &mut lea).await;
     let (answer, id) = woken_by(waiter, befriend(&mut lea, &mut zoe)).await;
     assert_eq!(answer, Ok(()));
     for _ in 0..2 {
@@ -102,7 +98,7 @@ async fn news_from_just_before_is_not_missed() {
     let server = TestServer::start();
     let mut lea = new_account(&server, "Léa").await;
     let mut zoe = new_account(&server, "Zoé").await;
-    let before = waiter(&server, &lea);
+    let before = caught_up(&server, &mut lea).await;
     befriend(&mut lea, &mut zoe).await;
     assert_eq!(timeout(AT_ONCE, before.wait()).await, Ok(Ok(())));
 

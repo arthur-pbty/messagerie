@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { Message } from '../core/types.ts';
   import { timeOf } from '../lib/dates.ts';
   import { text } from '../lib/messages.ts';
+  import type { Shown } from '../lib/thread.svelte.ts';
 
   let {
     message,
@@ -9,7 +9,7 @@
     last,
     ondiscard,
   }: {
-    message: Message;
+    message: Shown;
     author: string;
     /** Le dernier d'une suite : lui seul porte l'heure. */
     last: boolean;
@@ -29,7 +29,9 @@
     </p>
   {:else if last}
     {#if message.at === null}
-      <p class="under late">{text.conversation.waiting}</p>
+      <p class="under late">
+        {message.unsaved ? text.conversation.saving : text.conversation.waiting}
+      </p>
     {:else}
       <p class="under">{timeOf(message.at)}</p>
     {/if}

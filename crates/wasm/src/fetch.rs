@@ -1,7 +1,7 @@
 //! Demandes au serveur avec `fetch`, dans une page ou dans un Worker.
 
 use async_trait::async_trait;
-use js_sys::{Promise, Uint8Array};
+use js_sys::{Function, Promise, Uint8Array};
 use messagerie_core::{Method, NetworkError, Request, Response, Transport};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -9,29 +9,27 @@ use web_sys::{
     AbortSignal, Headers, RequestCache, RequestCredentials, RequestInit, RequestRedirect,
 };
 
-const TIMEOUT_MILLISECONDS: u32 = 30_000;
-
-pub struct Fetch {
-    /// Qui décide d'abandonner, à la place de `TIMEOUT_MILLISECONDS`.
-    until: Option<AbortSignal>,
+/// Quand abandonner une demande.
+pub enum Fetch {
+    Until(AbortSignal),
+    /// À demander avant chacune.
+    Limited(Limit),
 }
 
 impl Fetch {
-    pub fn new() -> Self {
-        Self { until: None }
-    }
-
-    pub fn until(signal: AbortSignal) -> Self {
-        Self { until: Some(signal) }
+    fn signal(&self) -> Result<AbortSignal, JsValue> {
+        match self {
+            Self::Until(signal) => Ok(signal.clone()),
+            Self::Limited(limit) => limit.call0(&JsValue::UNDEFINED)?.dyn_into(),
+        }
     }
 }
 
 #[async_trait(?Send)]
 impl Transport for Fetch {
     async fn send(&self, request: Request) -> Result<Response, NetworkError> {
-        let timeout = || AbortSignal::timeout_with_u32(TIMEOUT_MILLISECONDS);
-        let signal = self.until.clone().unwrap_or_else(timeout);
-        send(&request, &signal).await.map_err(|_| NetworkError)
+        let sent = async { send(&request, &self.signal()?).await };
+        sent.await.map_err(|_| NetworkError)
     }
 }
 
@@ -64,5 +62,8 @@ async fn send(request: &Request, signal: &AbortSignal) -> Result<Response, JsVal
 
 #[wasm_bindgen]
 extern "C" {
+    #[wasm_bindgen(extends = Function, typescript_type = "() => AbortSignal")]
+    pub type Limit;
+
     fn fetch(path: &str, options: &RequestInit) -> Promise;
 }

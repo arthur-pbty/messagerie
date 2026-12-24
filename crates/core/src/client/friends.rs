@@ -24,6 +24,7 @@ use crate::{
 /// l'app redemande tout.
 #[derive(Default)]
 pub(super) struct Friends {
+    /// 0 tant que le serveur n'a rien dit.
     pub(super) version: u64,
     pub(super) conversations: BTreeMap<ConversationId, Conversation>,
     /// Les discussions où il y a à lire ou à envoyer.
@@ -33,8 +34,12 @@ pub(super) struct Friends {
 }
 
 impl<T: Transport, S: Storage> Client<T, S> {
-    /// Crée un lien à donner à une seule personne.
+    /// Crée un lien à donner à une seule personne. `conversations` contient alors
+    /// tous les amis d'avant : le nouveau est celui qui n'y était pas.
     pub async fn invite(&mut self) -> Result<Invitation, Error> {
+        if self.friends.version == 0 {
+            self.refresh().await?;
+        }
         self.save().await;
         let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
         let secret = Secret::random();

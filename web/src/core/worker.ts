@@ -9,6 +9,10 @@ const NAME = 'messagerie';
 const TAKE_OVER_MILLISECONDS = 5_000;
 /** Le serveur répond toujours au bout de 25 secondes : ensuite, il est perdu. */
 const LONGEST_WAIT_MILLISECONDS = 30_000;
+/** Le temps laissé à chaque autre demande. */
+const LONGEST_REQUEST_MILLISECONDS = 30_000;
+/** Une demande plus longue ne retient plus ce qui se fait sans réseau. */
+const PATIENCE_MILLISECONDS = 300;
 /** Après chaque échec, de plus en plus tard. */
 const RETRY_SECONDS = [1, 2, 5, 10, 30];
 
@@ -27,7 +31,7 @@ const methods = {
       return false;
     }
     const [storage] = await Promise.all([DeviceStorage.open(), init()]);
-    core = await Core.open(storage);
+    core = await Core.open(storage, limit);
     void follow();
     return true;
   },
@@ -99,6 +103,29 @@ const methods = {
   discard: (id: string, message: string): Promise<void> => core.discard(id, message),
 };
 
+/**
+ * Celles-ci se passent du réseau, et n'ont pas à l'attendre : un message pas
+ * encore enregistré est perdu si la page se ferme.
+ */
+const LOCAL: ReadonlySet<keyof Methods> = new Set([
+  'account',
+  'confirmCode',
+  'discard',
+  'forgetInvitation',
+  'hurry',
+  'pendingInvitation',
+  'qr',
+  'send',
+]);
+
+/** Coupées puis refaites après les autres, celles-ci donnent le même résultat. */
+const REPEATABLE: ReadonlySet<keyof Methods> = new Set([
+  'devices',
+  'markRead',
+  'messages',
+  'setNickname',
+]);
+
 type Answered<M extends keyof Client> = ReturnType<Client[M]>;
 export type Methods = typeof methods;
 export type Call = { id: number; method: keyof Methods; args: unknown[] };
@@ -107,8 +134,12 @@ export type Answer =
   | { news: News }
   | 'stopped';
 
+self.onmessage = ({ data }: MessageEvent<Call>) => {
+  if (LOCAL.has(data.method)) pass(data);
+  else void alone(() => answer(data));
+};
+
 let queue: Promise<unknown> = Promise.resolve();
-self.onmessage = ({ data }: MessageEvent<Call>) => void alone(() => answer(data));
 
 /** Le noyau ne supporte qu'un appel à la fois. */
 function alone<T>(work: () => T | Promise<T>): Promise<T> {
@@ -117,21 +148,74 @@ function alone<T>(work: () => T | Promise<T>): Promise<T> {
   return done;
 }
 
-async function answer({ id, method, args }: Call): Promise<void> {
-  let answer: Answer;
+async function answer(call: Call): Promise<void> {
+  const { id, method, args } = call;
+  const run = async () => (methods[method] as (...args: unknown[]) => unknown)(...args);
+  let answered: Answer;
   try {
-    const run = methods[method] as (...args: unknown[]) => unknown;
-    answer = { id, result: await run(...args) };
+    const result = await (REPEATABLE.has(method) ? unlessCut(run) : run());
+    if (result === CUT) {
+      void alone(() => answer(call));
+      return;
+    }
+    answered = { id, result };
   } catch (error) {
     // Le noyau lance des codes. Le reste est un bug, ou un navigateur trop ancien.
     if (typeof error !== 'string') console.error(error);
-    answer = { id, error: typeof error === 'string' ? error : 'unavailable' };
+    answered = { id, error: typeof error === 'string' ? error : 'unavailable' };
     // L'attente en cours ne sait peut-être pas encore que le réseau est tombé.
     if (error === 'network') pause.abort();
   }
   // D'abord ce qui a changé : l'écran est à jour quand la réponse arrive.
   if (core) publish();
-  post(answer);
+  post(answered);
+}
+
+const CUT = Symbol('coupé');
+/** Ce qui attend derrière le réseau depuis trop longtemps. */
+const impatient = new Set<Call>();
+/** La dernière demande du noyau au serveur : il n'en fait qu'une à la fois. */
+let request = new AbortController();
+/** Le travail en cours peut être coupé. */
+let cuttable = false;
+
+/** Répond sans attendre le réseau, quitte à couper ce qui s'en sert. */
+function pass(call: Call): void {
+  const patience = setTimeout(() => {
+    impatient.add(call);
+    cut();
+  }, PATIENCE_MILLISECONDS);
+  void alone(() => {
+    clearTimeout(patience);
+    impatient.delete(call);
+    return answer(call);
+  });
+}
+
+function cut(): void {
+  if (cuttable && impatient.size) request.abort(CUT);
+}
+
+/** Pour le noyau, avant chaque demande au serveur. */
+function limit(): AbortSignal {
+  const current = (request = new AbortController());
+  setTimeout(() => current.abort(), LONGEST_REQUEST_MILLISECONDS);
+  // Le noyau travaillait entre deux demandes quand il fallait le couper.
+  cut();
+  return current.signal;
+}
+
+/** Rend `CUT` si ce travail a été coupé : il est à refaire, après les autres. */
+async function unlessCut<T>(work: () => Promise<T>): Promise<T | typeof CUT> {
+  cuttable = true;
+  try {
+    return await work();
+  } catch (error) {
+    if (error === 'network' && request.signal.reason === CUT) return CUT;
+    throw error;
+  } finally {
+    cuttable = false;
+  }
 }
 
 function post(answer: Answer): void {
@@ -179,7 +263,9 @@ async function follow(): Promise<void> {
 /** Rend `true` s'il en reste. */
 async function step(): Promise<boolean> {
   if (!methods.account()) return false;
-  const { more, ...update } = JSON.parse(await core.sync());
+  const synced = await unlessCut(() => core.sync());
+  if (synced === CUT) return true;
+  const { more, ...update } = JSON.parse(synced);
   online = true;
   publish(update);
   return more;

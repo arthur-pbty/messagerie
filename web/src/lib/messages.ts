@@ -136,6 +136,7 @@ export const text = {
     arrived: 'Nouveau message',
     write: 'Ton message',
     send: 'Envoyer',
+    saving: 'Enregistrement…',
     waiting: 'Partira dès que la connexion revient',
     refused: "Pas envoyé : vous n'êtes plus amis.",
     discard: 'Effacer',

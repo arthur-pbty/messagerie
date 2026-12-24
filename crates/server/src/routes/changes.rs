@@ -28,9 +28,11 @@ pub async fn list(
     State(app): State<AppState>,
     Query(Since { since }): Query<Since>,
 ) -> Result<Json<Changes>, ApiError> {
+    let since = app.known_version(since);
     let changes =
         app.db.call(move |db| Ok(conversations::changes(db, &session.account_id, since)?));
-    Ok(Json(changes.await?))
+    let changes = changes.await?;
+    Ok(Json(Changes { version: app.shown_version(changes.version), ..changes }))
 }
 
 /// Répond dès que la version n'est plus `since`, ou au bout de `LONGEST_WAIT`.
@@ -46,7 +48,7 @@ pub async fn wait(
             let version = conversations::version(db, &session.device_id)?;
             Ok(version.ok_or(ErrorCode::SessionRevoked)?)
         });
-        let version = version.await?;
+        let version = app.shown_version(version.await?);
         if version != since || too_long.is_elapsed() {
             return Ok(Json(Latest { version }));
         }

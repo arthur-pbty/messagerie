@@ -45,6 +45,21 @@ test('a conversation re-entered is read again from the server', async () => {
   await expect.poll(() => shown(thread)).toEqual([7, 8]);
 });
 
+test('a message is not shown as saved too early', async () => {
+  let saved!: (message: Message) => void;
+  const send = () => new Promise<Message>((resolve) => (saved = resolve));
+  const thread = new Thread({ ...session([]), send } as unknown as Session, 'zoé');
+  await thread.load();
+  const sending = thread.send(' coucou ');
+  const waiting = { fromMe: true, state: 'pending', text: 'coucou' } as const;
+  expect(thread.messages).toMatchObject([{ ...waiting, unsaved: true }]);
+
+  saved({ ...received(1), ...waiting, seq: null, at: null });
+  await sending;
+  expect(thread.messages).toMatchObject([waiting]);
+  expect(thread.messages[0]).not.toHaveProperty('unsaved');
+});
+
 test('messages stay in order, whatever order they arrive in', async () => {
   const thread = new Thread(session([received(3)]), 'zoé');
   await thread.load();

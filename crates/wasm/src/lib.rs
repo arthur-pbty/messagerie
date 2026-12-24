@@ -14,7 +14,10 @@ use wasm_bindgen::prelude::*;
 use web_sys::AbortSignal;
 use zeroize::Zeroizing;
 
-use crate::{disk::Disk, fetch::Fetch};
+use crate::{
+    disk::Disk,
+    fetch::{Fetch, Limit},
+};
 
 #[wasm_bindgen(start)]
 fn start() {
@@ -29,8 +32,9 @@ pub struct Core(Client<Fetch, Disk>);
 
 #[wasm_bindgen]
 impl Core {
-    pub async fn open(disk: Disk) -> Result<Self, JsValue> {
-        Client::open(Fetch::new(), disk).await.map(Self).map_err(code)
+    /// `limit` dit, avant chaque demande au serveur, quand l'abandonner.
+    pub async fn open(disk: Disk, limit: Limit) -> Result<Self, JsValue> {
+        Client::open(Fetch::Limited(limit), disk).await.map(Self).map_err(code)
     }
 
     /// Le compte en JSON, ou `null`.
@@ -208,7 +212,7 @@ impl Core {
     /// De quoi attendre la suite de ce que `sync` a rendu, tant que `signal` le
     /// permet. `undefined` sans compte.
     pub fn waiter(&self, signal: AbortSignal) -> Option<News> {
-        self.0.waiter(Fetch::until(signal)).map(News)
+        self.0.waiter(Fetch::Until(signal)).map(News)
     }
 }
 

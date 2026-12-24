@@ -3,8 +3,12 @@
 import type { Message, News } from '../core/types.ts';
 import { codeOf, type Session } from './session.svelte.ts';
 
-/** `key` reste la même quand le message part, pour garder le même élément à l'écran. */
-export type Shown = Message & { key: string };
+export type Shown = Message & {
+  /** Reste la même quand le message part, pour garder le même élément à l'écran. */
+  key: string;
+  /** Fermer la page maintenant le perdrait. */
+  unsaved?: true;
+};
 
 export class Thread {
   /** Dans l'ordre, ceux qui attendent en dernier. */
@@ -64,7 +68,7 @@ export class Thread {
   async send(text: string): Promise<void> {
     const key = `written-${this.#written++}`;
     const written = { seq: null, fromMe: true, at: null, kind: 'text', state: 'pending' } as const;
-    this.#sending.push({ ...written, id: key, key, text: text.trim() });
+    this.#sending.push({ ...written, id: key, key, text: text.trim(), unsaved: true });
     this.#show();
     try {
       const message = await this.session.send(this.id, text);

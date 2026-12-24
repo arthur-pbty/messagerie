@@ -33,6 +33,26 @@ async function restore(page: Page): Promise<void> {
   await page.evaluate(() => dispatchEvent(new Event('online')));
 }
 
+/** Occupe le disque de l'app : rien ne s'enregistre avant d'appeler ce qui est rendu. */
+async function busyDisk(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((busy) => {
+        const opening = indexedDB.open('messagerie');
+        opening.onsuccess = () => {
+          const store = opening.result.transaction('device', 'readwrite').objectStore('device');
+          const occupy = () => {
+            if ('free' in window) opening.result.close();
+            else store.count().onsuccess = occupy;
+            busy();
+          };
+          occupy();
+        };
+      }),
+  );
+  return () => page.evaluate(() => void Object.assign(window, { free: true }));
+}
+
 /** `count` messages, le dernier étant « message {count} ». */
 async function sayMany(page: Page, other: Page, count: number): Promise<void> {
   for (let i = 1; i <= count; i++) await say(page, `message ${i}`);
@@ -114,6 +134,21 @@ test('waiting and refused messages look different', async ({ page, otherPage }) 
   await expect(row(page, 'Zoé')).toContainText('Message pas envoyé');
 });
 
+test('nothing is promised before it is saved', async ({ page, otherPage }) => {
+  await meet(page, otherPage);
+  await say(page, 'avant');
+  await expect(log(otherPage).getByText('avant')).toBeVisible();
+  const free = await busyDisk(page);
+  await say(page, 'doucement');
+  await expect(log(page).getByText('doucement')).toBeVisible();
+  await expect(log(page).getByText('Enregistrement…')).toBeVisible();
+  await expect(log(page).getByText(WAITING)).toHaveCount(0);
+  await free();
+  await expect(log(otherPage).getByText('doucement')).toBeVisible();
+  await expect(log(page).getByText('Enregistrement…')).toHaveCount(0);
+  await expect(log(page).getByText('doucement')).toHaveCount(1);
+});
+
 test('unread messages are counted, in the list and in the tab title', async ({ page, otherPage }) => {
   await meet(page, otherPage);
   await page.goto('/');
@@ -144,6 +179,35 @@ test('unread messages are counted, in the list and in the tab title', async ({ p
   await expect(page).toHaveTitle('(2) Messagerie');
   await look('visible');
   await expect(page).toHaveTitle('Messagerie');
+});
+
+test('what was read on screen stays read', async ({ page, otherPage, thirdPage }) => {
+  await meet(page, otherPage);
+  await join(thirdPage, 'Max');
+  await page.goto('/');
+  await befriend(page, thirdPage);
+  await expect(heading(page, 'Max')).toBeVisible();
+  // Au réveil, l'app peut commencer par l'une ou l'autre des deux discussions.
+  for (const [open, other, written] of [['Zoé', 'Max', 'un'], ['Max', 'Zoé', 'deux']] as const) {
+    await page.goto('/');
+    await row(page, open).getByRole('link').click();
+    await expect(heading(page, open)).toBeVisible();
+    await cut(page);
+    for (const friend of [otherPage, thirdPage]) {
+      await say(friend, written);
+      await expect(log(friend).getByText(written)).toBeVisible();
+    }
+    await expect(page.getByText('Pas de connexion', { exact: true }).first()).toBeVisible();
+    await restore(page);
+    await expect(log(page).getByText(written)).toBeVisible();
+    await expect(page).toHaveTitle(/^\(1\)/);
+
+    await page.goto('/');
+    await expect(row(page, other).getByText('1 message non lu')).toBeVisible();
+    await expect(page.getByText('1 message non lu')).toHaveCount(1);
+    await row(page, other).getByRole('link').click();
+    await expect(page).toHaveTitle('Messagerie');
+  }
 });
 
 test('two friends with the same name can be told apart', async ({ page, otherPage, thirdPage }) => {

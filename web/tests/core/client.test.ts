@@ -101,7 +101,7 @@ test('revoked session clears this device', async () => {
   const { id } = await client.register('Léa', PASSWORD);
 
   await init();
-  const elsewhere = await Core.open(nowhere);
+  const elsewhere = await Core.open(nowhere, () => AbortSignal.timeout(30_000));
   await elsewhere.login(id, PASSWORD, 'Un autre appareil');
   const [, lost] = JSON.parse(await elsewhere.devices());
   await elsewhere.disconnect(lost.id);

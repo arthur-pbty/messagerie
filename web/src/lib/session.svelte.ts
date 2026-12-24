@@ -202,12 +202,16 @@ export class Session {
 
   /** Au lancement, un lien gardé qui ne marche plus est oublié sans rien dire. */
   async #reopen({ secret }: Invited): Promise<void> {
-    try {
-      const found = await this.#ask((client) => client.openInvitation(secret));
-      if ('conversation' in found) this.#closeInvitation(`#discussion/${found.conversation}`);
-      else if (this.route === '') this.#go('#ami');
-    } catch (error) {
-      if (isGone(codeOf(error))) await this.refuse();
+    const kept = this.invitation;
+    const found = await this.#ask((client) => client.openInvitation(secret)).catch(codeOf);
+    // La personne a déjà répondu.
+    if (this.invitation !== kept) return;
+    if (typeof found === 'string') {
+      if (isGone(found)) await this.refuse();
+    } else if ('conversation' in found) {
+      this.#closeInvitation(`#discussion/${found.conversation}`);
+    } else if (this.route === '') {
+      this.#go('#ami');
     }
   }
 

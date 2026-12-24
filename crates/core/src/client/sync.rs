@@ -41,10 +41,14 @@ impl<T: Transport, S: Storage> Client<T, S> {
     /// Fait une étape. En cas d'erreur, rien n'est perdu : l'étape sera refaite.
     pub async fn sync(&mut self) -> Result<Update, Error> {
         self.save().await;
-        let done = match self.friends.todo.pop_first() {
-            Some(id) => self.exchange(&id).await,
+        let next = self.friends.todo.pop_first();
+        let done = match &next {
+            Some(id) => self.exchange(id).await,
             None => self.look_around().await,
         };
+        if let Err(Error::Network) = done {
+            self.friends.todo.extend(next);
+        }
         self.forget_if_revoked(done).await?;
         let mut update = std::mem::take(&mut self.friends.update);
         update.more = !self.friends.todo.is_empty();
@@ -79,7 +83,15 @@ impl<T: Transport, S: Storage> Client<T, S> {
         let done = exchange.run().await;
         let Exchange { conversation, thread, .. } = exchange;
         conversation.follow(&thread);
-        Ok(done?)
+        match done {
+            // Cette discussion seule est en panne. Les autres continuent, et elle
+            // aura un nouvel essai avec la prochaine nouveauté.
+            Err(
+                Failed::Unreadable
+                | Failed::Refused(ErrorCode::InvalidRequest | ErrorCode::Internal),
+            ) => Ok(()),
+            done => Ok(done?),
+        }
     }
 }
 
@@ -180,13 +192,18 @@ impl<S: Storage> Exchange<'_, S> {
         let joined = group_info
             .and_then(|group_info| Group::join(&id, self.state, &self.people, &group_info.0).ok());
         if let Some((group, change)) = joined {
-            self.publish(ChangeKind::Change, group, change).await
-        } else if self.thread.is_waiting() {
-            let (group, change) = Group::start(&id, self.state);
-            self.publish(ChangeKind::Start, group, change).await
-        } else {
-            Ok(())
+            match self.publish(ChangeKind::Change, group, change).await {
+                // Un ami malveillant peut remplir un groupe jusqu'à ce que plus
+                // personne n'y tienne : on fait comme s'il était abîmé.
+                Err(Stop::Failed(Failed::Refused(ErrorCode::InvalidRequest))) => {}
+                published => return published,
+            }
         }
+        if !self.thread.is_waiting() {
+            return Ok(());
+        }
+        let (group, change) = Group::start(&id, self.state);
+        self.publish(ChangeKind::Start, group, change).await
     }
 
     /// Adopte ces clés si le serveur accepte le changement.

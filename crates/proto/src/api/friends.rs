@@ -51,6 +51,7 @@ pub enum Status {
 /// Ce qui a changé depuis la version demandée.
 #[derive(Serialize, Deserialize)]
 pub struct Changes {
+    /// À renvoyer telle quelle la fois suivante. Ne rien en déduire d'autre.
     pub version: u64,
     /// Toute la liste est là : ce qui n'y est pas n'existe plus.
     pub complete: bool,

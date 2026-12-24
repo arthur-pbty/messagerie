@@ -13,6 +13,7 @@ import {
   join,
   link,
   logIn,
+  meet,
   openAccount,
   tabTo,
   toWriteDown,
@@ -78,6 +79,24 @@ test('an expired link can be replaced', async ({ page }) => {
   await button(page, 'Créer un autre lien').click();
   await expect(field(page, 'Ton lien')).toHaveValue(/#ami\//);
   await expect(field(page, 'Ton lien')).not.toHaveValue(url);
+});
+
+test('coming back to a link waits for the new friend, not an old one', async ({ page, otherPage, thirdPage }) => {
+  await meet(page, otherPage);
+  await join(thirdPage, 'Max');
+  await page.goto('/');
+  await createLink(page);
+  // Le téléphone a fermé la page pendant que la personne envoyait son lien. La
+  // liste des amis arrive après l'écran.
+  await page.route('**/v1/changes?*', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+  });
+  await page.reload();
+  await expect(field(page, 'Ton lien')).toHaveValue(/#ami\//);
+  await thirdPage.goto(await field(page, 'Ton lien').inputValue());
+  await button(thirdPage, 'Accepter').click();
+  await expect(heading(page, 'Max')).toBeVisible();
 });
 
 test("sharing goes through the device's own menu", async ({ page }) => {
@@ -162,6 +181,35 @@ test('refusing a link leaves it usable', async ({ page, otherPage }) => {
   await otherPage.goto(url);
   await button(otherPage, 'Accepter').click();
   await expect(heading(otherPage, 'Léa')).toBeVisible();
+});
+
+test('refusing a link at launch, before it is checked, is the last word', async ({ page, otherPage }) => {
+  await join(page, 'Léa');
+  await join(otherPage, 'Zoé');
+  await otherPage.goto(await createLink(page));
+  await expect(button(otherPage, 'Refuser')).toBeVisible();
+
+  // Au lancement, l'app vérifie que le lien marche encore.
+  let answer!: () => void;
+  const slow = new Promise<void>((resolve) => (answer = resolve));
+  await otherPage.route('**/v1/invitations/*', async (route) => {
+    await slow;
+    await route.continue();
+  });
+  await otherPage.reload();
+  await button(otherPage, 'Refuser').click();
+  await atHome(otherPage);
+  const checked = otherPage.waitForResponse('**/v1/invitations/*');
+  // Assez pour que le refus passe devant, s'il le pouvait.
+  await otherPage.waitForTimeout(1_000);
+  answer();
+  await checked;
+  await otherPage.waitForTimeout(500);
+  await atHome(otherPage);
+  await otherPage.reload();
+  await atHome(otherPage);
+  await otherPage.waitForTimeout(500);
+  await atHome(otherPage);
 });
 
 test('a used, expired or own link is explained', async ({ page, otherPage, thirdPage }) => {

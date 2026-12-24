@@ -6,7 +6,9 @@ plan. Chaque ligne donne la raison, puis ce que ça coûte si le choix est mauva
 ## Ce que les gens voient
 
 - Un message s'affiche dès qu'on l'envoie. S'il ne peut pas partir tel quel, le
-  texte revient dans le champ. *Coût : quelques lignes à retirer.*
+  texte revient dans le champ. Tant qu'il n'est pas enregistré sur l'appareil,
+  l'app écrit « Enregistrement… » et ne promet rien. *Coût : quelques lignes à
+  retirer.*
 - Ce qu'on a commencé à écrire est gardé par discussion, en mémoire seulement, et
   oublié quand on quitte le compte. *Coût : perdu si on recharge la page.*
 - Sur ordinateur, on peut écrire dès l'ouverture d'une discussion. Sur téléphone,
@@ -55,9 +57,27 @@ plan. Chaque ligne donne la raison, puis ce que ça coûte si le choix est mauva
 - Un lien ouvert reste gardé quand l'appareil est déconnecté depuis un autre, mais
   pas avec « Se déconnecter ». *Coût : le nom de l'inviteur reste sur l'appareil
   jusqu'à la prochaine ouverture.*
+- Ce qui se fait sans réseau, comme écrire un message ou ouvrir l'app, n'attend
+  pas plus de 0,3 seconde derrière une demande qui traîne : elle est coupée, puis
+  refaite. Sinon, un message affiché pouvait attendre 30 secondes avant d'être
+  enregistré, et se perdre avec la page. *Coût : sur un réseau lent, des demandes
+  faites deux fois.*
+- Ce qui change un compte, un lien ou un ami n'est jamais coupé : le refaire plus
+  tard ne donnerait pas le même résultat. *Coût : un message écrit à ce moment-là
+  attend, et l'écran dit « Enregistrement… ».*
+- Une app restée ouverte pendant qu'on remet une sauvegarde sur le serveur relit
+  toute sa liste. *Coût : la même relecture à chaque redémarrage du serveur.*
+- Un message n'est compté comme lu qu'une fois arrivé sur l'appareil. *Coût :
+  rien.*
 
 ## Un ami ou un serveur malveillant
 
+- Une discussion en panne n'arrête pas les autres : elle a un nouvel essai avec la
+  nouveauté suivante. *Coût : après une panne passagère, ses messages peuvent
+  attendre 25 secondes de plus.*
+- Un ami qui remplit une discussion jusqu'à ce que plus personne n'y tienne ne
+  bloque rien : des clés neuves remplacent les siennes. Le nombre d'appareils par
+  personne n'est pas limité pour autant. *Coût : rien.*
 - Une fiche d'ami aux clés inutilisables est refusée, au lieu de faire planter
   l'app. *Coût : rien.*
 - Une fiche illisible n'efface jamais une discussion existante. *Coût : rien.*
@@ -94,5 +114,22 @@ Sans effet pour les utilisateurs, et sans coût si c'est à changer.
 
 ## Petits défauts connus
 
+Trouvés pour la plupart par la relecture, tous rares.
+
 - Après 100 messages d'affilée, le serveur fait attendre une seconde par message,
   et l'app parle alors de connexion.
+- Sur un appareil plein, un message peut aussi annoncer qu'il partira « dès que la
+  connexion revient », alors que c'est la place qui manque.
+- Si l'enregistrement d'un message échoue juste après qu'on a quitté la
+  discussion, son texte est perdu.
+- Après avoir retiré puis retrouvé un ami, un ancien message refusé reste en bas de
+  la discussion et dans la liste, jusqu'à « Effacer ».
+- Effacer un message refusé en relisant plus haut peut annoncer un « Nouveau
+  message » qui n'existe pas. Et une discussion relue en entier referme les
+  messages plus anciens déjà affichés.
+- En s'inscrivant avec un lien, si le réseau coupe au moment précis où l'ami est
+  ajouté, il faut toucher « Accepter » après avoir noté son code.
+- Quand la réponse à « Supprimer mon compte » s'est perdue, l'app peut proposer de
+  se reconnecter à un compte qui n'existe plus.
+- Une fiche d'ami abîmée sur le serveur efface aussi les messages qui attendaient
+  de lui être envoyés.

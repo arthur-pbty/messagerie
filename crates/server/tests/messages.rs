@@ -7,16 +7,21 @@ mod support;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
 
 use messagerie_core::{
-    Body, Client, DeviceKeys, Error, Message, Method, Request, SendState, Status, Vault,
+    Body, Client, DeviceKeys, Error, Message, Method, Request, Response, SendState, Status,
+    Transport, Vault,
 };
-use messagerie_proto::{AccountId, ConversationId};
+use messagerie_proto::{
+    AccountId, Bytes, ConversationId, DeviceCertificate,
+    api::{ChangeKind, NewChange},
+};
 use openmls::prelude::{
-    BasicCredential, CredentialWithKey, MlsGroup, MlsGroupJoinConfig, MlsMessageBodyIn,
-    MlsMessageIn, OpenMlsProvider,
+    BasicCredential, Ciphersuite, CredentialWithKey, GroupId, MlsGroup, MlsGroupJoinConfig,
+    MlsMessageBodyIn, MlsMessageIn, OpenMlsProvider,
     tls_codec::{DeserializeBytes, Serialize as _},
 };
 use openmls_rust_crypto::OpenMlsRustCrypto;
@@ -716,6 +721,223 @@ async fn a_forged_member_is_never_trusted() {
     }
 }
 
+/// L'app de Zoé est trafiquée : son groupe n'a qu'un membre, bien à elle, mais
+/// si gros que personne d'autre n'y tient.
+async fn crowd_out(zoe: &Phone, id: &ConversationId, seq: u64) -> Response {
+    let state = zoe.app.account().unwrap().to_bytes();
+    let state: ciborium::Value = ciborium::from_reader(state.as_slice()).unwrap();
+    let part = |name: &str| {
+        let parts = state.as_map().unwrap().iter();
+        let mut named = parts.filter(|(key, _)| key.as_text() == Some(name));
+        named.next().unwrap().1.clone()
+    };
+    let keys: DeviceKeys = part("device").deserialized().unwrap();
+    let certificate: DeviceCertificate = part("certificate").deserialized().unwrap();
+    let token: String = part("token").deserialized().unwrap();
+
+    let mut identity = Vec::new();
+    ciborium::into_writer(&certificate, &mut identity).unwrap();
+    identity.resize(97_500, 0);
+    let credential = CredentialWithKey {
+        credential: BasicCredential::new(identity).into(),
+        signature_key: keys.public_key().to_vec().into(),
+    };
+    let provider = OpenMlsRustCrypto::default();
+    let group = MlsGroup::builder()
+        .with_group_id(GroupId::from_slice(&[&id.as_bytes()[..], &[0; 16]].concat()))
+        .ciphersuite(Ciphersuite::MLS_128_DHKEMX25519_CHACHA20POLY1305_SHA256_Ed25519)
+        .use_ratchet_tree_extension(true)
+        .build(&provider, &keys, credential)
+        .unwrap();
+    let group_info = group.export_group_info(provider.crypto(), &keys, true).unwrap();
+    let change = NewChange {
+        kind: ChangeKind::Start,
+        after: seq,
+        mls: None,
+        group_info: Bytes(group_info.tls_serialize_detached().unwrap()),
+        members: vec![certificate.device_id],
+    };
+    let request = Request {
+        method: Method::Post,
+        path: format!("/v1/conversations/{id}/changes"),
+        token: Some(token),
+        body: serde_json::to_vec(&change).unwrap(),
+    };
+    zoe.link.send(request).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_friend_cannot_crowd_us_out() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+    settle(&mut [&mut lea, &mut zoe]).await;
+    let seq = count(&server, "true").try_into().unwrap();
+    assert_eq!(crowd_out(&zoe, &id, seq).await.status, 200);
+
+    lea.send(&id, "tu es là ?").await;
+    assert_eq!(lea.texts(&id).last().unwrap(), "> tu es là ?");
+    settle(&mut [&mut lea, &mut zoe]).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Après").await;
+}
+
+#[tokio::test]
+async fn a_broken_conversation_does_not_stop_the_others() {
+    let server = TestServer::start();
+    let mut lea = Phone::new_account(&server, "Léa").await;
+    let mut friends = Vec::new();
+    for name in ["Zoé", "Max"] {
+        let mut friend = Phone::new_account(&server, name).await;
+        let id = befriend(&mut lea, &mut friend).await;
+        settle(&mut [&mut lea, &mut friend]).await;
+        they_can_talk(&mut lea, &mut friend, &id, "Avant").await;
+        friends.push((id, friend));
+    }
+    lea.sync().await.unwrap();
+    // Dans les deux ordres : la panne peut toucher la première ou la dernière.
+    for (broken, other) in [(0, 1), (1, 0)] {
+        for (id, friend) in &mut friends {
+            friend.send(id, &format!("tu as vu ? {broken}")).await;
+            friend.send(id, &format!("du nouveau {broken}")).await;
+        }
+        let news = [format!("< tu as vu ? {broken}"), format!("< du nouveau {broken}")];
+        let ((broken, _), (other, _)) = (&friends[broken], &friends[other]);
+        // Le serveur ne sait plus relire l'avant-dernière entrée.
+        let database = server.database();
+        let swap = "UPDATE entries SET device_id = ?2 WHERE conversation_id = ?1
+            AND seq = (SELECT max(seq) - 1 FROM entries WHERE conversation_id = ?1)";
+        let device = "SELECT device_id FROM entries WHERE conversation_id = ?1
+            ORDER BY seq DESC LIMIT 1 OFFSET 1";
+        let device: Vec<u8> =
+            database.query_row(device, [broken.as_bytes()], |row| row.get(0)).unwrap();
+        database.execute(swap, params![broken.as_bytes(), [0_u8; 3]]).unwrap();
+
+        lea.sync().await.unwrap();
+        assert!(lea.texts(other).ends_with(&news));
+        lea.send(other, "bien reçu").await;
+        assert_eq!(lea.texts(other).last().unwrap(), "> bien reçu");
+        assert!(!lea.texts(broken).contains(&news[0]), "encore en panne");
+
+        database.execute(swap, params![broken.as_bytes(), device]).unwrap();
+        lea.sync().await.unwrap();
+        assert!(lea.texts(broken).ends_with(&news));
+        for (id, friend) in &mut friends {
+            they_can_talk(&mut lea, friend, id, "Après").await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_exchange_cut_short_is_not_forgotten() {
+    let server = TestServer::start();
+    let mut lea = Phone::new_account(&server, "Léa").await;
+    let mut friends = Vec::new();
+    for name in ["Zoé", "Max"] {
+        let mut friend = Phone::new_account(&server, name).await;
+        let id = befriend(&mut lea, &mut friend).await;
+        settle(&mut [&mut lea, &mut friend]).await;
+        they_can_talk(&mut lea, &mut friend, &id, "Avant").await;
+        friends.push((id, friend));
+    }
+    lea.sync().await.unwrap();
+    for (id, friend) in &mut friends {
+        friend.send(id, "coucou").await;
+    }
+    assert!(lea.app.sync().await.unwrap().more, "les deux discussions sont à lire");
+    lea.link.cut(|_| true, false);
+    assert!(matches!(lea.app.sync().await, Err(Error::Network)));
+    lea.link.repair();
+
+    // Quand il ne reste plus rien, l'app attend une nouveauté.
+    let mut received = 0;
+    let mut more = true;
+    while more {
+        let update = lea.app.sync().await.unwrap();
+        received +=
+            update.messages.iter().filter(|(_, message)| text(message) == "< coucou").count();
+        more = update.more;
+    }
+    assert_eq!(received, 2);
+}
+
+#[tokio::test]
+async fn reading_does_not_cover_what_is_still_coming() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+    lea.app.mark_read(&id).await.unwrap();
+    lea.sync().await.unwrap();
+    let mut tablet = lea.second(&server).await;
+    tablet.sync().await.unwrap();
+    let unread = |phone: &Phone| phone.app.conversations()[0].unread;
+    assert_eq!((unread(&lea), unread(&tablet)), (0, 0));
+
+    // L'écran est ouvert sur cette discussion : il a appris qu'il y a un message,
+    // mais ne l'a pas encore montré.
+    zoe.send(&id, "encore là ?").await;
+    assert!(lea.app.sync().await.unwrap().more);
+    lea.app.mark_read(&id).await.unwrap();
+    assert_eq!(unread(&lea), 1, "pas encore lu");
+    lea.sync().await.unwrap();
+    assert_eq!(unread(&lea), 1, "l'écran doit le redire");
+    lea.app.mark_read(&id).await.unwrap();
+    assert_eq!(unread(&lea), 0);
+    tablet.sync().await.unwrap();
+    lea.reopen().await;
+    lea.sync().await.unwrap();
+    assert_eq!((unread(&lea), unread(&tablet)), (0, 0));
+}
+
+/// Remet la base dans l'état de `backup`, puis relance le serveur.
+fn restore(server: &mut TestServer, backup: &Path, phones: &[&Phone]) {
+    for file in ["messagerie.db", "messagerie.db-wal", "messagerie.db-shm"] {
+        let _ = fs::remove_file(server.data_dir.path().join(file));
+    }
+    fs::rename(backup, server.data_dir.path().join("messagerie.db")).unwrap();
+    server.restart();
+    for phone in phones {
+        phone.link.connect(server.visitor("203.0.113.1"));
+    }
+}
+
+/// Une copie de la base, comme celle de chaque nuit.
+fn back_up(server: &TestServer) -> PathBuf {
+    let backup = server.data_dir.path().join("sauvegarde.db");
+    server.database().execute("VACUUM INTO ?1", [backup.to_str().unwrap()]).unwrap();
+    backup
+}
+
+#[tokio::test]
+async fn an_app_left_open_during_a_restore_misses_nothing() {
+    // Selon le nombre de messages d'après, la version du compte reste en dessous
+    // de celle que l'app connaît, la rejoint ou la dépasse.
+    for messages in 0..6 {
+        let mut server = TestServer::start();
+        let (mut lea, mut zoe, with_zoe) = friends(&server).await;
+        let mut max = Phone::new_account(&server, "Max").await;
+        let with_max = befriend(&mut lea, &mut max).await;
+        settle(&mut [&mut lea, &mut zoe, &mut max]).await;
+        they_can_talk(&mut lea, &mut zoe, &with_zoe, "Avant").await;
+        they_can_talk(&mut lea, &mut max, &with_max, "Avant").await;
+        settle(&mut [&mut lea, &mut zoe, &mut max]).await;
+        let backup = back_up(&server);
+        for _ in 0..3 {
+            max.send(&with_max, "perdu").await;
+            lea.sync().await.unwrap();
+        }
+
+        restore(&mut server, &backup, &[&lea, &zoe, &max]);
+        zoe.send(&with_zoe, "tu dors ?").await;
+        for n in 0..messages {
+            max.send(&with_max, &n.to_string()).await;
+        }
+        lea.sync().await.unwrap();
+        assert_eq!(lea.texts(&with_zoe).last().unwrap(), "< tu dors ?", "{messages}");
+        they_can_talk(&mut lea, &mut zoe, &with_zoe, "Après").await;
+        they_can_talk(&mut lea, &mut max, &with_max, "Après").await;
+    }
+}
+
 #[tokio::test]
 async fn a_restored_backup() {
     // Avec 4 messages, la discussion a la même longueur qu'avant la panne. Et les
@@ -728,8 +950,7 @@ async fn a_restored_backup() {
         let (mut lea, mut zoe, id) = friends(&server).await;
         they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
         settle(&mut [&mut lea, &mut zoe]).await;
-        let backup = server.data_dir.path().join("sauvegarde.db");
-        server.database().execute("VACUUM INTO ?1", [backup.to_str().unwrap()]).unwrap();
+        let backup = back_up(&server);
 
         // Quatre messages, et parfois un changement de clés : tout sera perdu.
         for step in 0..4 {
@@ -742,15 +963,7 @@ async fn a_restored_backup() {
             settle(&mut [&mut zoe, &mut lea]).await;
         }
 
-        for file in ["messagerie.db", "messagerie.db-wal", "messagerie.db-shm"] {
-            let _ = fs::remove_file(server.data_dir.path().join(file));
-        }
-        fs::rename(&backup, server.data_dir.path().join("messagerie.db")).unwrap();
-        server.restart();
-        for phone in [&lea, &zoe] {
-            phone.link.connect(server.visitor("203.0.113.1"));
-        }
-
+        restore(&mut server, &backup, &[&lea, &zoe]);
         lea.sync().await.unwrap();
         for n in 0..messages_before_zoe_returns {
             lea.send(&id, &n.to_string()).await;
