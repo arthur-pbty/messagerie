@@ -25,12 +25,12 @@ mod vault;
 mod waiter;
 
 pub use account::{login, recover, register};
-pub use client::{Client, Page, Update};
+pub use client::{Client, Draft, Page, Update};
 pub use conversation::Conversation;
 pub use device::{Device, DeviceKeys, devices, disconnect};
 pub use error::Error;
 pub use invitation::{Invitation, Invited, qr};
-pub use message::{Body, Message, SendState};
+pub use message::{Body, Change, Changed, Message, Reaction, SendState};
 pub use messagerie_proto::api::Status;
 pub use password::{WeakPassword, check as check_password};
 pub use recovery::RecoveryCode;

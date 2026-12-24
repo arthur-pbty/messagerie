@@ -225,6 +225,7 @@ const errors: Record<string, string> = {
   invalid_recovery_code:
     "Ce code n'est pas complet, ou un caractère est faux. Il en a 24, sans la lettre O ni le chiffre 0.",
   invalid_message: 'Un message fait de 1 à 4 000 caractères.',
+  message_gone: "Ce message n'existe plus.",
   expired_invitation:
     "Ce lien ne marche plus : il a déjà servi, ou ses 10 minutes sont passées. Demande un nouveau lien à la personne qui te l'a envoyé.",
   own_invitation: "C'est ton propre lien. Envoie-le à la personne que tu veux ajouter.",

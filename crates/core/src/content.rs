@@ -1,11 +1,16 @@
 //! Ce que contient un message, une fois déchiffré.
 
+use messagerie_proto::{
+    MessageId,
+    api::{About, AboutKind},
+};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::{Error, sealed::encode};
 
 const LONGEST: usize = 4_000;
+const LONGEST_EMOJI_BYTES: usize = 40;
 /// Un message est complété à un multiple de cette taille : « oui » et « non
 /// merci » ne se distinguent pas.
 const STEP: usize = 128;
@@ -15,19 +20,54 @@ const STEP: usize = 128;
 pub enum Content {
     Text {
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply_to: Option<MessageId>,
     },
+    /// Remplace la réaction précédente de la même personne. Sans emoji, la retire.
+    Reaction { to: MessageId, emoji: Option<String> },
+    /// Le nouveau texte de `to`, dont il prend la place dans l'historique.
+    Edit {
+        to: MessageId,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply_to: Option<MessageId>,
+    },
+    /// Prend la place de `to` dans l'historique, pour tous.
+    Deletion { to: MessageId },
     /// Écrit par une app plus récente.
     #[serde(other)]
     Unknown,
 }
 
 impl Content {
-    pub(crate) fn text(text: &str) -> Result<Self, Error> {
-        let text = text.trim();
-        if text.is_empty() || text.chars().count() > LONGEST {
+    pub(crate) fn text(text: &str, reply_to: Option<MessageId>) -> Result<Self, Error> {
+        Ok(Self::Text { text: checked(text)?, reply_to })
+    }
+
+    pub(crate) fn edit(
+        to: MessageId,
+        text: &str,
+        reply_to: Option<MessageId>,
+    ) -> Result<Self, Error> {
+        Ok(Self::Edit { to, text: checked(text)?, reply_to })
+    }
+
+    pub(crate) fn reaction(to: MessageId, emoji: Option<&str>) -> Result<Self, Error> {
+        if emoji.is_some_and(|emoji| !is_emoji(emoji)) {
             return Err(Error::InvalidMessage);
         }
-        Ok(Self::Text { text: text.to_owned() })
+        Ok(Self::Reaction { to, emoji: emoji.map(str::to_owned) })
+    }
+
+    /// Le message que ce contenu change. `None` si c'en est un nouveau.
+    pub(crate) fn about(&self) -> Option<About> {
+        let (message, kind) = match self {
+            Self::Text { .. } | Self::Unknown => return None,
+            Self::Reaction { to, .. } => (*to, AboutKind::Reaction),
+            Self::Edit { to, .. } => (*to, AboutKind::Edit),
+            Self::Deletion { to } => (*to, AboutKind::Deletion),
+        };
+        Some(About { message, kind })
     }
 
     pub(crate) fn to_bytes(&self) -> Zeroizing<Vec<u8>> {
@@ -39,13 +79,41 @@ impl Content {
 
     /// `None` si ces octets ne viennent pas de `to_bytes`.
     pub(crate) fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        ciborium::from_reader(bytes).ok()
+        match ciborium::from_reader(bytes).ok()? {
+            Self::Reaction { emoji: Some(emoji), .. } if !is_emoji(&emoji) => Some(Self::Unknown),
+            content => Some(content),
+        }
     }
+}
+
+fn checked(text: &str) -> Result<String, Error> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > LONGEST {
+        return Err(Error::InvalidMessage);
+    }
+    Ok(text.to_owned())
+}
+
+/// Pas une preuve, mais assez pour qu'une réaction ne porte ni mot ni phrase.
+fn is_emoji(text: &str) -> bool {
+    let is_word = |letter: char| {
+        let drawn_as_letter = matches!(letter, 'ℹ' | 'Ⓜ' | '🅰'..='🆉');
+        letter.is_alphabetic() && !drawn_as_letter
+    };
+    let turns_text = |letter| matches!(letter, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let refused = |letter: char| {
+        is_word(letter) || letter.is_whitespace() || letter.is_control() || turns_text(letter)
+    };
+    !text.is_ascii() && text.len() <= LONGEST_EMOJI_BYTES && !text.chars().any(refused)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn said(text: &str) -> Result<Content, Error> {
+        Content::text(text, None)
+    }
 
     fn read(value: ciborium::Value) -> Option<Content> {
         let mut bytes = Vec::new();
@@ -57,16 +125,50 @@ mod tests {
     fn a_text_survives() {
         let longest = "é".repeat(4_000);
         for text in ["oui", "Ça va ?\n\n👨‍👩‍👧 <b>à demain</b>", &longest] {
-            let bytes = Content::text(text).unwrap().to_bytes();
-            assert!(Content::from_bytes(&bytes) == Some(Content::Text { text: text.to_owned() }));
+            let bytes = said(text).unwrap().to_bytes();
+            let expected = Content::Text { text: text.to_owned(), reply_to: None };
+            assert!(Content::from_bytes(&bytes) == Some(expected));
         }
-        assert!(Content::text("  \n oui \n") == Content::text("oui"));
+        assert!(said("  \n oui \n") == said("oui"));
+    }
+
+    #[test]
+    fn every_change_survives() {
+        let to = MessageId::random();
+        for content in [
+            Content::text("oui", Some(to)).unwrap(),
+            Content::reaction(to, Some("👍")).unwrap(),
+            Content::reaction(to, None).unwrap(),
+            Content::edit(to, " oui ", Some(MessageId::random())).unwrap(),
+            Content::Deletion { to },
+        ] {
+            assert!(Content::from_bytes(&content.to_bytes()) == Some(content));
+        }
+        assert!(Content::edit(to, " ", None) == Err(Error::InvalidMessage));
+    }
+
+    #[test]
+    fn a_reaction_is_an_emoji() {
+        let to = MessageId::random();
+        for emoji in ["👍", "❤️", "👨‍👩‍👧", "1️⃣", "🇫🇷", "ℹ️", "🅰️", "👩🏻‍❤️‍💋‍👩🏼", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"]
+        {
+            assert!(Content::reaction(to, Some(emoji)).is_ok(), "{emoji}");
+        }
+        let too_long = "👍".repeat(11);
+        let refused =
+            ["", "ok", "123", "é", "👍👍 ", " ", "👍\n", "\u{202e}👍", "👍 oui", &too_long];
+        for text in refused {
+            assert!(Content::reaction(to, Some(text)) == Err(Error::InvalidMessage), "{text:?}");
+        }
+        // Une app trafiquée envoie ce qu'elle veut.
+        let forged = Content::Reaction { to, emoji: Some("insulte".to_owned()) };
+        assert!(Content::from_bytes(&forged.to_bytes()) == Some(Content::Unknown));
     }
 
     #[test]
     fn empty_or_too_long_texts_are_refused() {
         for text in ["", " \n ", &"a".repeat(4_001)] {
-            assert!(Content::text(text) == Err(Error::InvalidMessage), "{} octets", text.len());
+            assert!(said(text) == Err(Error::InvalidMessage), "{} octets", text.len());
         }
     }
 
@@ -76,9 +178,9 @@ mod tests {
         let sticker = vec![(text("kind"), text("sticker")), (text("x"), 1.into())];
         assert!(read(ciborium::Value::Map(sticker)) == Some(Content::Unknown));
 
-        let reply =
-            vec![(text("kind"), text("text")), (text("text"), text("oui")), (text("to"), 1.into())];
-        assert!(read(ciborium::Value::Map(reply)) == Some(Content::text("oui").unwrap()));
+        let newer =
+            vec![(text("kind"), text("text")), (text("text"), text("oui")), (text("x"), 1.into())];
+        assert!(read(ciborium::Value::Map(newer)) == Some(said("oui").unwrap()));
     }
 
     #[test]

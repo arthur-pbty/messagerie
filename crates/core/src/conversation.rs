@@ -35,6 +35,8 @@ pub struct Conversation {
     /// La dernière entrée du serveur, et la dernière que cet appareil a lue.
     last_seq: u64,
     pub(crate) seq: u64,
+    /// Une autre valeur : un de nos appareils a effacé quelque chose.
+    pub(crate) revision: u64,
     waiting: bool,
 }
 
@@ -62,6 +64,7 @@ impl Conversation {
             last_sent: None,
             last_seq: listed.last_seq,
             seq: 0,
+            revision: listed.revision,
             waiting: false,
         };
         let copies = Copies::of(state, &conversation);
@@ -74,7 +77,11 @@ impl Conversation {
     pub(crate) fn follow(&mut self, thread: &Thread) {
         self.seq = thread.seq;
         self.waiting = thread.is_waiting();
-        self.last = thread.outbox.last().map(Waiting::shown).or_else(|| self.last_sent.clone());
+        let waiting = thread.outbox.iter().rev().find_map(Waiting::shown);
+        self.last = waiting.or_else(|| self.last_sent.clone());
+        if let Some(last) = &mut self.last {
+            thread.apply_changes(last);
+        }
     }
 
     /// Cet appareil a reçu tout ce que le serveur a annoncé.

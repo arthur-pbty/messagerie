@@ -92,7 +92,7 @@ const methods = {
   removeFriend: (id: string): Promise<void> => core.removeFriend(id),
 
   async send(id: string, text: string): Promise<Message> {
-    const message = await core.compose(id, text);
+    const message = await core.compose(id, JSON.stringify({ text }));
     pause.abort();
     return JSON.parse(message);
   },

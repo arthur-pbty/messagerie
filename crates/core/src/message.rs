@@ -1,14 +1,17 @@
-//! Un message tel que les interfaces le montrent, et ses copies.
+//! Un message tel que les interfaces le montrent, ce qui le change, et ses copies.
 
 use std::collections::BTreeMap;
 
-use messagerie_proto::{AccountId, Bytes, ConversationId, MessageId, api::Entry};
+use messagerie_proto::{
+    AccountId, Bytes, ConversationId, MessageId,
+    api::{AboutKind, Entry},
+};
 use zeroize::Zeroizing;
 
 use crate::{
     Conversation, DeviceState,
     content::Content,
-    history::{HistoryKeys, Label, open_copy, seal_copy},
+    history::{HistoryKeys, Label, Place, open_copy, seal_copy},
 };
 
 #[derive(Clone, PartialEq, Eq)]
@@ -21,11 +24,20 @@ pub struct Message {
     pub at: Option<i64>,
     pub body: Body,
     pub state: SendState,
+    /// Le message auquel il répond. `Client::find` le retrouve.
+    pub reply_to: Option<MessageId>,
+    /// Une par personne au plus, l'ami d'abord.
+    pub reactions: Vec<Reaction>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Body {
-    Text(String),
+    Text {
+        text: String,
+        edited: bool,
+    },
+    /// Supprimé pour tous.
+    Deleted,
     /// Écrit par une app plus récente.
     Unknown,
     Unreadable,
@@ -39,27 +51,103 @@ pub enum SendState {
     Refused,
 }
 
-impl Body {
-    /// `None` : rien n'a pu ouvrir ce message.
-    pub(crate) fn read(content: Option<Zeroizing<Vec<u8>>>) -> Self {
-        content
-            .and_then(|content| Content::from_bytes(&content))
-            .map_or(Self::Unreadable, Into::into)
-    }
+#[derive(Clone, PartialEq, Eq)]
+pub struct Reaction {
+    pub from_me: bool,
+    pub emoji: String,
 }
 
-impl From<Content> for Body {
-    fn from(content: Content) -> Self {
-        match content {
-            Content::Text { text } => Self::Text(text),
-            Content::Unknown => Self::Unknown,
+/// Ce que quelqu'un vient de faire à un message déjà là.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Change {
+    pub message: MessageId,
+    pub from_me: bool,
+    pub what: Changed,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum Changed {
+    /// À la place de la précédente. `None` la retire.
+    Reaction(Option<String>),
+    Edited(String),
+    Deleted,
+}
+
+impl Change {
+    /// `None` si ce contenu est un nouveau message.
+    pub(crate) fn new(content: Content, from_me: bool) -> Option<Self> {
+        let (message, what) = match content {
+            Content::Text { .. } | Content::Unknown => return None,
+            Content::Reaction { to, emoji } => (to, Changed::Reaction(emoji)),
+            Content::Edit { to, text, .. } => (to, Changed::Edited(text)),
+            Content::Deletion { to } => (to, Changed::Deleted),
+        };
+        Some(Self { message, from_me, what })
+    }
+
+    /// Sans effet si c'est un autre message, ou si cette personne n'a pas le droit :
+    /// on ne modifie et ne supprime que ce qu'on a écrit.
+    pub fn apply(&self, message: &mut Message) {
+        if message.id != self.message || message.body == Body::Deleted {
+            return;
+        }
+        let is_author = message.from_me == self.from_me;
+        match &self.what {
+            Changed::Reaction(emoji) => {
+                let from_me = self.from_me;
+                message.reactions.retain(|reaction| reaction.from_me != from_me);
+                let new = emoji.clone().map(|emoji| Reaction { from_me, emoji });
+                message.reactions.extend(new);
+                message.reactions.sort_by_key(|reaction| reaction.from_me);
+            }
+            Changed::Edited(text) if is_author => {
+                message.body = Body::Text { text: text.clone(), edited: true };
+            }
+            Changed::Deleted if is_author => message.erase(),
+            Changed::Edited(_) | Changed::Deleted => {}
         }
     }
 }
 
 impl Message {
-    pub(crate) fn sent(id: MessageId, seq: u64, at: i64, from_me: bool, body: Body) -> Self {
-        Self { id, seq: Some(seq), from_me, at: Some(at), body, state: SendState::Sent }
+    /// `content` est ce qui occupe sa place : lui-même, sa dernière version, ou sa
+    /// suppression. `None` : rien n'a pu l'ouvrir.
+    pub(crate) fn new(
+        id: MessageId,
+        from_me: bool,
+        content: Option<Content>,
+        state: SendState,
+    ) -> Self {
+        let (body, reply_to) = match content {
+            Some(Content::Text { text, reply_to }) => {
+                (Body::Text { text, edited: false }, reply_to)
+            }
+            Some(Content::Edit { to, text, reply_to }) if to == id => {
+                (Body::Text { text, edited: true }, reply_to)
+            }
+            Some(Content::Deletion { to }) if to == id => (Body::Deleted, None),
+            Some(Content::Unknown) => (Body::Unknown, None),
+            // Un changement mis à la place d'un autre message, ou une réaction.
+            _ => (Body::Unreadable, None),
+        };
+        Self { id, seq: None, from_me, at: None, body, state, reply_to, reactions: Vec::new() }
+    }
+
+    pub(crate) fn sent(
+        id: MessageId,
+        seq: u64,
+        at: i64,
+        from_me: bool,
+        content: Option<Content>,
+    ) -> Self {
+        let message = Self::new(id, from_me, content, SendState::Sent);
+        Self { seq: Some(seq), at: Some(at), ..message }
+    }
+
+    fn erase(&mut self) {
+        self.body = Body::Deleted;
+        self.reply_to = None;
+        self.reactions.clear();
     }
 }
 
@@ -79,36 +167,59 @@ impl Copies {
         Self { conversation: conversation.id, keys, people }
     }
 
-    fn label(&self, message: MessageId, from: AccountId, to: AccountId) -> Label {
-        Label { conversation: self.conversation, message, from, to }
+    fn label(&self, place: Place, message: MessageId, from: AccountId, to: AccountId) -> Label {
+        Label { place, conversation: self.conversation, message, from, to }
     }
 
-    /// Le contenu d'un message, d'après notre copie. `None` si elle manque, ou si
-    /// rien ne prouve qui l'a écrite.
-    pub(crate) fn open(&self, entry: &Entry) -> Option<Zeroizing<Vec<u8>>> {
-        let (from, key) = self.people.iter().find(|(account, _)| *account == entry.from)?;
-        let label = self.label(entry.message_id?, *from, self.people[0].0);
-        open_copy(&self.keys, key, &label, &entry.copy.as_ref()?.0)
+    /// Ce qui occupe cette place, d'après notre copie. `None` si elle manque, ou si
+    /// rien ne prouve que `from` l'a écrite.
+    fn open(
+        &self,
+        place: Place,
+        message: MessageId,
+        from: AccountId,
+        copy: &Bytes,
+    ) -> Option<Content> {
+        let (_, key) = self.people.iter().find(|(account, _)| *account == from)?;
+        let label = self.label(place, message, from, self.people[0].0);
+        let content: Zeroizing<_> = open_copy(&self.keys, key, &label, &copy.0)?;
+        Content::from_bytes(&content)
     }
 
-    /// Une copie par compte. `None` si une de leurs clés est inutilisable.
+    /// Une copie par compte, pour la place que ce contenu occupera. `None` si une
+    /// de leurs clés est inutilisable.
     pub(crate) fn seal(
         &self,
-        message: MessageId,
-        content: &[u8],
+        id: MessageId,
+        content: &Content,
     ) -> Option<BTreeMap<AccountId, Bytes>> {
-        let from = self.people[0].0;
+        let (place, message) = match content.about() {
+            None => (Place::Message, id),
+            Some(about) if about.kind == AboutKind::Reaction => (Place::Reaction, about.message),
+            Some(about) => (Place::Message, about.message),
+        };
+        let (from, content) = (self.people[0].0, content.to_bytes());
         let copies = self.people.iter().map(|(to, key)| {
-            let copy = seal_copy(&self.keys, key, &self.label(message, from, *to), content)?;
+            let copy =
+                seal_copy(&self.keys, key, &self.label(place, message, from, *to), &content)?;
             Some((*to, Bytes(copy)))
         });
         copies.collect()
     }
 
-    /// Le message d'une entrée de l'historique. `None` si ce n'en est pas un.
+    /// Le message d'une entrée, d'après notre copie. `None` si ce n'en est pas un.
     pub(crate) fn message(&self, entry: &Entry) -> Option<Message> {
-        let from_me = entry.from == self.people[0].0;
-        let body = Body::read(self.open(entry));
-        Some(Message::sent(entry.message_id?, entry.seq, entry.at, from_me, body))
+        let (id, me) = (entry.message_id?, self.people[0].0);
+        let copy = entry.copy.as_ref();
+        let content = copy.and_then(|copy| self.open(Place::Message, id, entry.from, copy));
+        let mut message = Message::sent(id, entry.seq, entry.at, entry.from == me, content);
+        for reaction in &entry.reactions {
+            let content = self.open(Place::Reaction, id, reaction.from, &reaction.copy);
+            let change = content.and_then(|content| Change::new(content, reaction.from == me));
+            if let Some(change @ Change { what: Changed::Reaction(_), .. }) = change {
+                change.apply(&mut message);
+            }
+        }
+        Some(message)
     }
 }

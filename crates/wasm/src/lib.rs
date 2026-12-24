@@ -7,8 +7,9 @@ mod disk;
 mod fetch;
 mod shown;
 
-use messagerie_core::{Client, Error, Waiter};
+use messagerie_core::{Client, Draft, Error, Waiter};
 use messagerie_proto::{ConversationId, MessageId};
+use serde::Deserialize;
 use serde_json::json;
 use wasm_bindgen::prelude::*;
 use web_sys::AbortSignal;
@@ -178,10 +179,54 @@ impl Core {
         self.0.remove_friend(&conversation(&id)?).await.map_err(code)
     }
 
-    /// Le message en JSON, enregistré mais pas encore parti.
-    pub async fn compose(&mut self, id: String, text: String) -> Result<String, JsValue> {
-        let message = self.0.compose(&conversation(&id)?, &text).await.map_err(code)?;
+    /// `draft` est `{ text, replyTo? }` en JSON. Rend le message en JSON, enregistré
+    /// mais pas encore parti.
+    pub async fn compose(&mut self, id: String, draft: String) -> Result<String, JsValue> {
+        let Written { text, reply_to } =
+            serde_json::from_str(&draft).map_err(|_| code(Error::InvalidMessage))?;
+        let draft = Draft { text, reply_to };
+        let message = self.0.compose(&conversation(&id)?, draft).await.map_err(code)?;
         Ok(shown::message(&message).to_string())
+    }
+
+    /// Sans `emoji`, retire notre réaction.
+    pub async fn react(
+        &mut self,
+        id: String,
+        to: String,
+        emoji: Option<String>,
+    ) -> Result<(), JsValue> {
+        let (id, to) = (conversation(&id)?, message(&to)?);
+        self.0.react(&id, &to, emoji.as_deref()).await.map_err(code)
+    }
+
+    pub async fn edit(
+        &mut self,
+        id: String,
+        to: String,
+        text: String,
+        reply_to: Option<String>,
+    ) -> Result<(), JsValue> {
+        let (id, to) = (conversation(&id)?, message(&to)?);
+        let reply_to = reply_to.as_deref().map(message).transpose()?;
+        self.0.edit(&id, &to, &text, reply_to).await.map_err(code)
+    }
+
+    #[wasm_bindgen(js_name = deleteForAll)]
+    pub async fn delete_for_all(&mut self, id: String, to: String) -> Result<(), JsValue> {
+        self.0.delete_for_all(&conversation(&id)?, &message(&to)?).await.map_err(code)
+    }
+
+    #[wasm_bindgen(js_name = deleteForMe)]
+    pub async fn delete_for_me(&mut self, id: String, to: String) -> Result<(), JsValue> {
+        self.0.delete_for_me(&conversation(&id)?, &message(&to)?).await.map_err(code)
+    }
+
+    /// Les messages trouvés, en JSON.
+    pub async fn find(&mut self, id: String, wanted: Vec<String>) -> Result<String, JsValue> {
+        let wanted = wanted.iter().map(|id| message(id)).collect::<Result<Vec<_>, _>>()?;
+        let found = self.0.find(&conversation(&id)?, &wanted).await.map_err(code)?;
+        Ok(json!(found.iter().map(shown::message).collect::<Vec<_>>()).to_string())
     }
 
     /// `{ messages, more }` en JSON.
@@ -197,12 +242,11 @@ impl Core {
         self.0.mark_read(&conversation(&id)?).await.map_err(code)
     }
 
-    pub async fn discard(&mut self, id: String, message: String) -> Result<(), JsValue> {
-        let message: MessageId = message.parse().map_err(|_| code(Error::InvalidMessage))?;
-        self.0.discard(&conversation(&id)?, &message).await.map_err(code)
+    pub async fn discard(&mut self, id: String, refused: String) -> Result<(), JsValue> {
+        self.0.discard(&conversation(&id)?, &message(&refused)?).await.map_err(code)
     }
 
-    /// Fait une étape : `{ messages, reload, more }` en JSON. À rappeler tant que
+    /// Fait une étape : `{ messages, changes, reload, more }` en JSON. À rappeler tant que
     /// `more` est vrai.
     pub async fn sync(&mut self) -> Result<String, JsValue> {
         let update = self.0.sync().await.map_err(code)?;
@@ -232,6 +276,18 @@ impl News {
 #[wasm_bindgen]
 pub fn qr(link: &str) -> String {
     json!(messagerie_core::qr(link)).to_string()
+}
+
+/// Ce que la personne a écrit.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Written {
+    text: String,
+    reply_to: Option<MessageId>,
+}
+
+fn message(id: &str) -> Result<MessageId, JsValue> {
+    id.parse().map_err(|_| code(Error::InvalidMessage))
 }
 
 /// Une discussion inconnue n'est celle d'aucun ami.

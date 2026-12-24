@@ -68,7 +68,7 @@ async fn a_message_wakes_the_friend_at_once() {
     }
 
     let waiter = caught_up(&server, &mut zoe).await;
-    lea.compose(&id, "coucou").await.unwrap();
+    lea.compose(&id, "coucou".into()).await.unwrap();
     let (answer, _) = woken_by(waiter, caught_up(&server, &mut lea)).await;
     assert_eq!(answer, Ok(()));
     let mut received = 0;

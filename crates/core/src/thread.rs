@@ -7,7 +7,8 @@ use serde_bytes::ByteBuf;
 use zeroize::Zeroize;
 
 use crate::{
-    DeviceState, Error, Message, Record, SendState, Storage, content::Content, sealed::encode,
+    Change, DeviceState, Error, Message, Record, SendState, Storage, content::Content,
+    sealed::encode,
 };
 
 #[derive(Serialize, Deserialize)]
@@ -33,10 +34,17 @@ pub(crate) struct Waiting {
 }
 
 impl Waiting {
-    pub(crate) fn shown(&self) -> Message {
+    /// `None` si c'est un changement à un message déjà là.
+    pub(crate) fn shown(&self) -> Option<Message> {
+        if self.content.about().is_some() {
+            return None;
+        }
         let state = if self.refused { SendState::Refused } else { SendState::Pending };
-        let body = self.content.clone().into();
-        Message { id: self.id, seq: None, from_me: true, at: None, body, state }
+        Some(Message::new(self.id, true, Some(self.content.clone()), state))
+    }
+
+    pub(crate) fn change(&self) -> Option<Change> {
+        Change::new(self.content.clone(), true)
     }
 }
 
@@ -82,6 +90,13 @@ impl Thread {
 
     pub(crate) fn is_waiting(&self) -> bool {
         self.outbox.iter().any(|waiting| !waiting.refused)
+    }
+
+    /// Montre déjà les changements qui attendent de partir.
+    pub(crate) fn apply_changes(&self, message: &mut Message) {
+        for change in self.outbox.iter().filter_map(Waiting::change) {
+            change.apply(message);
+        }
     }
 }
 

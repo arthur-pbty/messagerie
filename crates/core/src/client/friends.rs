@@ -151,7 +151,14 @@ impl<T: Transport, S: Storage> Client<T, S> {
             let _ = self.storage.write(erased).await;
         }
 
-        let Friends { version: known, conversations, .. } = &mut self.friends;
+        let Friends { version: known, conversations, update, .. } = &mut self.friends;
+        for (id, updated) in &updated {
+            let old = conversations.get(id).map(|conversation| conversation.revision);
+            let new = updated.as_ref().map(|conversation| conversation.revision);
+            if old.is_some() && new.is_some() && old != new {
+                update.must_reload(id);
+            }
+        }
         if complete {
             conversations.clear();
         }

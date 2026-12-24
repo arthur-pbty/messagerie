@@ -1,6 +1,9 @@
 //! Ce que `web/src/core/types.ts` décrit, en JSON.
 
-use messagerie_core::{Body, Conversation, Invited, Message, SendState, Status, Update};
+use messagerie_core::{
+    Body, Change, Changed, Conversation, Invited, Message, SendState, Status, Update,
+};
+use messagerie_proto::ConversationId;
 use serde_json::{Value, json};
 
 pub fn invited(invited: &Invited) -> Value {
@@ -27,10 +30,14 @@ pub fn conversation(conversation: &Conversation) -> Value {
 
 pub fn message(message: &Message) -> Value {
     let (kind, text) = match &message.body {
-        Body::Text(text) => ("text", text.as_str()),
+        Body::Text { text, .. } => ("text", text.as_str()),
+        Body::Deleted => ("deleted", ""),
         Body::Unknown => ("unknown", ""),
         Body::Unreadable => ("unreadable", ""),
     };
+    let reactions = message.reactions.iter();
+    let reactions =
+        reactions.map(|reaction| json!({ "fromMe": reaction.from_me, "emoji": reaction.emoji }));
     json!({
         "id": message.id,
         "seq": message.seq,
@@ -38,6 +45,9 @@ pub fn message(message: &Message) -> Value {
         "at": message.at,
         "kind": kind,
         "text": text,
+        "edited": matches!(message.body, Body::Text { edited: true, .. }),
+        "replyTo": message.reply_to,
+        "reactions": reactions.collect::<Vec<_>>(),
         "state": match message.state {
             SendState::Sent => "sent",
             SendState::Pending => "pending",
@@ -46,11 +56,28 @@ pub fn message(message: &Message) -> Value {
     })
 }
 
+fn change(conversation: &ConversationId, change: &Change) -> Value {
+    let (kind, emoji, text) = match &change.what {
+        Changed::Reaction(emoji) => ("reaction", emoji.as_deref(), ""),
+        Changed::Edited(text) => ("edited", None, text.as_str()),
+        Changed::Deleted => ("deleted", None, ""),
+    };
+    json!({
+        "conversation": conversation,
+        "message": change.message,
+        "fromMe": change.from_me,
+        "kind": kind,
+        "emoji": emoji,
+        "text": text,
+    })
+}
+
 pub fn update(update: &Update) -> Value {
     let messages = update.messages.iter();
     let messages = messages.map(|(id, new)| json!({ "conversation": id, "message": message(new) }));
     json!({
         "messages": messages.collect::<Vec<_>>(),
+        "changes": update.changes.iter().map(|(id, new)| change(id, new)).collect::<Vec<_>>(),
         "reload": update.reload,
         "more": update.more,
     })

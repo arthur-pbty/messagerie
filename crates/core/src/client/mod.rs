@@ -4,7 +4,10 @@ mod friends;
 mod messages;
 mod sync;
 
-pub use self::{messages::Page, sync::Update};
+pub use self::{
+    messages::{Draft, Page},
+    sync::Update,
+};
 
 use messagerie_proto::api::ErrorCode;
 

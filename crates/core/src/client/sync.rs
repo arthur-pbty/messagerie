@@ -12,7 +12,8 @@ use serde_bytes::ByteBuf;
 
 use super::{Client, friends::Friends};
 use crate::{
-    Body, Conversation, DeviceState, Error, Message, Storage, Transport,
+    Change as MessageChange, Conversation, DeviceState, Error, Message, Storage, Transport,
+    content::Content,
     group::{Change, Group, Person, Read},
     message::Copies,
     thread::{Thread, Waiting},
@@ -31,10 +32,20 @@ const RENEWED_EVERY: u64 = 50;
 pub struct Update {
     /// Reçus, envoyés ou refusés. Un message déjà montré est à remplacer.
     pub messages: Vec<(ConversationId, Message)>,
+    /// À appliquer ensuite aux messages montrés.
+    pub changes: Vec<(ConversationId, MessageChange)>,
     /// Les discussions à relire avec `Client::messages`.
     pub reload: Vec<ConversationId>,
     /// Il reste des étapes.
     pub more: bool,
+}
+
+impl Update {
+    pub(super) fn must_reload(&mut self, id: &ConversationId) {
+        if !self.reload.contains(id) {
+            self.reload.push(*id);
+        }
+    }
 }
 
 impl<T: Transport, S: Storage> Client<T, S> {
@@ -179,9 +190,7 @@ impl<S: Storage> Exchange<'_, S> {
     async fn enter(&mut self) -> Result<(), Stop> {
         let GroupState { last_seq, group_info } = self.server.get(&self.path("group")).await?;
         let id = self.conversation.id;
-        if !self.update.reload.contains(&id) {
-            self.update.reload.push(id);
-        }
+        self.update.must_reload(&id);
         self.thread.seq = last_seq;
         self.changed = true;
         // Entrer change les clés de tout le monde : inutile si le disque ne peut
@@ -296,14 +305,43 @@ impl<S: Storage> Exchange<'_, S> {
                 _ => return false,
             }
         }
-        let body = Body::read(content.or_else(|| self.copies.open(entry)));
-        self.show(Message::sent(id, entry.seq, entry.at, from_me, body));
+        if let Some(target) = entry.about {
+            let content = content.and_then(|content| Content::from_bytes(&content));
+            let change = content.and_then(|content| MessageChange::new(content, from_me));
+            match change.filter(|change| change.message == target) {
+                Some(change) => self.apply(change),
+                // Le nôtre, ou trop ancien pour avoir encore son bloc.
+                None => self.reload(),
+            }
+        } else if entry.copy.is_some() {
+            let message = match content {
+                Some(content) => {
+                    let content = Content::from_bytes(&content);
+                    Some(Message::sent(id, entry.seq, entry.at, from_me, content))
+                }
+                None => self.copies.message(entry),
+            };
+            message.into_iter().for_each(|message| self.show(message));
+        }
+        // Sinon, un autre de nos appareils l'a effacé avant que celui-ci le lise.
         true
     }
 
-    fn show(&mut self, message: Message) {
+    fn show(&mut self, mut message: Message) {
+        self.thread.apply_changes(&mut message);
         self.conversation.last_sent = Some(message.clone());
         self.update.messages.push((self.conversation.id, message));
+    }
+
+    fn apply(&mut self, change: MessageChange) {
+        if let Some(last) = &mut self.conversation.last_sent {
+            change.apply(last);
+        }
+        self.update.changes.push((self.conversation.id, change));
+    }
+
+    fn reload(&mut self) {
+        self.update.must_reload(&self.conversation.id);
     }
 
     async fn send(&mut self, gone: &[DeviceId]) -> Result<(), Stop> {
@@ -325,11 +363,22 @@ impl<S: Storage> Exchange<'_, S> {
                 message_id: waiting.id,
                 last_change: self.thread.last_change,
                 mls: Bytes(mls),
-                copies: self.copies.seal(waiting.id, &content).ok_or(Failed::Unreadable)?,
-                about: None,
+                copies: self.copies.seal(waiting.id, &waiting.content).ok_or(Failed::Unreadable)?,
+                about: waiting.content.about(),
             };
-            let sent = self.server.post(&self.path("messages"), &message).await?;
-            self.sent(waiting, sent);
+            match self.server.post(&self.path("messages"), &message).await {
+                Ok(sent) => self.sent(waiting, sent),
+                // Son message a disparu entre-temps, ou ce n'est pas le nôtre. Ce
+                // qui a déjà été montré se défait en relisant.
+                Err(Failed::Refused(ErrorCode::MessageGone | ErrorCode::InvalidRequest))
+                    if message.about.is_some() =>
+                {
+                    self.thread.outbox.retain(|other| other.id != waiting.id);
+                    self.changed = true;
+                    self.reload();
+                }
+                Err(failed) => return Err(failed.into()),
+            }
         }
         Ok(())
     }
@@ -358,14 +407,24 @@ impl<S: Storage> Exchange<'_, S> {
             self.thread.seq = seq;
         }
         self.changed = true;
-        self.show(Message::sent(waiting.id, seq, at, true, waiting.content.into()));
+        match waiting.change() {
+            Some(change) => self.apply(change),
+            None => self.show(Message::sent(waiting.id, seq, at, true, Some(waiting.content))),
+        }
     }
 
+    /// Les nouveaux messages restent visibles. Les changements, eux, se défont.
     fn refuse(&mut self) {
+        let before = self.thread.outbox.len();
+        self.thread.outbox.retain(|waiting| waiting.content.about().is_none());
+        if self.thread.outbox.len() != before {
+            self.changed = true;
+            self.reload();
+        }
         for waiting in self.thread.outbox.iter_mut().filter(|waiting| !waiting.refused) {
             waiting.refused = true;
             self.changed = true;
-            self.update.messages.push((self.conversation.id, waiting.shown()));
+            self.update.messages.extend(waiting.shown().map(|shown| (self.conversation.id, shown)));
         }
     }
 

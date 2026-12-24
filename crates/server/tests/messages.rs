@@ -8,15 +8,15 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicU64, AtomicUsize, Ordering},
 };
 
 use messagerie_core::{
-    Body, Client, DeviceKeys, Error, Message, Method, Request, Response, SendState, Status,
-    Transport, Vault,
+    Body, Change, Changed, Client, DeviceKeys, Draft, Error, Message, Method, Request, Response,
+    SendState, Status, Transport, Vault,
 };
 use messagerie_proto::{
-    AccountId, Bytes, ConversationId, DeviceCertificate,
+    AccountId, Bytes, ConversationId, DeviceCertificate, MessageId,
     api::{ChangeKind, NewChange},
 };
 use openmls::prelude::{
@@ -41,8 +41,8 @@ struct Phone {
     screen: BTreeMap<ConversationId, Vec<Message>>,
     /// L'app vient de s'ouvrir : rien n'est encore affiché.
     blank: bool,
-    /// Les textes que cette personne n'a pas encore vus partir.
-    waiting: BTreeSet<String>,
+    /// Les messages que cette personne n'a pas encore vus partir.
+    waiting: BTreeSet<MessageId>,
 }
 
 impl Phone {
@@ -92,6 +92,9 @@ impl Phone {
             for (id, message) in update.messages {
                 self.show(&id, message);
             }
+            for (id, change) in update.changes {
+                self.change(&id, &change);
+            }
             let quiet = !update.more && self.screen == before;
             if quiet && self.blank {
                 let shown = self.app.conversations();
@@ -120,12 +123,17 @@ impl Phone {
     }
 
     fn follow(&mut self, message: &Message) {
-        if let (true, Body::Text(text)) = (message.from_me, &message.body) {
+        if message.from_me {
             match message.state {
-                SendState::Pending => drop(self.waiting.insert(text.clone())),
-                _ => drop(self.waiting.remove(text)),
+                SendState::Pending => drop(self.waiting.insert(message.id)),
+                _ => drop(self.waiting.remove(&message.id)),
             }
         }
+    }
+
+    fn change(&mut self, id: &ConversationId, change: &Change) {
+        let shown = self.screen.get_mut(id).into_iter().flatten();
+        shown.filter(|shown| shown.id == change.message).for_each(|shown| change.apply(shown));
     }
 
     fn show(&mut self, id: &ConversationId, message: Message) {
@@ -137,8 +145,39 @@ impl Phone {
     }
 
     async fn write(&mut self, id: &ConversationId, text: &str) {
-        let message = self.app.compose(id, text).await.unwrap();
+        self.reply(id, text, None).await;
+    }
+
+    async fn reply(&mut self, id: &ConversationId, text: &str, to: Option<MessageId>) {
+        let draft = Draft { text: text.to_owned(), reply_to: to };
+        let message = self.app.compose(id, draft).await.unwrap();
         self.show(id, message);
+    }
+
+    /// Le message affiché qui contient ce texte.
+    fn find(&self, id: &ConversationId, text: &str) -> MessageId {
+        let is_it = |message: &&Message| matches!(&message.body, Body::Text { text: shown, .. } if shown == text);
+        self.screen[id].iter().find(is_it).unwrap().id
+    }
+
+    /// Ces trois-là se voient tout de suite, sans attendre l'envoi.
+    async fn react(&mut self, id: &ConversationId, to: MessageId, emoji: Option<&str>) {
+        self.app.react(id, &to, emoji).await.unwrap();
+        self.did(id, to, Changed::Reaction(emoji.map(str::to_owned)));
+    }
+
+    async fn edit(&mut self, id: &ConversationId, to: MessageId, text: &str) {
+        self.app.edit(id, &to, text, None).await.unwrap();
+        self.did(id, to, Changed::Edited(text.to_owned()));
+    }
+
+    async fn delete(&mut self, id: &ConversationId, to: MessageId) {
+        self.app.delete_for_all(id, &to).await.unwrap();
+        self.did(id, to, Changed::Deleted);
+    }
+
+    fn did(&mut self, id: &ConversationId, message: MessageId, what: Changed) {
+        self.change(id, &Change { message, from_me: true, what });
     }
 
     /// Écrit et envoie.
@@ -158,11 +197,18 @@ impl Phone {
     }
 }
 
-/// « > » pour moi, « < » pour l'autre, puis l'état s'il n'est pas envoyé.
+fn side(from_me: bool) -> char {
+    if from_me { '>' } else { '<' }
+}
+
+/// « > » pour moi, « < » pour l'autre, puis l'état s'il n'est pas envoyé, et les
+/// réactions : « > oui (modifié) <👍 ».
 fn text(message: &Message) -> String {
-    let from = if message.from_me { '>' } else { '<' };
+    let from = side(message.from_me);
     let body = match &message.body {
-        Body::Text(text) => text,
+        Body::Text { text, edited: false } => text,
+        Body::Text { text, edited: true } => &format!("{text} (modifié)"),
+        Body::Deleted => "[supprimé]",
         Body::Unknown => "[inconnu]",
         Body::Unreadable => "[illisible]",
     };
@@ -173,16 +219,24 @@ fn text(message: &Message) -> String {
     };
     assert_eq!(message.seq.is_some(), message.state == SendState::Sent);
     assert_eq!(message.at.is_some(), message.state == SendState::Sent);
-    format!("{from} {body}{state}")
+    // L'auteur d'abord : le même ordre, vu des deux comptes.
+    let mut reactions = message.reactions.clone();
+    reactions.sort_by_key(|reaction| reaction.from_me != message.from_me);
+    let reactions = reactions.iter();
+    let reactions: Vec<_> = reactions
+        .map(|reaction| format!(" {}{}", side(reaction.from_me), reaction.emoji))
+        .collect();
+    format!("{from} {body}{state}{}", reactions.concat())
 }
 
 /// Le même écran, vu de l'autre compte.
 fn seen_by_the_other(texts: &[String]) -> Vec<String> {
-    let flip = |text: &String| match text.split_at(1) {
-        (">", rest) => format!("<{rest}"),
-        (_, rest) => format!(">{rest}"),
+    let flip = |letter| match letter {
+        '>' => '<',
+        '<' => '>',
+        letter => letter,
     };
-    texts.iter().map(flip).collect()
+    texts.iter().map(|text| text.chars().map(flip).collect()).collect()
 }
 
 async fn befriend(inviter: &mut Phone, invited: &mut Phone) -> ConversationId {
@@ -507,7 +561,7 @@ async fn nothing_leaves_unsaved() {
     let server = TestServer::start();
     let (mut lea, mut zoe, id) = friends(&server).await;
     lea.disk.refuse_writes(true);
-    assert!(matches!(lea.app.compose(&id, "perdu").await, Err(Error::Storage)));
+    assert!(matches!(lea.app.compose(&id, "perdu".into()).await, Err(Error::Storage)));
     lea.disk.refuse_writes(false);
     lea.sync().await.unwrap();
     lea.load(&id).await.unwrap();
@@ -1003,7 +1057,7 @@ async fn refused_messages_stay_visible() {
     let refused = ["> trop tard (refusé)", "> vraiment (refusé)"];
     assert_eq!(lea.texts(&id)[2..], refused);
     assert_eq!(lea.app.conversations()[0].status, Status::Removed);
-    assert!(matches!(lea.app.compose(&id, "allô ?").await, Err(Error::NotFriends)));
+    assert!(matches!(lea.app.compose(&id, "allô ?".into()).await, Err(Error::NotFriends)));
 
     lea.reopen().await;
     lea.sync().await.unwrap();
@@ -1126,7 +1180,337 @@ async fn another_account_starts_from_nothing() {
     assert!(lea.app.conversations().is_empty());
     assert!(!lea.disk.records().contains_key(&format!("conversation/{id}")));
     lea.sync().await.unwrap();
-    assert!(matches!(lea.app.compose(&id, "allô ?").await, Err(Error::NotFriends)));
+    assert!(matches!(lea.app.compose(&id, "allô ?".into()).await, Err(Error::NotFriends)));
+}
+
+#[tokio::test]
+async fn a_reaction_reaches_every_device() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    let mut tablet = lea.second(&server).await;
+    lea.send(&id, "un").await;
+    settle(&mut [&mut lea, &mut tablet, &mut zoe]).await;
+    let first = zoe.find(&id, "un");
+
+    zoe.react(&id, first, Some("👍")).await;
+    assert_eq!(zoe.texts(&id), ["< un >👍"], "sans attendre l'envoi");
+    zoe.sync().await.unwrap();
+    settle(&mut [&mut tablet, &mut lea]).await;
+    tablet.react(&id, first, Some("🎉")).await;
+    settle(&mut [&mut tablet, &mut lea, &mut zoe]).await;
+    for phone in [&lea, &tablet] {
+        assert_eq!(phone.texts(&id), ["> un >🎉 <👍"]);
+        assert_eq!(phone.app.conversations()[0].unread, 0);
+    }
+
+    zoe.react(&id, first, Some("😂")).await;
+    lea.react(&id, first, None).await;
+    settle(&mut [&mut lea, &mut tablet, &mut zoe]).await;
+    for phone in [&mut lea, &mut tablet] {
+        assert_eq!(phone.texts(&id), ["> un <😂"], "à l'écran");
+        phone.load(&id).await.unwrap();
+        assert_eq!(phone.texts(&id), ["> un <😂"], "relu");
+    }
+    assert_eq!(zoe.texts(&id), ["< un >😂"]);
+    assert_eq!(lea.app.react(&id, &first, Some("bof")).await, Err(Error::InvalidMessage));
+}
+
+#[tokio::test]
+async fn a_reply_finds_its_message() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    lea.send(&id, "On mange quoi ?").await;
+    zoe.sync().await.unwrap();
+    let question = zoe.find(&id, "On mange quoi ?");
+    zoe.reply(&id, "Des pâtes", Some(question)).await;
+    zoe.sync().await.unwrap();
+    lea.sync().await.unwrap();
+    for phone in [&mut lea, &mut zoe] {
+        for step in ["à l'écran", "relu"] {
+            let answer = phone.screen[&id].last().unwrap();
+            assert!(answer.reply_to == Some(question), "{step}");
+            phone.load(&id).await.unwrap();
+        }
+    }
+
+    // Modifier une réponse n'oublie pas à quoi elle répond.
+    let answer = zoe.find(&id, "Des pâtes");
+    zoe.app.edit(&id, &answer, "Des crêpes", Some(question)).await.unwrap();
+    settle(&mut [&mut zoe, &mut lea]).await;
+    lea.load(&id).await.unwrap();
+    assert_eq!(lea.texts(&id)[1], "< Des crêpes (modifié)");
+    assert!(lea.screen[&id][1].reply_to == Some(question));
+
+    let mut wanted = vec![question, MessageId::random(), answer];
+    let found = lea.app.find(&id, &wanted).await.unwrap();
+    let texts: Vec<_> = found.iter().map(text).collect();
+    assert_eq!(texts, ["> On mange quoi ?", "< Des crêpes (modifié)"]);
+    wanted.resize(120, question);
+    assert_eq!(lea.app.find(&id, &wanted).await.unwrap().len(), 2, "chacun une fois");
+    assert_eq!(lea.app.find(&id, &[]).await.unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn an_edit_shows_everywhere() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    let mut tablet = lea.second(&server).await;
+    lea.send(&id, "à demian").await;
+    settle(&mut [&mut lea, &mut tablet, &mut zoe]).await;
+    let first = lea.find(&id, "à demian");
+    lea.edit(&id, first, "à demain").await;
+    let last = |phone: &Phone| text(phone.app.conversations()[0].last.as_ref().unwrap());
+    assert_eq!(last(&lea), "> à demain (modifié)", "sans attendre l'envoi");
+    settle(&mut [&mut lea, &mut tablet, &mut zoe]).await;
+    for (phone, expected) in [
+        (&mut lea, "> à demain (modifié)"),
+        (&mut tablet, "> à demain (modifié)"),
+        (&mut zoe, "< à demain (modifié)"),
+    ] {
+        assert_eq!(
+            (phone.texts(&id), last(phone)),
+            (vec![expected.to_owned()], expected.to_owned())
+        );
+        phone.load(&id).await.unwrap();
+        assert_eq!(phone.texts(&id), [expected]);
+    }
+
+    // Une app trafiquée : personne ne change ce que l'autre a écrit.
+    let forged = Change { message: first, from_me: false, what: Changed::Deleted };
+    lea.change(&id, &forged);
+    assert_eq!(lea.texts(&id), ["> à demain (modifié)"]);
+    zoe.app.delete_for_all(&id, &first).await.unwrap();
+    settle(&mut [&mut zoe, &mut lea]).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Après").await;
+    assert_eq!(lea.texts(&id)[0], "> à demain (modifié)");
+}
+
+#[tokio::test]
+async fn a_deleted_message_is_gone_everywhere() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    let mut tablet = zoe.second(&server).await;
+    lea.send(&id, "un secret").await;
+    settle(&mut [&mut lea, &mut tablet, &mut zoe]).await;
+    let first = lea.find(&id, "un secret");
+    zoe.react(&id, first, Some("😮")).await;
+    settle(&mut [&mut zoe, &mut lea]).await;
+    lea.delete(&id, first).await;
+    settle(&mut [&mut lea, &mut tablet, &mut zoe]).await;
+    for phone in [&mut zoe, &mut tablet] {
+        for step in ["à l'écran", "relu"] {
+            assert_eq!(phone.texts(&id), ["< [supprimé]"], "{step}");
+            phone.load(&id).await.unwrap();
+        }
+        assert_eq!(text(phone.app.conversations()[0].last.as_ref().unwrap()), "< [supprimé]");
+    }
+    they_can_talk(&mut lea, &mut zoe, &id, "Après").await;
+}
+
+#[tokio::test]
+async fn changes_made_offline_leave_in_order() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    lea.send(&id, "un").await;
+    lea.send(&id, "deux").await;
+    zoe.send(&id, "trois").await;
+    lea.sync().await.unwrap();
+    lea.link.cut(everything, false);
+    let [first, second, third] = ["un", "deux", "trois"].map(|text| lea.find(&id, text));
+    lea.write(&id, "quatre").await;
+    lea.edit(&id, first, "un !").await;
+    lea.react(&id, third, Some("👍")).await;
+    lea.delete(&id, second).await;
+    lea.write(&id, "cinq").await;
+    let last = text(lea.app.conversations()[0].last.as_ref().unwrap());
+    assert_eq!(last, "> cinq (en attente)");
+
+    // L'app se ferme et se rouvre : rien n'est oublié, et relire le montre aussi.
+    lea.reopen().await;
+    lea.link.repair();
+    lea.link.cut(is_message, false);
+    lea.sync().await.unwrap_err();
+    lea.load(&id).await.unwrap();
+    let mut expected =
+        ["> un ! (modifié)", "> [supprimé]", "< trois >👍"].map(str::to_owned).to_vec();
+    expected.extend(["> quatre (en attente)", "> cinq (en attente)"].map(str::to_owned));
+    assert_eq!(lea.texts(&id), expected);
+
+    lea.link.repair();
+    settle(&mut [&mut lea, &mut zoe]).await;
+    for text in &mut expected {
+        *text = text.replace(" (en attente)", "");
+    }
+    assert_eq!(lea.texts(&id), expected);
+    assert_eq!(zoe.texts(&id), seen_by_the_other(&expected));
+}
+
+#[tokio::test]
+async fn a_change_to_a_deleted_message_blocks_nothing() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    let mut tablet = zoe.second(&server).await;
+    lea.send(&id, "un").await;
+    zoe.send(&id, "deux").await;
+    settle(&mut [&mut lea, &mut tablet, &mut zoe]).await;
+    let (first, second) = (zoe.find(&id, "un"), zoe.find(&id, "deux"));
+    zoe.link.cut(everything, false);
+    zoe.react(&id, first, Some("👍")).await;
+    zoe.edit(&id, second, "deux !").await;
+    zoe.write(&id, "trois").await;
+    lea.delete(&id, first).await;
+    tablet.delete(&id, second).await;
+    settle(&mut [&mut lea, &mut tablet]).await;
+
+    zoe.link.repair();
+    settle(&mut [&mut zoe, &mut lea]).await;
+    assert_eq!(zoe.texts(&id), ["< [supprimé]", "> [supprimé]", "> trois"]);
+    assert_eq!(lea.texts(&id), ["> [supprimé]", "< [supprimé]", "< trois"]);
+}
+
+#[tokio::test]
+async fn changes_refused_after_the_friendship_are_undone() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    lea.send(&id, "un").await;
+    zoe.sync().await.unwrap();
+    let first = zoe.find(&id, "un");
+    zoe.link.cut(everything, false);
+    zoe.react(&id, first, Some("👍")).await;
+    lea.app.remove_friend(&id).await.unwrap();
+    zoe.link.repair();
+    zoe.sync().await.unwrap();
+    assert_eq!(zoe.texts(&id), ["< un"]);
+    let refused = zoe.app.react(&id, &first, Some("👍")).await;
+    assert_eq!(refused, Err(Error::NotFriends));
+}
+
+#[tokio::test]
+async fn a_device_off_for_two_months_sees_the_final_text() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    lea.send(&id, "un").await;
+    lea.send(&id, "deux").await;
+    zoe.sync().await.unwrap();
+    let (first, second) = (lea.find(&id, "un"), lea.find(&id, "deux"));
+    lea.edit(&id, first, "un !").await;
+    lea.edit(&id, first, "un !!").await;
+    lea.react(&id, second, Some("👍")).await;
+    lea.sync().await.unwrap();
+    server.clock.advance(61 * DAY);
+    server.cleanup().await;
+    zoe.sync().await.unwrap();
+    assert_eq!(zoe.texts(&id), ["< un !! (modifié)", "< deux <👍"]);
+    they_can_talk(&mut lea, &mut zoe, &id, "Après").await;
+}
+
+#[tokio::test]
+async fn a_message_edited_before_being_read_is_read_once() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    they_can_talk(&mut lea, &mut zoe, &id, "Avant").await;
+    for n in 0..30 {
+        lea.send(&id, &n.to_string()).await;
+        if n % 3 == 0 {
+            let written = lea.find(&id, &n.to_string());
+            lea.edit(&id, written, &format!("{n} !")).await;
+        }
+    }
+    lea.sync().await.unwrap();
+    zoe.link.sent();
+    zoe.sync().await.unwrap();
+    let expected = (0..30).map(|n| match n % 3 {
+        0 => format!("< {n} ! (modifié)"),
+        _ => format!("< {n}"),
+    });
+    assert_eq!(zoe.texts(&id)[2..], expected.collect::<Vec<_>>());
+    let entered = zoe.link.sent().iter().filter(|sent| sent.path.ends_with("/group")).count();
+    assert_eq!(entered, 0, "ses clés suivent toujours");
+    they_can_talk(&mut lea, &mut zoe, &id, "Après").await;
+}
+
+#[tokio::test]
+async fn erasing_on_one_device_erases_on_the_other() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    let mut tablet = zoe.second(&server).await;
+    lea.send(&id, "un").await;
+    lea.send(&id, "deux").await;
+    settle(&mut [&mut lea, &mut tablet, &mut zoe]).await;
+    lea.send(&id, "trois").await;
+    zoe.sync().await.unwrap();
+    // La tablette n'a pas encore reçu « trois » : elle ne doit jamais le montrer.
+    let (first, third) = (zoe.find(&id, "un"), zoe.find(&id, "trois"));
+    zoe.app.delete_for_me(&id, &first).await.unwrap();
+    zoe.app.delete_for_me(&id, &third).await.unwrap();
+    settle(&mut [&mut tablet, &mut zoe, &mut lea]).await;
+    for phone in [&zoe, &tablet] {
+        assert_eq!(phone.texts(&id), ["< deux"]);
+        assert_eq!(text(phone.app.conversations()[0].last.as_ref().unwrap()), "< deux");
+    }
+    assert_eq!(lea.texts(&id), ["> un", "> deux", "> trois"]);
+    assert_eq!(zoe.app.delete_for_me(&id, &first).await, Ok(()), "déjà fait");
+    zoe.send(&id, "quatre").await;
+    settle(&mut [&mut lea, &mut tablet]).await;
+    assert_eq!(tablet.texts(&id), ["< deux", "> quatre"]);
+    assert_eq!(lea.texts(&id)[3], "< quatre");
+}
+
+#[tokio::test]
+async fn a_message_changed_before_leaving() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    lea.link.cut(everything, false);
+    lea.write(&id, "un").await;
+    lea.write(&id, "deux").await;
+    let (first, second) = (lea.find(&id, "un"), lea.find(&id, "deux"));
+    lea.edit(&id, first, "un !").await;
+    lea.delete(&id, second).await;
+    let pending = ["> un ! (modifié) (en attente)", "> [supprimé] (en attente)"];
+    assert_eq!(lea.texts(&id), pending);
+
+    // Rouvrir la discussion les montre pareil. L'historique, lui, vient du serveur.
+    lea.link.cut(is_message, false);
+    lea.load(&id).await.unwrap();
+    assert_eq!(lea.texts(&id), pending);
+
+    lea.link.repair();
+    settle(&mut [&mut lea, &mut zoe]).await;
+    assert_eq!(lea.texts(&id), ["> un ! (modifié)", "> [supprimé]"]);
+    assert_eq!(zoe.texts(&id), ["< un ! (modifié)", "< [supprimé]"]);
+}
+
+// Un serveur malveillant range les copies où il veut.
+#[tokio::test]
+async fn a_copy_moved_to_another_message_is_unreadable() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    lea.send(&id, "un").await;
+    lea.send(&id, "deux").await;
+    zoe.sync().await.unwrap();
+    let (first, second) = (zoe.find(&id, "un"), zoe.find(&id, "deux"));
+    lea.edit(&id, first, "un !").await;
+    lea.sync().await.unwrap();
+    zoe.react(&id, second, Some("👍")).await;
+    zoe.sync().await.unwrap();
+    let seq = |phone: &Phone, place: usize| phone.screen[&id][place].seq.unwrap().cast_signed();
+    let (first, second) = (seq(&zoe, 0), seq(&zoe, 1));
+    let database = server.database();
+    for sql in [
+        // La réaction devient ce que Léa a écrit, attribué à elle.
+        "UPDATE reactions SET content = (SELECT content FROM copies
+         WHERE seq = ?1 AND account_id = reactions.account_id) WHERE seq = ?2",
+        // La modification du premier message prend la place du second.
+        "UPDATE copies SET content = (SELECT content FROM copies AS moved
+         WHERE seq = ?1 AND moved.account_id = copies.account_id) WHERE seq = ?2",
+    ] {
+        assert_eq!(database.execute(sql, [first, second]).unwrap(), 2);
+    }
+    for phone in [&mut lea, &mut zoe] {
+        phone.load(&id).await.unwrap();
+    }
+    assert_eq!(lea.texts(&id), ["> un ! (modifié)", "> [illisible]"]);
+    assert_eq!(zoe.texts(&id), ["< un ! (modifié)", "< [illisible]"]);
 }
 
 /// Un hasard rejouable.
@@ -1147,6 +1531,7 @@ fn nothing_is_lost_in_a_storm() {
     let setting = |name, default| std::env::var(name).map_or(default, |n| n.parse().unwrap());
     let (storms, first): (u64, u64) = (setting("STORMS", 30), setting("FIRST_STORM", 1));
     let next = AtomicU64::new(first);
+    let changed = [const { AtomicUsize::new(0) }; 3];
     std::thread::scope(|threads| {
         for _ in 0..4 {
             threads.spawn(|| {
@@ -1156,14 +1541,19 @@ fn nothing_is_lost_in_a_storm() {
                     if seed >= first + storms {
                         break;
                     }
-                    runtime.block_on(storm(seed));
+                    for (total, times) in changed.iter().zip(runtime.block_on(storm(seed))) {
+                        total.fetch_add(times, Ordering::Relaxed);
+                    }
                 }
             });
         }
     });
+    let changed = changed.map(AtomicUsize::into_inner);
+    assert!(changed.iter().all(|times| *times > 0), "rien n'a été changé : {changed:?}");
 }
 
-async fn storm(seed: u64) {
+/// Rend combien de messages finissent modifiés, supprimés, et avec une réaction.
+async fn storm(seed: u64) -> [usize; 3] {
     let server = TestServer::start();
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let (lea, zoe, id) = friends(&server).await;
@@ -1187,13 +1577,14 @@ async fn storm(seed: u64) {
             continue;
         }
         match dice.roll(40) {
-            0..16 => {
+            0..11 => {
                 let text = format!("{step} de {index}");
-                if let Ok(message) = phone.app.compose(&id, &text).await {
+                if let Ok(message) = phone.app.compose(&id, text.as_str().into()).await {
+                    written.push(message.id);
                     phone.show(&id, message);
-                    written.push(text);
                 }
             }
+            11..16 => change_something(phone, &id, &mut dice, &format!("{step} de {index}")).await,
             16..25 => drop(phone.sync().await),
             25..30 => {
                 let [first, .., last] = &mut phones;
@@ -1248,10 +1639,40 @@ async fn storm(seed: u64) {
         phone.load(&id).await.unwrap();
         assert_eq!(&phone.texts(&id), expected, "tirage {seed}, appareil {index}, relu");
     }
-    for text in &written {
-        let times = truth.iter().filter(|shown| shown[2..] == **text).count();
-        let lost = times == 0 && maybe_lost.contains(text);
-        assert!(times == 1 || lost, "tirage {seed} : « {text} » {times} fois");
+    for message in &written {
+        let times = witness.screen[&id].iter().filter(|shown| shown.id == *message).count();
+        let lost = times == 0 && maybe_lost.contains(message);
+        assert!(times == 1 || lost, "tirage {seed} : « {message} » {times} fois");
     }
-    assert!(truth.len() > 50, "tirage {seed} : {} messages", truth.len());
+    assert!(truth.len() > 30, "tirage {seed} : {} messages", truth.len());
+    let changed = |mark: &str| truth.iter().filter(|text| text.contains(mark)).count();
+    [changed("(modifié)"), changed("[supprimé]"), changed("👍") + changed("😂")]
+}
+
+/// Réagit à un message pris au hasard, le modifie ou le supprime pour tous.
+async fn change_something(phone: &mut Phone, id: &ConversationId, dice: &mut Dice, text: &str) {
+    let sent = |message: &&Message| message.state == SendState::Sent;
+    let messages = phone.screen.get(id).into_iter().flatten().filter(sent);
+    let messages: Vec<_> = messages.map(|message| (message.id, message.from_me)).collect();
+    if messages.is_empty() {
+        return;
+    }
+    // Plutôt un récent : c'est là que les deux agissent en même temps.
+    let place = messages.len() - 1 - dice.roll(messages.len().min(12));
+    let (message, mine) = messages[place];
+    let (done, what) = match dice.roll(if mine { 6 } else { 3 }) {
+        0..3 => {
+            let emoji = [Some("👍"), Some("😂"), None][dice.roll(3)];
+            let done = phone.app.react(id, &message, emoji).await;
+            (done, Changed::Reaction(emoji.map(str::to_owned)))
+        }
+        3..5 => {
+            let done = phone.app.edit(id, &message, text, None).await;
+            (done, Changed::Edited(text.to_owned()))
+        }
+        _ => (phone.app.delete_for_all(id, &message).await, Changed::Deleted),
+    };
+    if done.is_ok() {
+        phone.did(id, message, what);
+    }
 }

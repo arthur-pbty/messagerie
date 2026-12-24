@@ -61,7 +61,7 @@ async function texts(core: Core, conversation: string): Promise<string[]> {
 }
 
 async function write(core: Core, conversation: string, text: string): Promise<void> {
-  await core.compose(conversation, text);
+  await core.compose(conversation, JSON.stringify({ text }));
   await texts(core, conversation);
 }
 

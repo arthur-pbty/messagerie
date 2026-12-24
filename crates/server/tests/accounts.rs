@@ -715,7 +715,7 @@ async fn talk(
     let secret = inviter.invite().await.unwrap().secret;
     invited.open_invitation(&secret).await.unwrap();
     let id = invited.accept_invitation().await.unwrap();
-    invited.compose(&id, "coucou").await.unwrap();
+    invited.compose(&id, "coucou".into()).await.unwrap();
     for _ in 0..3 {
         sync(invited).await;
         sync(inviter).await;
@@ -797,7 +797,7 @@ async fn friends_keep_the_conversation() {
     let (mut noe, _) = person(&server, "Noé").await;
     let removed = talk(&mut noe, &mut lea).await;
     lea.remove_friend(&removed).await.unwrap();
-    zoe.compose(&id, "tu es là ?").await.unwrap();
+    zoe.compose(&id, "tu es là ?".into()).await.unwrap();
     lea.delete_account(PASSWORD).await.unwrap();
 
     let refused = sync(&mut zoe).await;
@@ -807,8 +807,8 @@ async fn friends_keep_the_conversation() {
     let shown = &zoe.conversations()[0];
     assert_eq!((shown.name.as_str(), shown.status), ("Léa", Status::Deleted));
     let page = zoe.messages(&id, None).await.unwrap();
-    assert!(matches!(&page.messages[0].body, Body::Text(text) if text == "coucou"));
-    assert_eq!(zoe.compose(&id, "allô").await.err(), Some(Error::NotFriends));
+    assert!(matches!(&page.messages[0].body, Body::Text { text, .. } if text == "coucou"));
+    assert_eq!(zoe.compose(&id, "allô".into()).await.err(), Some(Error::NotFriends));
     sync(&mut noe).await;
     assert_eq!(noe.conversations()[0].status, Status::Deleted);
 

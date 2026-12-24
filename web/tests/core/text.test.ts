@@ -13,6 +13,7 @@ const CODES = [
   'invalid_account_id',
   'invalid_recovery_code',
   'invalid_message',
+  'message_gone',
   'expired_invitation',
   'own_invitation',
   'already_friends',

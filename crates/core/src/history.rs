@@ -14,7 +14,6 @@ use zeroize::Zeroizing;
 use crate::key::Key;
 
 const HISTORY: &str = "messagerie/v1/account/history";
-const COPY: &[u8] = b"messagerie/v1/message/copy";
 /// Longueur de la clé éphémère, placée au début de chaque copie.
 const EPHEMERAL_LENGTH: usize = 32;
 
@@ -35,12 +34,29 @@ impl HistoryKeys {
 pub(crate) fn is_usable(public: &[u8; 32]) -> bool {
     let from = HistoryKeys::derive(b"");
     let (to, from) = (HpkePublicKey::from(&public[..]), Some(from.0.private_key()));
-    hpke().seal(&to, COPY, b"", b"", None, None, from).is_ok()
+    hpke().seal(&to, Place::Message.context(), b"", b"", None, None, from).is_ok()
+}
+
+/// Une réaction ne peut pas passer pour un message, ni l'inverse.
+#[derive(Clone, Copy)]
+pub(crate) enum Place {
+    Message,
+    Reaction,
+}
+
+impl Place {
+    fn context(self) -> &'static [u8] {
+        match self {
+            Self::Message => b"messagerie/v1/message/copy",
+            Self::Reaction => b"messagerie/v1/reaction/copy",
+        }
+    }
 }
 
 /// À quoi appartient une copie. Mise ailleurs, elle ne s'ouvre pas.
 #[derive(Clone, Copy)]
 pub(crate) struct Label {
+    pub(crate) place: Place,
     pub(crate) conversation: ConversationId,
     pub(crate) message: MessageId,
     pub(crate) from: AccountId,
@@ -49,7 +65,7 @@ pub(crate) struct Label {
 
 impl Label {
     fn to_bytes(self) -> Vec<u8> {
-        let Self { conversation, message, from, to } = self;
+        let Self { place: _, conversation, message, from, to } = self;
         [&conversation.as_bytes()[..], message.as_bytes(), from.as_bytes(), to.as_bytes()].concat()
     }
 }
@@ -62,8 +78,9 @@ pub(crate) fn seal_copy(
     content: &[u8],
 ) -> Option<Vec<u8>> {
     let (to, from) = (HpkePublicKey::from(&to[..]), Some(from.0.private_key()));
-    let (ephemeral, sealed) =
-        hpke().seal(&to, COPY, &label.to_bytes(), content, None, None, from).ok()?;
+    let (ephemeral, sealed) = hpke()
+        .seal(&to, label.place.context(), &label.to_bytes(), content, None, None, from)
+        .ok()?;
     Some([ephemeral, sealed].concat())
 }
 
@@ -77,7 +94,7 @@ pub(crate) fn open_copy(
     let (ephemeral, sealed) = sealed.split_at_checked(EPHEMERAL_LENGTH)?;
     let (to, from) = (to.0.private_key(), Some(&HpkePublicKey::from(&from[..])));
     hpke()
-        .open(ephemeral, to, COPY, &label.to_bytes(), sealed, None, None, from)
+        .open(ephemeral, to, label.place.context(), &label.to_bytes(), sealed, None, None, from)
         .map(Zeroizing::new)
         .ok()
 }
@@ -99,6 +116,7 @@ mod tests {
     fn label() -> Label {
         let [from, to] = ["K7Q4-9MTX", "2345-6789"].map(|id| id.parse().unwrap());
         Label {
+            place: Place::Message,
             conversation: ConversationId::between(&from, &to),
             message: MessageId::random(),
             from,
@@ -109,7 +127,7 @@ mod tests {
     #[test]
     fn a_text_survives_sealing() {
         let (lea, zoe, label) = (HistoryKeys::derive(b"lea"), HistoryKeys::derive(b"zoe"), label());
-        let content = Content::text("À demain 👋").unwrap();
+        let content = Content::text("À demain 👋", None).unwrap();
         let sealed = seal_copy(&lea, &zoe.public(), &label, &content.to_bytes()).unwrap();
         let opened = open_copy(&zoe, &lea.public(), &label, &sealed).unwrap();
         assert!(Content::from_bytes(&opened) == Some(content));
@@ -127,7 +145,7 @@ mod tests {
     fn length_is_hidden() {
         let (lea, zoe, label) = (HistoryKeys::derive(b"lea"), HistoryKeys::derive(b"zoe"), label());
         let [short, long] = ["oui", "non merci"].map(|text| {
-            let content = Content::text(text).unwrap().to_bytes();
+            let content = Content::text(text, None).unwrap().to_bytes();
             seal_copy(&lea, &zoe.public(), &label, &content).unwrap().len()
         });
         assert_eq!(short, long);
@@ -149,6 +167,7 @@ mod tests {
         for moved in [
             Label { conversation: ConversationId::between(&label.from, &stranger), ..label },
             Label { from: stranger, ..label },
+            Label { place: Place::Reaction, ..label },
             Label { to: stranger, ..label },
         ] {
             assert!(open_copy(&zoe, &lea.public(), &moved, &sealed).is_none());
