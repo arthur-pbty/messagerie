@@ -304,6 +304,13 @@ test('actions work with a keyboard and a screen reader', async ({ page, otherPag
   await page.keyboard.press('Escape');
   await expect(actions('deux')).toBeFocused();
   await page.keyboard.press('Enter');
+  await expect(menu(page)).toBeVisible();
+  // Refermé et rouvert dans le même geste.
+  await page.evaluate(() => {
+    document.querySelector('dialog')!.close();
+    (document.activeElement as HTMLElement).click();
+  });
+  await expect(menu(page)).toBeVisible();
   await tabTo(choice(page, 'Supprimer'));
   await page.keyboard.press('Enter');
   await expect(menu(page)).toHaveAccessibleName('Supprimer ce message ?');

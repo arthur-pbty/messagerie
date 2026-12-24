@@ -87,6 +87,7 @@
       <button
         type="button"
         class="more"
+        data-key={message.key}
         aria-label={text.actions.title}
         aria-describedby="{id}-said"
         aria-haspopup="dialog"

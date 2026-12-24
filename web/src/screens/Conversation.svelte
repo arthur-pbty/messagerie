@@ -74,9 +74,15 @@
     });
   });
 
+  /** Plus haut dans la discussion, le dernier message visible. */
+  let lowest = $state<string>();
+
   function scrolled() {
     away = scroller.scrollTop < -NEAR_PIXELS;
     if (!away) arrived = false;
+    const { bottom } = scroller.getBoundingClientRect();
+    const visible = (button: Element) => button.getBoundingClientRect().bottom <= bottom;
+    lowest = away ? buttons().findLast(visible)?.dataset.key : undefined;
   }
 
   function toBottom() {
@@ -86,9 +92,18 @@
 
   let composer = $state<Composer>();
   /** Le message dont le menu est ouvert, et ce qui l'a ouvert. */
-  let chosen = $state.raw<{ id: string; anchor: Element }>();
+  let chosen = $state.raw<{ id: string; anchor: Element; close: () => void }>();
   const target = $derived(thread.messages.find((message) => message.id === chosen?.id));
   let failure = $state('');
+
+  function openMenu(id: string, anchor: Element) {
+    // La fermeture d'un menu s'annonce après coup : le suivant est peut-être déjà là.
+    const close = () => {
+      if (chosen === menu) chosen = undefined;
+    };
+    const menu = { id, anchor, close };
+    chosen = menu;
+  }
 
   /** Ce changement est déjà à l'écran. S'il échoue, il se défait. */
   function attempt(change: Promise<void>) {
@@ -107,14 +122,15 @@
   /** Le clavier ne s'arrête qu'une fois dans la discussion : ici, ou au dernier message. */
   let current = $state<string>();
   const sent = $derived(thread.messages.filter(({ seq }) => seq !== null));
-  const stop = $derived((sent.find(({ key }) => key === current) ?? sent.at(-1))?.key);
+  const stop = $derived((sent.find(({ key }) => key === (current ?? lowest)) ?? sent.at(-1))?.key);
+  const buttons = () => [...scroller.querySelectorAll<HTMLElement>('.more')];
 
   function moved(event: KeyboardEvent) {
     const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
     const from = event.target as Element;
     if (!step || !from.matches('.more')) return;
     event.preventDefault();
-    const all = [...scroller.querySelectorAll<HTMLElement>('.more')];
+    const all = buttons();
     all[all.indexOf(from as HTMLElement) + step]?.focus();
   }
 
@@ -194,7 +210,7 @@
             friend={name}
             stop={message.key === stop}
             reached={message.id === reached}
-            onactions={(anchor) => (chosen = { id: message.id, anchor })}
+            onactions={(anchor) => openMenu(message.id, anchor)}
             onfollow={() => void follow(message.replyTo!)}
             onreact={(emoji) => attempt(thread.react(message, emoji))}
             ondiscard={() => void thread.discard(message)}
@@ -222,18 +238,20 @@
 </div>
 
 {#if target && chosen}
-  <Actions
-    message={target}
-    anchor={chosen.anchor}
-    {name}
-    {friends}
-    onreact={(emoji) => attempt(thread.react(target, emoji))}
-    onreply={() => composer?.reply(target)}
-    onedit={() => void composer?.edit(target)}
-    ondeleteforall={() => attempt(thread.deleteForAll(target))}
-    ondeleteforme={() => deleteForMe(target)}
-    onclose={() => (chosen = undefined)}
-  />
+  {#key chosen}
+    <Actions
+      message={target}
+      anchor={chosen.anchor}
+      {name}
+      {friends}
+      onreact={(emoji) => attempt(thread.react(target, emoji))}
+      onreply={() => composer?.reply(target)}
+      onedit={() => void composer?.edit(target)}
+      ondeleteforall={() => attempt(thread.deleteForAll(target))}
+      ondeleteforme={() => deleteForMe(target)}
+      onclose={untrack(() => chosen!.close)}
+    />
+  {/key}
 {/if}
 
 <style>

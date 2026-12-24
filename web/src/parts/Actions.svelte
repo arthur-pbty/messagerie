@@ -38,6 +38,8 @@
   const COPIED_MILLISECONDS = 700;
 
   const words = text.actions;
+  /** Ce menu-ci, même si un autre l'a déjà remplacé. */
+  const closed = untrack(() => onclose);
   const mine = $derived(message.reactions.find(({ fromMe }) => fromMe)?.emoji);
   const alive = $derived(message.kind !== 'deleted');
 
@@ -135,7 +137,7 @@
 <dialog
   aria-label={view === 'delete' ? words.deleteTitle : words.title}
   bind:this={dialog}
-  {onclose}
+  onclose={closed}
   onclick={touched}
   {@attach open}
 >
