@@ -39,7 +39,7 @@ async fn caught_up(server: &TestServer, app: &mut App) -> Waiter<InProcess> {
 async fn woken_by<R>(
     waiter: Waiter<InProcess>,
     news: impl Future<Output = R>,
-) -> (Result<(), Error>, R) {
+) -> (Result<bool, Error>, R) {
     let start = Instant::now();
     let waiting = async { (waiter.wait().await, start.elapsed()) };
     let arriving = async {
@@ -61,7 +61,7 @@ async fn a_message_wakes_the_friend_at_once() {
     // Un lien accepté se voit aussi tout de suite.
     let waiter = caught_up(&server, &mut lea).await;
     let (answer, id) = woken_by(waiter, befriend(&mut lea, &mut zoe)).await;
-    assert_eq!(answer, Ok(()));
+    assert_eq!(answer, Ok(false));
     for _ in 0..2 {
         caught_up(&server, &mut lea).await;
         caught_up(&server, &mut zoe).await;
@@ -70,7 +70,7 @@ async fn a_message_wakes_the_friend_at_once() {
     let waiter = caught_up(&server, &mut zoe).await;
     lea.compose(&id, "coucou".into()).await.unwrap();
     let (answer, _) = woken_by(waiter, caught_up(&server, &mut lea)).await;
-    assert_eq!(answer, Ok(()));
+    assert_eq!(answer, Ok(false));
     let mut received = 0;
     loop {
         let update = zoe.sync().await.unwrap();
@@ -88,7 +88,7 @@ async fn nothing_new_answers_after_25_seconds() {
     let mut lea = new_account(&server, "Léa").await;
     let waiter = caught_up(&server, &mut lea).await;
     let start = Instant::now();
-    assert_eq!(waiter.wait().await, Ok(()));
+    assert_eq!(waiter.wait().await, Ok(false));
     let waited = start.elapsed();
     assert!((25..26).contains(&waited.as_secs()), "{waited:?}");
 }
@@ -100,12 +100,12 @@ async fn news_from_just_before_is_not_missed() {
     let mut zoe = new_account(&server, "Zoé").await;
     let before = caught_up(&server, &mut lea).await;
     befriend(&mut lea, &mut zoe).await;
-    assert_eq!(timeout(AT_ONCE, before.wait()).await, Ok(Ok(())));
+    assert_eq!(timeout(AT_ONCE, before.wait()).await, Ok(Ok(false)));
 
     // Une base ramenée en arrière : la version connue n'existe plus.
     let ahead = caught_up(&server, &mut lea).await;
     server.database().execute("UPDATE accounts SET version = 0", []).unwrap();
-    assert_eq!(timeout(AT_ONCE, ahead.wait()).await, Ok(Ok(())));
+    assert_eq!(timeout(AT_ONCE, ahead.wait()).await, Ok(Ok(false)));
 }
 
 #[tokio::test]
