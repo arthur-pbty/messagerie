@@ -1,10 +1,13 @@
 <script lang="ts">
   import { text } from './lib/messages.ts';
   import { Session } from './lib/session.svelte.ts';
-  import { setUnread } from './lib/unread.ts';
+  import { putCaretBack } from './lib/dialogs.ts';
+  import { setRinging, setUnread } from './lib/unread.ts';
   import Envelope from './parts/Envelope.svelte';
+  import Ringing from './parts/Ringing.svelte';
   import Account from './screens/Account.svelte';
   import AddFriend from './screens/AddFriend.svelte';
+  import Call from './screens/Call.svelte';
   import Conversation from './screens/Conversation.svelte';
   import Conversations from './screens/Conversations.svelte';
   import DeleteAccount from './screens/DeleteAccount.svelte';
@@ -22,7 +25,11 @@
 
   const session = new Session();
   setUnread(() => session.unread);
+  setRinging(() => call?.stage === 'ringing');
   void session.open();
+
+  const call = $derived(session.calls.current);
+  const caller = $derived(session.conversations.find(({ id }) => id === call?.conversation));
 
   const conversation = $derived.by(() => {
     const id = /^#discussion\/([^/]+)/.exec(session.route)?.[1];
@@ -70,11 +77,23 @@
 </script>
 
 <svelte:window
+  onclosecapture={putCaretBack}
+  ononline={() => session.calls.networkBack()}
+  onpagehide={() => session.calls.quit()}
   onhashchange={() => session.navigated()}
-  onbeforeunload={(event) => session.outbox.items.length && event.preventDefault()}
+  onbeforeunload={(event) =>
+    (session.outbox.items.length || session.calls.busy) && event.preventDefault()}
 />
 
 <div class={{ beside }}>
+  {#if call && caller}
+    {#if call.stage === 'ringing'}<Ringing {call} conversation={caller} />
+    {:else}
+      {#key call}
+        <Call {call} conversation={caller} ondismiss={() => session.calls.dismiss(call)} />
+      {/key}
+    {/if}
+  {/if}
   <Envelope
     id={owner}
     mixing={session.busy || session.accepting || session.invitation?.state === 'opening'}

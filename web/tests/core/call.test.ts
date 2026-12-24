@@ -527,3 +527,73 @@ test('every ending frees the microphone and the camera', async () => {
   await turning;
   expect([lea.stage, open()]).toEqual(['over', 0]);
 });
+
+/** La liaison entre les deux appareils tombe. */
+function cut() {
+  for (const peer of FakePeer.all) {
+    peer.connected = false;
+    peer.on.state('interrupted');
+  }
+}
+
+test('a lost link comes back', async () => {
+  const { lea, zoe } = await talking();
+  await seconds(5);
+  cut();
+  expect([lea.stage, zoe.stage]).toEqual(['interrupted', 'interrupted']);
+  await settle();
+  expect([lea.stage, zoe.stage]).toEqual(['talking', 'talking']);
+  // Un seul des deux relance : deux offres se croiseraient.
+  expect([lea.said, zoe.said]).toEqual([
+    ['ring', 'taken', 'restart'],
+    ['accept', 'restarted'],
+  ]);
+  await seconds(40);
+  expect([lea.stage, zoe.stage]).toEqual(['talking', 'talking']);
+  lea.call!.hangUp();
+  await settle();
+  expect(lea.ended).toEqual([{ outcome: 'answered', seconds: 45 }]);
+});
+
+test('the caller keeps trying until the network is back', async () => {
+  const { lea, zoe } = await talking();
+  lea.online = false;
+  cut();
+  await seconds(12);
+  expect([lea.stage, zoe.stage]).toEqual(['interrupted', 'interrupted']);
+  lea.online = true;
+  await seconds(6);
+  expect([lea.stage, zoe.stage]).toEqual(['talking', 'talking']);
+
+  // Le navigateur dit que le réseau est revenu : inutile d'attendre.
+  lea.online = false;
+  cut();
+  await seconds(6);
+  lea.online = true;
+  lea.calls.networkBack();
+  await settle();
+  expect([lea.stage, zoe.stage]).toEqual(['talking', 'talking']);
+});
+
+test('a network lost for good ends the call on both sides', async () => {
+  const { lea, zoe } = await talking();
+  await seconds(10);
+  lea.online = zoe.online = false;
+  cut();
+  await seconds(29);
+  expect([lea.stage, zoe.stage]).toEqual(['interrupted', 'interrupted']);
+  await seconds(1);
+  for (const { call } of [lea, zoe]) expect([call!.stage, call!.reason]).toEqual(['over', 'lost']);
+  expect(open()).toBe(0);
+  expect(lea.ended).toEqual([{ outcome: 'answered', seconds: 10 }]);
+});
+
+test('who hears the end of an interrupted call knows it was cut', async () => {
+  const { lea, zoe } = await talking();
+  FakePeer.works = false;
+  cut();
+  await seconds(5);
+  lea.call!.hangUp();
+  await settle();
+  expect([zoe.stage, zoe.call!.reason]).toEqual(['over', 'lost']);
+});

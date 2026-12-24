@@ -119,7 +119,11 @@ test('a restart keeps the tracks', async () => {
   const tracks = zoe.peer.remote.getTracks();
   const credentials = () => zoe.link.remoteDescription!.sdp.match(/ice-ufrag:(.+)/)![1];
   const before = credentials();
-  await lea.peer.accept(await zoe.peer.answer(await lea.peer.restart()));
+  const offer = await lea.peer.restart();
+  const answer = await zoe.peer.answer(offer);
+  // Les nouvelles adresses sont dedans.
+  for (const sdp of [offer, answer]) expect(sdp).toMatch(/^a=candidate:/m);
+  await lea.peer.accept(answer);
   expect(credentials()).not.toBe(before);
   await expect.poll(() => lea.states.at(-1), SOON).toBe('connected');
   await Promise.all([flows(lea, 'audio'), flows(zoe, 'audio')]);

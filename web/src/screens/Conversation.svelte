@@ -9,6 +9,7 @@
   import { Thread, type Shown } from '../lib/thread.svelte.ts';
   import Actions from '../parts/Actions.svelte';
   import Bubble from '../parts/Bubble.svelte';
+  import CallIcon from '../parts/CallIcon.svelte';
   import Composer from '../parts/Composer.svelte';
   import Title from '../parts/Title.svelte';
   import Viewer from '../parts/Viewer.svelte';
@@ -164,6 +165,9 @@
     all[all.indexOf(from as HTMLElement) + step]?.focus();
   }
 
+  const canCall = 'mediaDevices' in navigator && 'RTCPeerConnection' in window;
+  const call = (video: boolean) => void session.calls.start(id, video);
+
   let reached = $state<string>();
 
   async function follow(quoted: string) {
@@ -203,6 +207,21 @@
         <p class="soft">{conversation.friend}</p>
       {/if}
     </div>
+    {#if friends && canCall}
+      <div class="calls">
+        {#each ['audio', 'video'] as const as kind (kind)}
+          <button
+            type="button"
+            aria-label={text.call[kind]}
+            title={text.call[kind]}
+            disabled={session.calls.active !== null}
+            onclick={() => call(kind === 'video')}
+          >
+            <CallIcon name={kind} />
+          </button>
+        {/each}
+      </div>
+    {/if}
     <a href="#discussion/{id}/fiche">{text.conversation.card}</a>
   </header>
 
@@ -258,6 +277,7 @@
             onretry={() => session.outbox.retry(message.outgoing!)}
             onreached={() => (reached = undefined)}
             onfocus={() => (current = message.key)}
+            oncall={call}
             now={session.now}
           />
         {/each}
@@ -330,7 +350,7 @@
     padding: 0.5rem var(--side) 0.75rem;
   }
 
-  header div {
+  header > div:not(.calls) {
     flex: 1;
     min-width: 0;
   }
@@ -343,6 +363,34 @@
 
   header p {
     margin: 0;
+  }
+
+  .calls {
+    display: flex;
+    align-self: center;
+  }
+
+  .calls button {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    margin-block: -0.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--corner);
+    background: none;
+    color: var(--action);
+    cursor: pointer;
+  }
+
+  .calls button:hover:enabled {
+    background: var(--gum);
+  }
+
+  .calls button:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
 
   .reading {

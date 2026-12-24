@@ -18,6 +18,7 @@ const RING_SECONDS = 45;
 const CONNECT_SECONDS = 20;
 /** Le temps de retrouver le réseau. */
 const COMEBACK_SECONDS = 30;
+const RETRY_SECONDS = 5;
 const KEEP_SECONDS = 5;
 /** Le temps de lire comment l'appel s'est terminé. */
 const OVER_SECONDS = 4;
@@ -55,7 +56,7 @@ export class Calls {
   ) {}
 
   async start(conversation: string, video: boolean): Promise<void> {
-    if (this.#active) return;
+    if (this.active) return;
     const call = new Call(this, { id: newId(), conversation, video });
     this.current = call;
     await call.ring();
@@ -64,7 +65,7 @@ export class Calls {
   heard(signals: Heard[]): void {
     for (const heard of signals) {
       const { call, conversation, fromMe, signal } = heard;
-      const active = this.#active;
+      const active = this.active;
       if (active?.id === call) active.heard(heard);
       else if (signal.kind === 'ring' && !fromMe) this.#rung({ ...heard, signal });
       else if (signal.kind === 'end') this.#finished.add(call);
@@ -75,19 +76,20 @@ export class Calls {
     }
   }
 
-  get #active(): Call | null {
+  /** Sonne, ou est en cours. */
+  get active(): Call | null {
     return this.current?.stage === 'over' ? null : this.current;
   }
 
   /** Le micro est à l'appel. */
   get busy(): boolean {
-    return this.#active !== null && this.#active.stage !== 'ringing';
+    return this.active !== null && this.active.stage !== 'ringing';
   }
 
   #rung(ring: Ring): void {
     const { call, conversation, device } = ring;
     if (this.#finished.has(call)) return;
-    const active = this.#active;
+    const active = this.active;
     if (active?.conversation === conversation) {
       // Les deux s'appellent au même instant : le même des deux appels reste, vu des
       // deux côtés.
@@ -95,7 +97,7 @@ export class Calls {
       // Son app s'est fermée puis rouverte : l'ancien appel est fini pour elle.
       if (active.other === device) active.replaced();
     }
-    if (this.#active) {
+    if (this.active) {
       this.#finished.add(call);
       void this.say(conversation, call, { kind: 'busy' });
       return;
@@ -129,6 +131,10 @@ export class Calls {
     // Il sonnait encore : il n'y a rien à expliquer.
     if (call.reason === 'elsewhere' || (call.incoming && !call.answered)) this.current = null;
     else if (!call.problem) setTimeout(() => this.dismiss(call), 1_000 * OVER_SECONDS);
+  }
+
+  networkBack(): void {
+    void this.active?.restart();
   }
 
   /** Le compte s'en va d'ici : l'appel aussi. */
@@ -189,6 +195,10 @@ export class Call {
   readonly #rivals = new Set<string>();
   #deadline: ReturnType<typeof setTimeout> | undefined;
   #beat: ReturnType<typeof setInterval> | undefined;
+  #retry: ReturnType<typeof setTimeout> | undefined;
+  /** La dernière offre de l'ami pour refaire la liaison. */
+  #offered: string | null = null;
+  #rebuilding = false;
   /** Quand la liaison est tombée. */
   #downSince: number | null = null;
 
@@ -318,8 +328,43 @@ export class Call {
   }
 
   #heardFromFriend(signal: CallSignal): void {
-    if (signal.kind === 'end') this.#finish(this.since === null ? 'cancelled' : 'ended');
-    else if (signal.kind === 'taken' && this.#rivals.has(signal.device)) this.#finish('elsewhere');
+    if (signal.kind === 'end') {
+      if (this.stage === 'interrupted') this.#finish('lost');
+      else this.#finish(this.since === null ? 'cancelled' : 'ended');
+    } else if (signal.kind === 'taken' && this.#rivals.has(signal.device)) this.#finish('elsewhere');
+    else if (this.since === null) return;
+    else if (signal.kind === 'restart' && this.incoming) void this.#rebuild(signal.sdp);
+    else if (signal.kind === 'restarted' && !this.incoming) {
+      // Une réponse en retard ne sert plus à rien : un autre essai suit.
+      void this.#peer!.accept(signal.sdp).catch(() => {});
+    }
+  }
+
+  /** Refait la liaison. L'appelant seul le propose : deux offres se croiseraient. */
+  async restart(): Promise<void> {
+    if (this.incoming || this.stage !== 'interrupted') return;
+    clearTimeout(this.#retry);
+    this.#retry = setTimeout(() => this.restart(), 1_000 * RETRY_SECONDS);
+    try {
+      const sdp = await this.#peer!.restart();
+      if (this.stage === 'interrupted') this.#say({ kind: 'restart', sdp });
+    } catch {
+      // L'essai suivant y arrivera peut-être.
+    }
+  }
+
+  /** Répond à l'offre la plus récente : les autres ont été abandonnées. */
+  async #rebuild(sdp: string): Promise<void> {
+    this.#offered = sdp;
+    if (this.#rebuilding) return;
+    this.#rebuilding = true;
+    while (this.#offered !== null && !this.#over) {
+      const offered = this.#offered;
+      this.#offered = null;
+      const answer = await this.#peer!.answer(offered).catch(() => null);
+      if (answer !== null && !this.#over) this.#say({ kind: 'restarted', sdp: answer });
+    }
+    this.#rebuilding = false;
   }
 
   async toggleMicro(): Promise<void> {
@@ -450,6 +495,7 @@ export class Call {
     if (this.#over) return;
     if (state === 'connected') {
       clearTimeout(this.#deadline);
+      clearTimeout(this.#retry);
       this.#downSince = null;
       this.since ??= now();
       this.stage = 'talking';
@@ -462,6 +508,7 @@ export class Call {
       this.stage = 'interrupted';
       this.#downSince = now();
       this.#within(COMEBACK_SECONDS, 'lost');
+      void this.restart();
     }
   }
 
@@ -496,6 +543,7 @@ export class Call {
     this.reason = reason;
     clearTimeout(this.#deadline);
     clearInterval(this.#beat);
+    clearTimeout(this.#retry);
     this.#release();
     this.#peer?.close();
     if (!this.incoming && this.#rang) void this.#log(reason);

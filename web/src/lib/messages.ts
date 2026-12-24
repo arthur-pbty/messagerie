@@ -1,6 +1,6 @@
 //! Tous les textes de l'app.
 
-import type { Message } from '../core/types.ts';
+import type { CallEnd, Message } from '../core/types.ts';
 import { APP_NAME } from './app.ts';
 
 export const EXAMPLE_ID = 'K7Q4-9MTX';
@@ -208,6 +208,51 @@ export const text = {
     speed: (speed: number) => `Vitesse ${speed.toLocaleString('fr')}×`,
   },
 
+  call: {
+    audio: 'Appeler',
+    video: 'Visio',
+    with: (name: string) => `Appel avec ${name}`,
+    /** Dans le titre de l'onglet. */
+    tab: 'Appel entrant',
+    incoming: (name: string, video: boolean) =>
+      video ? `${name} t'appelle en visio` : `${name} t'appelle`,
+    answer: 'Répondre',
+    withoutCamera: 'Répondre sans caméra',
+    decline: 'Refuser',
+    stage: {
+      calling: 'Appel…',
+      connecting: 'Connexion…',
+      interrupted: 'Connexion coupée. Ça revient…',
+    },
+    over: (reason: string, name: string) =>
+      ({
+        ended: 'Appel terminé',
+        cancelled: 'Appel terminé',
+        declined: 'Pas de réponse',
+        noAnswer: 'Pas de réponse',
+        busy: `${name} est déjà en appel`,
+        failed: "L'appel n'a pas pu passer",
+        lost: "L'appel a été coupé",
+      })[reason] ?? 'Appel terminé',
+    muted: (name: string) => `${name} a coupé son micro`,
+    noCamera:
+      "L'app n'a pas accès à la caméra : l'appel continue sans elle. Autorise-la dans les réglages du navigateur, ou ferme l'app qui l'utilise.",
+    image: (name: string) => `Image de ${name}`,
+    self: 'Ton image',
+    mute: 'Couper le micro',
+    unmute: 'Rallumer le micro',
+    cameraOn: 'Allumer la caméra',
+    cameraOff: 'Éteindre la caméra',
+    turn: 'Changer de caméra',
+    hangUp: 'Raccrocher',
+    fold: 'Revenir à la discussion',
+    /** Sous les boutons. */
+    short: { micro: 'Micro', camera: 'Caméra', fold: 'Discussion' },
+    open: 'Revenir',
+    close: 'Fermer',
+    again: 'Rappeler',
+  },
+
   schedule: {
     /** Dans le menu « Joindre », et en titre. */
     title: 'Programmer',
@@ -391,11 +436,28 @@ const errors: Record<string, string> = {
 };
 
 /** Un message en une ligne, pour le citer ou l'annoncer. */
-export function summary({ kind, text: written, file }: Message): string {
+export function summary({ kind, text: written, file, call, fromMe }: Message): string {
   if (kind === 'text') return written;
+  if (call) return callLine(call, fromMe);
   if (kind !== 'file' || !file) return text.message.notice[kind as Notice];
   const told = file.kind === 'file' ? file.name : text.message[file.kind];
   return written ? `${told} : ${written}` : told;
+}
+
+/** « Appel, 12 min ». Celui qui a appelé n'apprend pas qu'on a refusé. */
+export function callLine({ video, outcome, seconds }: CallEnd, fromMe: boolean): string {
+  if (outcome === 'answered') return `${video ? 'Visio' : 'Appel'}, ${lengthOf(seconds)}`;
+  if (fromMe) return 'Pas de réponse';
+  if (outcome === 'declined') return video ? 'Visio refusée' : 'Appel refusé';
+  return video ? 'Visio manquée' : 'Appel manqué';
+}
+
+/** « 45 s », « 12 min », « 1 h 05 » */
+function lengthOf(seconds: number): string {
+  if (seconds < 60) return `${seconds}\u00a0s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}\u00a0min`;
+  return `${Math.floor(minutes / 60)}\u00a0h\u00a0${String(minutes % 60).padStart(2, '0')}`;
 }
 
 type Notice = keyof typeof text.message.notice;

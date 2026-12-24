@@ -130,8 +130,9 @@ export class Peer {
   }
 
   async #describe(): Promise<string> {
+    const searched = this.#searched();
     await this.#link.setLocalDescription();
-    await this.#searched();
+    await searched;
     await this.#limit();
     return this.#link.localDescription!.sdp;
   }
@@ -144,22 +145,22 @@ export class Peer {
     await this.#camera!.setParameters(parameters).catch(() => {});
   }
 
-  /** Attend nos adresses : elles partent toutes avec l'offre ou la réponse. */
+  /**
+   * Attend nos adresses : elles partent toutes avec l'offre ou la réponse. À appeler
+   * avant de les chercher : après une relance, l'état affiche encore la recherche passée.
+   */
   #searched(): Promise<void> {
     const link = this.#link;
     return new Promise((resolve) => {
-      const check = () => {
-        if (link.iceGatheringState !== 'complete' && link.signalingState !== 'closed') return;
-        done();
-      };
       const done = () => {
         clearTimeout(enough);
-        link.removeEventListener('icegatheringstatechange', check);
+        link.onicecandidate = null;
         resolve();
       };
       const enough = setTimeout(done, LONGEST_SEARCH_MILLISECONDS);
-      link.addEventListener('icegatheringstatechange', check);
-      check();
+      link.onicecandidate = ({ candidate }) => {
+        if (!candidate) done();
+      };
     });
   }
 
