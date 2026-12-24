@@ -4,6 +4,7 @@
   import type { Shown } from '../lib/thread.svelte.ts';
   import FileCard from './FileCard.svelte';
   import Picture from './Picture.svelte';
+  import Player from './Player.svelte';
 
   /** Le fichier d'un message. */
   let {
@@ -22,15 +23,18 @@
 
   const { outgoing } = $derived(message);
   const file = $derived(message.file!);
-  /** Ce navigateur ne sait pas la montrer : il reste à l'enregistrer. */
+  /** Ce navigateur ne sait pas le montrer : il reste à l'enregistrer. */
   let broken = $state(false);
+  const onbroken = () => (broken = true);
 </script>
 
 {#key file.id}
   {#if (file.kind === 'image' || file.kind === 'video') && !broken}
-    <Picture {file} {files} {outgoing} {onopen} {oncancel} onbroken={() => (broken = true)} />
+    <Picture {file} {files} {outgoing} {onopen} {oncancel} {onbroken} />
+  {:else if file.kind === 'voice' && !broken}
+    <Player {file} {files} {outgoing} {oncancel} {onbroken} />
   {:else if broken}
-    <p>{file.kind === 'video' ? text.file.unplayable : text.file.unreadable}</p>
+    <p>{text.file.broken[file.kind]}</p>
     <FileCard {file} {files} {outgoing} {oncancel} />
   {:else}
     <FileCard {file} {files} {outgoing} {oncancel} />

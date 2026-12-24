@@ -73,7 +73,7 @@
   function touched(event: MouseEvent & { currentTarget: Element }) {
     const { target, currentTarget } = event;
     const finger = 'pointerType' in event && event.pointerType ? event.pointerType === 'touch' : touch;
-    const elsewhere = (target as Element).closest('a, button') || getSelection()?.toString();
+    const elsewhere = (target as Element).closest('a, button, input, video') || getSelection()?.toString();
     if (finger && !elsewhere && message.seq !== null) onactions(currentTarget);
   }
 </script>

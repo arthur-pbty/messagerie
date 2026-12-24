@@ -5,7 +5,9 @@
   import type { Post } from '../lib/outbox.svelte.ts';
   import { codeOf, type Session } from '../lib/session.svelte.ts';
   import type { Shown, Thread } from '../lib/thread.svelte.ts';
+  import type { Prepared } from '../core/types.ts';
   import Quote from './Quote.svelte';
+  import Recorder from './Recorder.svelte';
 
   let {
     session,
@@ -88,6 +90,31 @@
       });
     }
     field.focus({ preventScroll: true });
+  }
+
+  let recording = $state(false);
+  /** Rien d'écrit ni de choisi : autant parler. */
+  const empty = $derived(!draft.trim() && !chosen.length && !editing);
+  const canRecord = 'mediaDevices' in navigator && 'MediaRecorder' in window;
+
+  function record() {
+    failure = '';
+    recording = true;
+  }
+
+  async function recorded(problem?: keyof typeof text.voice.problem) {
+    recording = false;
+    if (problem) failure = text.voice.problem[problem];
+    await tick();
+    focus(field);
+  }
+
+  function sendVoice(file: Prepared) {
+    const replyTo = replyingTo;
+    thread.replyTo(null);
+    session.outbox.add(id, [{ text: '', file, ...(replyTo !== null && { replyTo }) }]);
+    onsend();
+    void recorded();
   }
 
   function remove(one: Chosen) {
@@ -222,7 +249,8 @@
   }
 </script>
 
-<form onsubmit={submit}>
+{#if recording}<Recorder onsend={sendVoice} oncancel={recorded} />{/if}
+<form onsubmit={submit} hidden={recording}>
   {#if failure}<p role="alert" class="error">{failure}</p>{/if}
   {#if editing || replyingTo !== null}
     <div class="about">
@@ -293,13 +321,27 @@
     {@attach focus}
   ></textarea>
   <!-- Sans cela, toucher le bouton refermerait le clavier. -->
-  <button
-    class="button primary"
-    aria-disabled={preparing}
-    onpointerdown={(event) => event.preventDefault()}
-  >
-    {editing ? text.conversation.save : text.conversation.send}
-  </button>
+  {#if empty && canRecord}
+    <button
+      type="button"
+      class="button primary"
+      aria-label={text.voice.record}
+      onpointerdown={(event) => event.preventDefault()}
+      onclick={record}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 1.5a2 2 0 0 1 2 2V8a2 2 0 0 1-4 0V3.5a2 2 0 0 1 2-2zM3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5" />
+      </svg>
+    </button>
+  {:else}
+    <button
+      class="button primary"
+      aria-disabled={preparing}
+      onpointerdown={(event) => event.preventDefault()}
+    >
+      {editing ? text.conversation.save : text.conversation.send}
+    </button>
+  {/if}
 </form>
 
 <style>
@@ -308,6 +350,25 @@
     grid-template-columns: auto 1fr auto;
     gap: 0.6rem;
     align-items: end;
+  }
+
+  form[hidden] {
+    display: none;
+  }
+
+  /* La même largeur pour « Envoyer » et le micro : le champ ne bouge pas. */
+  .button {
+    min-width: 6.6rem;
+    min-height: 3.05rem;
+  }
+
+  .button svg {
+    display: block;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin: 0 auto;
+    stroke-width: 1.4;
+    stroke-linejoin: round;
   }
 
   p {

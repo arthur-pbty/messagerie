@@ -10,7 +10,7 @@
   }: { progress: number; oncancel: () => void; focus?: Attach<HTMLElement> } = $props();
 </script>
 
-<span class="transfer">
+<span class="transfer" aria-live="off">
   <span role="progressbar" aria-label={text.file.progress} aria-valuenow={Math.floor(progress * 100)}>
     {percent(progress)}
   </span>

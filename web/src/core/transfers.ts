@@ -66,9 +66,7 @@ export class Transfers {
         received += bytes.length;
         onProgress(file.size ? received / file.size : 1);
       }
-      // Rien d'autre qu'une image ne doit pouvoir s'ouvrir comme une page.
-      const type = file.kind === 'image' ? file.type : 'application/octet-stream';
-      return new Blob(parts, { type });
+      return new Blob(parts, { type: typeOf(file, await parts[0]?.slice(0, 8).arrayBuffer()) });
     });
   }
 
@@ -95,6 +93,21 @@ export class Transfers {
       }
     }
   }
+}
+
+/**
+ * Rien ne doit pouvoir s'ouvrir comme une page. Certains navigateurs ne lisent un son
+ * ou une vidéo que s'ils en connaissent le format.
+ */
+function typeOf(file: Attachment, head: ArrayBuffer | undefined): string {
+  if (file.kind === 'image') return file.type;
+  if (file.kind !== 'file' && head) {
+    const start = new Uint8Array(head);
+    const medium = file.kind === 'voice' ? 'audio' : 'video';
+    if (String.fromCharCode(...start.slice(4)) === 'ftyp') return `${medium}/mp4`;
+    if (String.fromCharCode(...start.slice(0, 4)) === '\x1a\x45\xdf\xa3') return `${medium}/webm`;
+  }
+  return 'application/octet-stream';
 }
 
 async function read(blob: Blob, start: number): Promise<Uint8Array> {

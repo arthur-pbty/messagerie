@@ -171,8 +171,31 @@ export const text = {
     saveNamed: (name: string, told: string) => `Enregistrer ${name}, ${told}`,
     close: 'Fermer',
     retry: 'Réessayer',
-    unplayable: 'Ce navigateur ne sait pas lire cette vidéo.',
-    unreadable: 'Ce navigateur ne sait pas montrer cette image.',
+    /** Ce navigateur ne sait pas le montrer. */
+    broken: {
+      image: 'Ce navigateur ne sait pas montrer cette image.',
+      video: 'Ce navigateur ne sait pas lire cette vidéo.',
+      voice: 'Ce navigateur ne sait pas lire ce message vocal.',
+      file: '',
+    },
+  },
+
+  voice: {
+    record: 'Message vocal',
+    recording: 'Enregistrement',
+    cancel: 'Annuler',
+    longest: "15 minutes, c'est le maximum.",
+    problem: {
+      refused:
+        "L'app n'a pas accès au micro. Autorise-le dans les réglages du navigateur, puis réessaie.",
+      missing: 'Aucun micro trouvé sur cet appareil.',
+      busy: "Le micro ne répond pas. Une autre app l'utilise peut-être.",
+    },
+    play: 'Écouter',
+    pause: 'Pause',
+    seek: 'Avancer',
+    position: (at: string, length: string) => `${at} sur ${length}`,
+    speed: (speed: number) => `Vitesse ${speed.toLocaleString('fr')}×`,
   },
 
   message: {
@@ -358,6 +381,12 @@ export function sizeOf(bytes: number): string {
   const value = bytes / found[1];
   const digits = { maximumFractionDigits: value < 10 ? 1 : 0 };
   return `${value.toLocaleString('fr', digits)}\u00a0${found[0]}`;
+}
+
+/** « 1:05 » */
+export function clock(seconds: number): string {
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
 /** De 0 à 1. */

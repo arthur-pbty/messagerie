@@ -47,6 +47,9 @@ test('a file is downloaded once, and the oldest are forgotten', async () => {
 
   files.keep(attachment('sent'), new Blob(['envoyé']));
   expect(await (await fetch(await files.url(attachment('sent')))).text()).toBe('envoyé');
+  // Même chez nous, une page web choisie ne garde pas son type.
+  const trap = files.keep(attachment('trap'), new Blob(['<p>'], { type: 'text/html' }));
+  expect((await (await fetch(trap)).blob()).type).toBe('application/octet-stream');
   files.forget('sent');
   await files.url(attachment('sent'));
   expect(asked.at(-1)).toBe('sent');

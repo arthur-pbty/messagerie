@@ -1,5 +1,6 @@
 //! Les fichiers reçus, gardés en mémoire tant que l'app est ouverte.
 
+import type { Attachment as Attach } from 'svelte/attachments';
 import { CoreError, type Attachment, type Watched } from '../core/types.ts';
 
 /** Au-delà, les plus anciens à avoir servi sont oubliés. */
@@ -72,7 +73,10 @@ export class Files {
   /** Celui-ci est déjà là : nous venons de l'envoyer. */
   keep({ id }: Attachment, blob: Blob): string {
     this.forget(id);
-    const url = URL.createObjectURL(blob);
+    // Une adresse `blob:` ne doit jamais pouvoir s'ouvrir comme une page.
+    const harmless = /^(audio|image|video)\/(?!svg)/.test(blob.type);
+    const kept = harmless ? blob : blob.slice(0, blob.size, 'application/octet-stream');
+    const url = URL.createObjectURL(kept);
     this.#kept.set(id, { url, size: blob.size });
     let total = 0;
     for (const { size } of this.#kept.values()) total += size;
@@ -103,6 +107,22 @@ export class Files {
     link.click();
   }
 }
+
+/** Rien n'est téléchargé pour un message qu'on ne regarde pas. */
+export const whenSeen =
+  (shelved: Shelved): Attach =>
+  (element) => {
+    const observer = new IntersectionObserver((seen) => {
+      if (!seen.some(({ isIntersecting }) => isIntersecting)) return;
+      observer.disconnect();
+      void shelved.load();
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      shelved.cancel();
+    };
+  };
 
 /** Un fichier qu'un message montre : à demander, en route, ou là. */
 export class Shelved {

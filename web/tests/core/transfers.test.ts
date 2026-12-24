@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import { commands } from 'vitest/browser';
 import type { Core } from '../../src/core/pkg/messagerie_wasm.js';
-import type { Attachment, Prepared } from '../../src/core/types.ts';
+import type { Attachment, Details, Prepared } from '../../src/core/types.ts';
 import { friends, SOON, texts } from './people.ts';
 import { openTab, resetBrowser } from './tab.ts';
 
@@ -72,6 +72,27 @@ test('a file goes there and back', async () => {
 
   const empty = await client.upload(id, plain(bytes(0)), {});
   expect((await client.download(empty, {})).size).toBe(0);
+});
+
+test('a voice or a video says its format, never a web page', async () => {
+  const { client, id } = await friends(await openTab());
+  const mp4 = new TextEncoder().encode('\0\0\0\x18ftypmp42');
+  const webm = Uint8Array.of(0x1a, 0x45, 0xdf, 0xa3, 1, 2);
+  const page = new TextEncoder().encode('<script>alert(1)</script>');
+  const voice: Details = { kind: 'voice', seconds: 1, bars: [1, 2] };
+  const video: Details = { kind: 'video', width: 10, height: 10, preview: '' };
+  const cases: [Uint8Array<ArrayBuffer>, Details, string][] = [
+    [mp4, voice, 'audio/mp4'],
+    [webm, voice, 'audio/webm'],
+    [mp4, video, 'video/mp4'],
+    [webm, video, 'video/webm'],
+    [page, voice, 'application/octet-stream'],
+    [mp4, { kind: 'file' }, 'application/octet-stream'],
+  ];
+  for (const [content, details, type] of cases) {
+    const file = await client.upload(id, { blob: new Blob([content]), name: 'a', details }, {});
+    expect((await client.download(file, {})).type).toBe(type);
+  }
 });
 
 test('messages leave while a file is on its way', async () => {

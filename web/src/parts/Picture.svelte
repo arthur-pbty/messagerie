@@ -2,10 +2,11 @@
   import type { Attachment as Attach } from 'svelte/attachments';
   import { untrack } from 'svelte';
   import type { Attachment, Details } from '../core/types.ts';
-  import { Shelved, type Files } from '../lib/files.svelte.ts';
+  import { Shelved, whenSeen, type Files } from '../lib/files.svelte.ts';
   import { downloadFailure, sizeOf, text } from '../lib/messages.ts';
   import type { Outgoing } from '../lib/outbox.svelte.ts';
   import { previewUrl } from '../lib/pictures.ts';
+  import { playAlone } from '../lib/playing.ts';
   import Transfer from './Transfer.svelte';
 
   /** Une photo ou une vidéo, à sa taille avant même d'être là. */
@@ -63,27 +64,14 @@
     shelved.cancel();
   }
 
-  /** Rien n'est téléchargé pour un message qu'on ne regarde pas. */
-  const whenSeen: Attach = (element) => {
-    if (untrack(() => outgoing || !unasked)) return () => shelved.cancel();
-    const observer = new IntersectionObserver((seen) => {
-      if (!seen.some(({ isIntersecting }) => isIntersecting)) return;
-      observer.disconnect();
-      void shelved.load();
-    });
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-      shelved.cancel();
-    };
-  };
+  const seen = untrack(() => (!outgoing && unasked ? whenSeen(shelved) : () => shelved.cancel));
 </script>
 
 <div
   class={['picture', { tiny }]}
   style:width="{width}rem"
   style:aspect-ratio={ratio}
-  {@attach whenSeen}
+  {@attach seen}
 >
   {#if file.preview && !(url && file.kind === 'image')}
     <img class="preview" src={previewUrl(file.preview)} alt="" />
@@ -99,7 +87,15 @@
   {:else if url}
     <!-- La personne vient de la demander. -->
     <!-- svelte-ignore a11y_media_has_caption, a11y_autoplay -->
-    <video src={url} controls autoplay playsinline onerror={onbroken} {@attach focus}></video>
+    <video
+      src={url}
+      controls
+      autoplay
+      playsinline
+      onplay={({ currentTarget }) => playAlone(currentTarget)}
+      onerror={onbroken}
+      {@attach focus}
+    ></video>
   {:else if failure}
     <p class="over">
       {downloadFailure(failure)}

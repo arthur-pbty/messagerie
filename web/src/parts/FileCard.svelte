@@ -45,7 +45,7 @@
       onclick={shelved.save}
     >
       <span class="name" dir="auto">{file.name}</span>
-      <span class="size">{told}</span>
+      <span class="size" aria-live="off">{told}</span>
     </button>
     {#if shelved.progress !== null}
       <button type="button" class="cancel" onclick={shelved.cancel}>{text.file.cancel}</button>
