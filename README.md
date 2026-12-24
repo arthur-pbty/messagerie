@@ -11,7 +11,10 @@ Fait, dans le navigateur :
 - amis : lien ou QR code valable 10 minutes et une seule fois, surnom, code de
   vérification, retrait ;
 - messages texte : en direct, écrits hors ligne, historique sur un nouvel
-  appareil, nombre de non-lus.
+  appareil, nombre de non-lus ;
+- discussion : photos, vidéos, fichiers et vocaux, réactions, réponses,
+  modification, suppression pour soi ou pour tous ;
+- messages programmés : ils partent à l'heure, même app fermée.
 
 La suite est dans
 [la conception](docs/superpowers/specs/2026-12-22-messagerie-design.md), et ce qui
@@ -51,6 +54,12 @@ se connecter. Pour le copier pendant que le serveur tourne :
 sqlite3 data/messagerie.db ".backup copie.db"
 ```
 
+Les photos et les fichiers y sont aussi, chiffrés. Le fichier ne rétrécit pas quand
+on en efface : la place libérée resservira.
+
+Un message programmé part à l'heure de l'ordinateur du serveur, qui doit donc être
+juste. Si le serveur était éteint à ce moment-là, il part au redémarrage.
+
 Hors de `localhost`, le site ne marche qu'en HTTPS, avec un proxy devant.
 
 **Avec un proxy, il faut `MESSAGERIE_TRUST_PROXY=oui`.** Le serveur limite les
@@ -67,7 +76,7 @@ répondre : les apps attendent ainsi les nouveaux messages.
 
 | Dossier | Contenu |
 |---|---|
-| `crates/core` | toute la logique du client : chiffrement, compte, appareils |
+| `crates/core` | toute la logique du client : chiffrement, compte, messages, fichiers |
 | `crates/proto` | ce que le client et le serveur s'échangent |
 | `crates/server` | le serveur |
 | `crates/wasm` | le client, rendu utilisable par un navigateur |

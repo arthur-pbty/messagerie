@@ -33,6 +33,7 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 - Suppression pour soi ou pour tous. « Pour tous » efface aussi les copies du serveur, et laisse « Message supprimé » à sa place. **[mon choix]**
 - Messages programmés, demandés par Arthur le 24 décembre 2026 : on écrit maintenant, le message part à l'heure choisie, même si l'app est fermée et le téléphone éteint. On peut le changer ou l'annuler jusque-là, depuis tous ses appareils. L'autre ne sait pas qu'il était programmé. **[mon choix]**
 - Les photos partent allégées, et sans le lieu où elles ont été prises. Pour garder l'original, on l'envoie comme fichier. **[mon choix]**
+- 100 Mo au plus par fichier, et 5 Go par personne. Une vidéo ou un fichier part tel quel. Accepté par Arthur le 24 décembre 2026.
 - Messages éphémères en option.
 - Indicateur « lu », désactivable. **[mon choix]**
 
