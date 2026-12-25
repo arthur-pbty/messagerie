@@ -23,11 +23,13 @@ use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 use crate::{
-    Account, Conversation, Device, Disk, Draft, Failure, Invitation, Invited, Message, News,
-    Opened, Outgoing, Page, Posted, Told, ToldChange,
+    Account, CallAct, CallNow, Conversation, Device, Disk, Draft, Failure, Friendship, Invitation,
+    Invited, Message, News, Opened, Outgoing, Page, Posted, Told, ToldChange,
+    calls::Event,
     cutter::Cutter,
     files::Lanes,
     http::{Http, LONGEST_REQUEST, Pool},
+    line::{Line, follow_calls},
     outbox::Outbox,
     shelf::Shelf,
 };
@@ -60,6 +62,12 @@ pub trait Listener: Send + Sync {
 
     /// Ce fichier part, ou arrive. `done` va de 0 à 1.
     fn progress(&self, file: String, done: f32);
+
+    /// L'appel a changé. `None` : il n'y en a plus.
+    fn call(&self, call: Option<CallNow>);
+
+    /// À faire pour l'appel, dans l'ordre.
+    fn act(&self, act: CallAct);
 }
 
 pub(crate) type Core = Client<Http, Disk>;
@@ -76,6 +84,7 @@ pub(crate) struct Inside {
     pub shelf: Shelf,
     pub outbox: Outbox,
     pub lanes: Lanes,
+    pub line: Line,
     /// Le réseau est peut-être revenu.
     pub returned: Notify,
     device_name: String,
@@ -118,7 +127,9 @@ impl Engine {
             if core.account().is_none() {
                 shelf.clear();
             }
+            let (line, errands) = Line::new();
             let inside = Arc::new(Inside {
+                line,
                 core: tokio::sync::Mutex::new(core),
                 outbox: Outbox::open(&disk)?,
                 disk,
@@ -137,6 +148,7 @@ impl Engine {
             });
             inside.publish(&*inside.core.lock().await, None, Vec::new());
             inside.shelf.tidy(&inside.outbox.files());
+            follow_calls(&inside, errands);
             RUNTIME.spawn(follow(inside.clone()));
             inside.resume();
             Ok(Arc::new(Self(inside)))
@@ -164,6 +176,7 @@ impl Engine {
         self.0.pool.renew();
         self.0.hurry();
         self.0.returned.notify_waiters();
+        self.0.call(Event::NetworkBack);
     }
 
     pub async fn account(&self) -> Option<Account> {
@@ -233,12 +246,20 @@ impl Engine {
 
     pub async fn logout(&self) -> Result<(), Failure> {
         let inside = self.0.clone();
-        finish(async move { once!(&inside, core => core.logout()) }).await
+        finish(async move {
+            inside.leave_call().await;
+            once!(&inside, core => core.logout())
+        })
+        .await
     }
 
     pub async fn delete_account(&self, password: String) -> Result<(), Failure> {
         let (inside, password) = (self.0.clone(), Zeroizing::new(password));
-        finish(async move { once!(&inside, core => core.delete_account(&password)) }).await
+        finish(async move {
+            inside.leave_call().await;
+            once!(&inside, core => core.delete_account(&password))
+        })
+        .await
     }
 
     /// Le nouveau code est dans `unconfirmed_code`.
@@ -480,6 +501,15 @@ impl Inside {
                 }
             }
         }
+        if let Some(id) = self.line.conversation() {
+            let friends =
+                |one: &Conversation| one.id == id && one.friendship == Friendship::Friends;
+            if let Ok(id) = conversation(&id)
+                && !news.conversations.iter().any(friends)
+            {
+                self.call(Event::Gone(id));
+            }
+        }
         let mut published = self.published.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(before) = published.as_ref() {
             self.let_go(before, &news);
@@ -569,9 +599,11 @@ impl Inside {
 
     /// Et oublie les fichiers des messages effacés sans qu'on l'ait appris un par un.
     async fn reread(&self, core: &mut Core, id: &ConversationId) -> Result<(), Error> {
-        core.messages(id, None).await?;
+        let last = core.messages(id, None).await?.messages;
         let conversation = id.to_string();
-        let held = self.held(&conversation);
+        let mut held = self.held(&conversation);
+        // Pas encore parti : le serveur ne le connaît pas, mais il n'est pas effacé.
+        held.retain(|held| !last.iter().any(|one| one.id == *held && one.seq.is_none()));
         if held.is_empty() {
             return Ok(());
         }
@@ -595,6 +627,8 @@ impl Inside {
             .filter(|heard| !heard.from_me && matches!(heard.signal, CallSignal::Typing));
         let typing: Vec<_> = typing.map(|heard| heard.conversation.to_string()).collect();
         self.publish(&core, None, typing);
+        drop(core);
+        self.heard(heard.into_iter().filter(|one| one.signal != CallSignal::Typing).collect());
         Ok(())
     }
 

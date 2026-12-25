@@ -14,8 +14,8 @@ use std::{
 
 use axum::{Router, extract::Request, middleware::Next};
 use messagerie_app::{
-    Content, Draft, Engine, Failure, File, FileKind, Listener, Message, News, Outgoing, Post,
-    Posted, Prepared,
+    CallAct, CallNow, Content, Draft, Engine, Failure, File, FileKind, Listener, Message, News,
+    Outgoing, Post, Posted, Prepared,
 };
 use messagerie_server::{Config, Https, Proxy, SystemClock, app};
 use tempfile::TempDir;
@@ -206,6 +206,8 @@ pub struct Screen {
     pub leaving: Mutex<Vec<Outgoing>>,
     pub posted: Mutex<Vec<Posted>>,
     pub progress: Mutex<Vec<(String, f32)>>,
+    pub call: Mutex<Option<CallNow>>,
+    pub acts: Mutex<Vec<CallAct>>,
 }
 
 impl Screen {
@@ -239,6 +241,14 @@ impl Listener for Screen {
 
     fn progress(&self, file: String, done: f32) {
         self.progress.lock().unwrap().push((file, done));
+    }
+
+    fn call(&self, call: Option<CallNow>) {
+        *self.call.lock().unwrap() = call;
+    }
+
+    fn act(&self, act: CallAct) {
+        self.acts.lock().unwrap().push(act);
     }
 }
 

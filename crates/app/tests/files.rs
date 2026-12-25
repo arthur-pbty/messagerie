@@ -7,13 +7,18 @@ use std::{fs, path::Path, sync::atomic::Ordering, time::Duration};
 
 use messagerie_app::{Draft, FileKind, ImageFormat, Post, Prepared, Settings, State, What};
 use support::{PASSWORD, Server, bytes, code, draft, post};
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
 
 const MIB: usize = 1024 * 1024;
 
 fn left_in(dir: &Path) -> Vec<String> {
     let files = fs::read_dir(dir.join("files")).unwrap();
     files.map(|file| file.unwrap().file_name().into_string().unwrap()).collect()
+}
+
+/// Un premier bloc est arrivé.
+fn begun(screen: &support::Screen) -> bool {
+    screen.progress.lock().unwrap().iter().any(|(_, done)| *done > 0.0)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -139,7 +144,10 @@ async fn a_cut_download_goes_on() {
     // La personne annule.
     server.slowness.store(80, Ordering::SeqCst);
     let asked = tom.engine.download(id.clone(), message.clone());
-    assert!(timeout(Duration::from_millis(300), asked).await.is_err());
+    tokio::select! {
+        _ = asked => panic!("déjà fini"),
+        () = tom.eventually("un premier bloc", begun) => {}
+    }
     sleep(Duration::from_millis(200)).await;
     let before = tom.screen.progress.lock().unwrap().len();
     sleep(Duration::from_millis(200)).await;
@@ -238,8 +246,12 @@ async fn a_file_leaves_with_its_message() {
 
     // Même arrivé à moitié.
     server.slowness.store(80, Ordering::SeqCst);
+    tom.screen.progress.lock().unwrap().clear();
     let asked = tom.engine.download(id.clone(), files[1].0.clone());
-    assert!(timeout(Duration::from_millis(300), asked).await.is_err());
+    tokio::select! {
+        _ = asked => panic!("déjà fini"),
+        () = tom.eventually("un premier bloc", begun) => {}
+    }
     server.slowness.store(0, Ordering::SeqCst);
     sleep(Duration::from_millis(200)).await;
     assert_eq!(left_in(dirs[1].path()).len(), 2);
