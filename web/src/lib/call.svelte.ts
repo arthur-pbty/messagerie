@@ -67,7 +67,7 @@ export class Calls {
       const { call, conversation, fromMe, signal } = heard;
       const active = this.active;
       if (active?.id === call) active.heard(heard);
-      else if (signal.kind === 'ring' && !fromMe) this.#rung({ ...heard, signal });
+      else if (signal.kind === 'ring' && !fromMe) this.rung({ ...heard, signal });
       else if (signal.kind === 'end') this.#finished.add(call);
       else if (signal.kind === 'accept' && !fromMe && this.#left.has(call)) {
         // Sa réponse a croisé notre fin.
@@ -86,7 +86,7 @@ export class Calls {
     return this.active !== null && this.active.stage !== 'ringing';
   }
 
-  #rung(ring: Ring): void {
+  rung(ring: Ring): void {
     const { call, conversation, device } = ring;
     if (this.#finished.has(call)) return;
     const active = this.active;
@@ -130,7 +130,10 @@ export class Calls {
     if (this.current !== call) return;
     // Il sonnait encore : il n'y a rien à expliquer.
     if (call.reason === 'elsewhere' || (call.incoming && !call.answered)) this.current = null;
-    else if (!call.problem) setTimeout(() => this.dismiss(call), 1_000 * OVER_SECONDS);
+    // Pourquoi il n'a pas commencé reste à lire.
+    else if (call.since !== null || !call.problem || call.problem === 'camera') {
+      setTimeout(() => this.dismiss(call), 1_000 * OVER_SECONDS);
+    }
   }
 
   networkBack(): void {
@@ -139,7 +142,8 @@ export class Calls {
 
   /** Le compte s'en va d'ici : l'appel aussi. */
   quit(): void {
-    this.current?.hangUp();
+    // Raccrocher peut laisser sonner l'appel que l'ami passait en même temps.
+    for (let call = this.active; call; call = this.active) call.hangUp();
     this.current = null;
   }
 
@@ -266,13 +270,18 @@ export class Call {
   }
 
   decline(): void {
-    if (this.stage !== 'ringing') return;
+    if (this.stage === 'ringing') this.#decline();
+  }
+
+  #decline(): void {
+    if (this.#over) return;
     this.#say({ kind: 'decline' });
     this.#finish('ended');
   }
 
   hangUp(): void {
-    if (this.stage === 'ringing') this.decline();
+    // Même pendant que le navigateur demande le micro : l'ami attend.
+    if (this.incoming && !this.answered) this.#decline();
     else this.#hangUp(this.stage === 'calling' ? 'cancelled' : 'ended');
   }
 
@@ -291,6 +300,7 @@ export class Call {
   #giveWay(ring: Ring): void {
     const media = { micro: this.#micro!, camera: this.#camera };
     [this.#micro, this.#camera] = [null, null];
+    this.#crossed = undefined;
     // Ses autres appareils sonnent encore pour celui-ci.
     if (this.#rang) this.#say({ kind: 'end' });
     this.#rang = false;
@@ -331,8 +341,10 @@ export class Call {
     if (signal.kind === 'end') {
       if (this.stage === 'interrupted') this.#finish('lost');
       else this.#finish(this.since === null ? 'cancelled' : 'ended');
-    } else if (signal.kind === 'taken' && this.#rivals.has(signal.device)) this.#finish('elsewhere');
-    else if (this.since === null) return;
+    } else if (signal.kind === 'taken' && this.incoming) {
+      // Sans avoir répondu : c'est un autre appareil, ou cette app avant d'être rouverte.
+      if (!this.answered || this.#rivals.has(signal.device)) this.#finish('elsewhere');
+    } else if (this.since === null) return;
     else if (signal.kind === 'restart' && this.incoming) void this.#rebuild(signal.sdp);
     else if (signal.kind === 'restarted' && !this.incoming) {
       // Une réponse en retard ne sert plus à rien : un autre essai suit.
@@ -368,10 +380,15 @@ export class Call {
   }
 
   async toggleMicro(): Promise<void> {
-    if (this.#over || this.#turning) return;
+    if (this.#over) return;
     if (!this.micro && this.#micro?.readyState !== 'live') {
-      // Débranché en route.
-      if (!(await this.#turn(async () => this.#takeMicro(await openMicrophone())))) return;
+      // Débranché en route. Couper, en revanche, n'attend jamais.
+      if (this.#turning) return;
+      const reopened = await this.#turn(async () => {
+        this.#takeMicro(await openMicrophone());
+        this.problem = null;
+      });
+      if (!reopened) return;
     }
     this.micro = !this.micro;
     if (this.#micro) this.#micro.enabled = this.micro;
@@ -548,6 +565,8 @@ export class Call {
     this.#peer?.close();
     if (!this.incoming && this.#rang) void this.#log(reason);
     this.#calls.over(this);
+    // Le sien attendait que le nôtre sonne : c'est à lui de sonner.
+    if (this.#crossed) this.#calls.rung(this.#crossed);
   }
 
   /** La ligne de l'appel. Seul l'appelant l'écrit : il n'y en a qu'une. */

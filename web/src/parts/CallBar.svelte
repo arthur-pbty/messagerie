@@ -9,18 +9,23 @@
     name,
     told,
     onopen,
+    onclose,
   }: {
     call: Call;
     name: string;
     /** La durée, ou ce qui se passe. */
     told: string;
     onopen: () => void;
+    /** L'appel est fini. */
+    onclose: () => void;
   } = $props();
 </script>
 
 <section aria-label={text.call.with(name)}>
   <p><strong>{name}</strong> <span>{told}</span></p>
-  {#if call.stage !== 'over'}
+  {#if call.stage === 'over'}
+    <button type="button" class="button small" onclick={onclose}>{text.call.close}</button>
+  {:else}
     <button type="button" class="button small" onclick={onopen}>{text.call.open}</button>
     <button type="button" class="hang-up" aria-label={text.call.hangUp} onclick={() => call.hangUp()}>
       <CallIcon name="hangUp" />

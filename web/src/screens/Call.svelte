@@ -47,6 +47,9 @@
     return call.problem === 'camera' ? words.noCamera : text.voice.problem[call.problem];
   });
 
+  /** Repliée en une ligne : la phrase la plus utile. */
+  const told = $derived(over && call.since === null && problem ? problem : status || time);
+
   silence();
   $effect(() => {
     if (call.stage === 'calling') return ring('outgoing');
@@ -106,8 +109,8 @@
 <audio {@attach plays(call.remote)}></audio>
 
 {#if folded}
-  <CallBar {call} {name} told={status || time} onopen={() => (folded = false)} />
-  <p role="status" class="visually-hidden">{status}</p>
+  <CallBar {call} {name} {told} onopen={() => (folded = false)} onclose={ondismiss} />
+  <p role="status" class="visually-hidden">{told === time ? '' : told}</p>
 {:else}
   <dialog class={{ pictured }} aria-label={words.with(name)} oncancel={fold} {@attach show} out:closing|global>
     <div class="scene">

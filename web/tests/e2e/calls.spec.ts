@@ -384,6 +384,10 @@ test('the call ends when the account moves to another tab', async ({ page: lea, 
   await button(tab, 'Utiliser cet onglet').click();
   await expect(calling(lea, 'Zoé')).toContainText('Appel terminé');
   await expect(zoe.getByRole('dialog')).toHaveCount(0);
+  // L'appel fini ne sonne pas dans le nouvel onglet.
+  await atHome(tab);
+  await tab.waitForTimeout(1_000);
+  await expect(ringing(tab)).toHaveCount(0);
   expect([await open(lea), await open(zoe)]).toEqual([0, 0]);
 });
 
@@ -432,4 +436,43 @@ test('the server restarts during a call', async ({ browser }) => {
     await stop();
     await rm(data, { recursive: true });
   }
+});
+
+test('removing the friend from another device ends the call', async ({
+  page: lea,
+  otherPage: zoe,
+  thirdPage: phone,
+}) => {
+  await join(lea, 'Léa');
+  const { id } = await join(zoe, 'Zoé');
+  await befriend(lea, zoe);
+  await expect(button(lea, 'Appeler')).toBeVisible();
+  await logIn(phone, id, PASSWORD);
+  await atHome(phone);
+  await talk(lea, zoe);
+  await phone.getByRole('link', { name: /Léa/ }).click();
+  await link(phone, 'Fiche').click();
+  await button(phone, 'Retirer Léa').click();
+  await menu(phone).getByRole('button', { name: 'Retirer', exact: true }).click();
+  await expect.poll(() => open(zoe)).toBe(0);
+  await expect.poll(() => open(lea)).toBe(0);
+  await expect(zoe.getByRole('dialog')).toHaveCount(0);
+});
+
+test('a folded call can be closed once over', async ({ page: lea, otherPage: zoe }) => {
+  await meet(lea, zoe);
+  await zoe.context().clearPermissions();
+  await zoe.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = () =>
+      new Promise((_, reject) => {
+        window.addEventListener('non', () => reject(new DOMException('', 'NotAllowedError')));
+      });
+  });
+  await button(zoe, 'Appeler').click();
+  await link(zoe, 'Revenir à la discussion').click();
+  await zoe.evaluate(() => window.dispatchEvent(new Event('non')));
+  const bar = zoe.getByRole('region', { name: 'Appel avec Léa' });
+  await expect(bar).toContainText("L'app n'a pas accès au micro.");
+  await bar.getByRole('button', { name: 'Fermer' }).click();
+  await expect(bar).toHaveCount(0);
 });

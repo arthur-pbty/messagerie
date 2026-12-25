@@ -124,6 +124,10 @@ export class Session {
     this.now = Date.now() / 1_000;
     for (const listener of this.#listeners) listener(news);
     this.calls.heard(news.signals);
+    // Retiré depuis un autre appareil : personne ne parle à qui n'est plus un ami.
+    const other = this.calls.current?.conversation;
+    const friends = (one: Conversation) => one.id === other && one.status === 'friends';
+    if (other !== undefined && !news.conversations.some(friends)) this.calls.quit();
     // Sans compte, c'est l'écran en cours qui décide quand entrer.
     if (!this.account) return;
     if (news.account) this.account = news.account;

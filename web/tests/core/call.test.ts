@@ -597,3 +597,107 @@ test('who hears the end of an interrupted call knows it was cut', async () => {
   await settle();
   expect([zoe.stage, zoe.call!.reason]).toEqual(['over', 'lost']);
 });
+
+test('a finished call does not ring again when the app reopens', async () => {
+  const { lea, zoe } = await talking();
+  const { id } = lea.call!;
+  zoe.call!.hangUp();
+  await settle();
+  // Le serveur garde une minute ce que Léa a dit. Son app, elle, a tout oublié.
+  const reopened = new World().phone('zoe');
+  const said: CallSignal[] = [
+    { kind: 'ring', video: false, sdp: 'sdp-1' },
+    { kind: 'taken', device: 'zoe' },
+  ];
+  reopened.calls.heard(
+    said.map((signal) => ({ conversation: ID, call: id, device: 'lea', fromMe: false, signal })),
+  );
+  expect(reopened.call).toBeNull();
+});
+
+/** Le navigateur demande l'autorisation, jusqu'à ce qu'on appelle ce qui est rendu. */
+function asking(): () => void {
+  let answer!: () => void;
+  permission.wait = new Promise((resolve) => (answer = resolve));
+  return answer;
+}
+
+test('hanging up while the browser asks for the microphone tells the friend', async () => {
+  const world = new World();
+  const [lea, zoe, tablet] = [world.phone('lea'), world.phone('zoe'), world.phone('zoe', 'b')];
+  await lea.calls.start(ID, false);
+  await settle();
+  const allow = asking();
+  void zoe.call!.answer(false);
+  await settle();
+  zoe.call!.hangUp();
+  await settle();
+  expect(zoe.said).toEqual(['decline']);
+  expect([lea.stage, lea.call!.reason, tablet.call]).toEqual(['over', 'declined', null]);
+  allow();
+  await settle();
+  expect(open()).toBe(0);
+});
+
+test("a friend's call rings if ours fails before it rings", async () => {
+  for (const how of ['refused', 'hung up'] as const) {
+    const world = new World();
+    const [lea, zoe] = [world.phone('lea'), world.phone('zoe')];
+    await lea.calls.start(ID, false);
+    const allow = asking();
+    void zoe.calls.start(ID, false);
+    await settle();
+    expect(zoe.call!.incoming).toBe(false);
+    if (how === 'refused') permission.audio = 'NotAllowedError';
+    else zoe.call!.hangUp();
+    allow();
+    await settle();
+    expect(zoe.call).toMatchObject({ stage: 'ringing', incoming: true });
+    permission.audio = null;
+    void zoe.call!.answer(false);
+    await settle();
+    expect([lea.stage, zoe.stage]).toEqual(['talking', 'talking']);
+    lea.call!.hangUp();
+    await settle();
+  }
+});
+
+test('leaving the account with a crossed call leaves nothing ringing', async () => {
+  const world = new World();
+  const [lea, zoe] = [world.phone('lea'), world.phone('zoe')];
+  await lea.calls.start(ID, false);
+  asking();
+  void zoe.calls.start(ID, false);
+  await settle();
+  zoe.calls.quit();
+  await settle();
+  expect(zoe.call).toBeNull();
+});
+
+test('mute works while the camera is starting', async () => {
+  const { lea, zoe } = await talking();
+  const allow = asking();
+  void lea.call!.toggleCamera();
+  void lea.call!.toggleMicro();
+  await settle();
+  expect([lea.call!.micro, zoe.call!.friend.micro, FakePeer.all[0]!.micro]).toEqual([false, false, null]);
+  allow();
+  await settle();
+  expect([lea.call!.micro, lea.call!.camera]).toEqual([false, true]);
+});
+
+test('a problem solved is no longer shown, and the end closes by itself', async () => {
+  const { lea, zoe } = await talking();
+  tracks[0]!.onended!(new Event('ended'));
+  tracks[0]!.stop();
+  await settle();
+  expect([lea.call!.micro, lea.call!.problem]).toEqual([false, 'busy']);
+  await lea.call!.toggleMicro();
+  expect([lea.call!.micro, lea.call!.problem]).toEqual([true, null]);
+  permission.video = 'NotAllowedError';
+  await lea.call!.toggleCamera();
+  expect(lea.call!.problem).toBe('camera');
+  zoe.call!.hangUp();
+  await seconds(5);
+  expect(lea.call).toBeNull();
+});

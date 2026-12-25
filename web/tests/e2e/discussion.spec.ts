@@ -352,7 +352,8 @@ test('closing a menu gives the keyboard back', async ({ page, otherPage }) => {
   await field(page, 'Ton message').focus();
   await act(page, 'coucou', 'Supprimer');
   await choice(page, 'Annuler').click();
-  await expect(menu(page)).toHaveCount(0);
+  // Cachée d'abord, retirée juste après : personne ne tape entre les deux.
+  await expect(page.locator('dialog')).toHaveCount(0);
   await expect(field(page, 'Ton message')).toBeFocused();
   await page.keyboard.type('la suite');
   await expect(field(page, 'Ton message')).toHaveValue('la suite');
