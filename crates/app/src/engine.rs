@@ -16,7 +16,7 @@ use messagerie_proto::{ConversationId, MessageId};
 use tokio::{
     pin,
     runtime::{Builder, Runtime},
-    sync::{MutexGuard, Notify},
+    sync::{MutexGuard, Notify, watch},
     time::sleep,
 };
 use tokio_util::sync::CancellationToken;
@@ -91,7 +91,11 @@ pub(crate) struct Inside {
     pub listener: Arc<dyn Listener>,
     online: AtomicBool,
     /// L'app est à l'écran.
-    active: AtomicBool,
+    pub active: AtomicBool,
+    /// Réveillée app fermée, elle guette un court instant.
+    pub awake: AtomicBool,
+    /// Combien d'échanges complets avec le serveur.
+    pub turns: watch::Sender<u64>,
     /// L'attente en cours : d'une nouveauté, d'un compte, ou du prochain essai.
     pause: Mutex<CancellationToken>,
     pub closed: CancellationToken,
@@ -142,6 +146,8 @@ impl Engine {
                 listener,
                 online: AtomicBool::new(true),
                 active: AtomicBool::new(false),
+                awake: AtomicBool::new(false),
+                turns: watch::Sender::default(),
                 pause: Mutex::default(),
                 closed: CancellationToken::new(),
                 published: Mutex::default(),
@@ -632,9 +638,9 @@ impl Inside {
         Ok(())
     }
 
-    /// Il faut guetter les nouveautés : l'app est à l'écran, ou en appel.
+    /// Il faut guetter les nouveautés : l'app est à l'écran, en appel, ou réveillée.
     fn follows(&self) -> bool {
-        self.active.load(Ordering::SeqCst) || self.line.busy()
+        self.active.load(Ordering::SeqCst) || self.awake.load(Ordering::SeqCst) || self.line.busy()
     }
 
     /// Attend une nouveauté. Rend `true` si un signal attend.
@@ -668,6 +674,7 @@ impl Inside {
             more = self.step(false, stale).await?;
         }
         self.keep(stale).await?;
+        self.turns.send_modify(|turns| *turns += 1);
         self.wait(pause).await
     }
 }

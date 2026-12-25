@@ -4,6 +4,7 @@
 
 #[macro_use]
 mod turns;
+mod wake;
 
 mod actions;
 mod calls;
