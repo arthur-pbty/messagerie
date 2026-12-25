@@ -1,0 +1,264 @@
+package fr.arthurp.messagerie
+
+import android.content.Intent
+import android.net.Uri
+import android.util.Log
+import android.view.WindowManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.swipeDown
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import fr.arthurp.messagerie.engine.Engine
+import fr.arthurp.messagerie.engine.Listener
+import fr.arthurp.messagerie.engine.News
+import fr.arthurp.messagerie.engine.Opened
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.runBlocking
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+
+const val PASSWORD = "trois petits pois verts"
+private const val LONGEST = 20_000L
+private val folders = AtomicInteger()
+
+private val arguments get() = InstrumentationRegistry.getArguments()
+private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as App
+
+/** L'adresse du serveur d'essai, sur l'ordinateur. */
+private val server get() = arguments.getString("server") ?: "http://10.0.2.2:8499"
+
+private fun folder(): File =
+    File(app.cacheDir, "essai-${android.os.Process.myPid()}-${folders.getAndIncrement()}").apply { mkdirs() }
+
+/** L'app, sur un téléphone neuf, et les doigts de la personne. */
+class Phone : ExternalResource() {
+    private val compose = createEmptyComposeRule()
+    val rule: TestRule = RuleChain.outerRule(compose).around(this)
+    private val dir = folder()
+    private var activity: ActivityScenario<MainActivity>? = null
+    val session get() = app.session
+
+    override fun before() = start()
+
+    override fun after() {
+        activity?.close()
+        onMain { app.session.close() }
+    }
+
+    fun start(link: String? = null) {
+        activity?.close()
+        onMain {
+            app.session.close()
+            app.session = Session(app, dir, server, Vault(dir, "essai")).apply { open() }
+        }
+        val intent = Intent(app, MainActivity::class.java)
+        if (link != null) intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse(link))
+        activity = ActivityScenario.launch(intent)
+    }
+
+    /** La personne range son téléphone, puis le ressort. */
+    fun leave() {
+        val _ = activity!!.moveToState(Lifecycle.State.CREATED)
+    }
+
+    fun comeBack() {
+        val _ = activity!!.moveToState(Lifecycle.State.RESUMED)
+    }
+
+    fun onMain(work: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(work)
+
+    fun activity(work: (MainActivity) -> Unit) = activity!!.onActivity(work)
+
+    fun until(what: String, seen: () -> Boolean) = try {
+        compose.waitUntil(what, LONGEST) { seen() }
+    } catch (_: ComposeTimeoutException) {
+        val roots = compose.onAllNodes(isRoot())
+        val shown = roots.fetchSemanticsNodes().indices.map { roots[it].printToString(Int.MAX_VALUE) }
+        throw AssertionError("jamais vu : $what. À l'écran :\n${shown.joinToString("\n")}")
+    }
+
+    private fun find(matcher: SemanticsMatcher): SemanticsNodeInteraction {
+        until(matcher.description) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        // Pendant le passage d'un écran à l'autre, l'ancien est encore là.
+        until("un seul ${matcher.description}") { compose.onAllNodes(matcher).fetchSemanticsNodes().size == 1 }
+        return compose.onNode(matcher)
+    }
+
+    fun sees(text: String) {
+        find(hasText(text, substring = true))
+    }
+
+    fun seesNot(text: String) = until("plus de « $text »") {
+        compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isEmpty()
+    }
+
+    /** Touche ce qui porte ce texte ou ce nom. */
+    fun tap(name: String) {
+        val clicks = SemanticsMatcher("« $name », à toucher") {
+            it.config.contains(SemanticsActions.OnClick) && !it.config.contains(SemanticsProperties.Disabled) &&
+                (it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == name } == true ||
+                    it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(name) == true)
+        }
+        val button = find(clicks)
+        val _ = runCatching { button.performScrollTo() }
+        button.performClick()
+    }
+
+    /** Dans une fenêtre de confirmation, dont le bouton porte le même nom que celui d'avant. */
+    fun tapInDialog(name: String) {
+        find(hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick) and hasAnyAncestor(isDialog()))
+            .performClick()
+    }
+
+    /** Touche une ligne qui contient ce texte, parmi d'autres. */
+    fun tapText(text: String) {
+        find(hasAnyDescendant(hasText(text)) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick) or
+            (hasText(text) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))).performClick()
+    }
+
+    /** Ne défile pas : ce doit être touchable tout de suite. */
+    fun tapWithinScreen(name: String) {
+        find(hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
+            .assertIsDisplayed().performClick()
+    }
+
+    fun seesNamed(name: String) {
+        find(hasContentDescription(name, substring = true))
+    }
+
+    fun value(field: String): String = find(hasContentDescription(field) and SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
+        .fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    fun scrollUpTo(list: String, text: String) {
+        val found = find(hasContentDescription(list))
+        until("« $text » plus haut") {
+            found.performTouchInput { swipeDown(durationMillis = 60) }
+            compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    fun follow(link: String) = activity {
+        it.startActivity(Intent(it, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.parse(link)))
+    }
+
+    /** Une image de l'écran, pour la regarder. Les écrans secrets sont noirs. */
+    fun picture(name: String) {
+        compose.waitForIdle()
+        Thread.sleep(700)
+        val picture = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        File(app.getExternalFilesDir(null), "$name.png").outputStream().use {
+            check(picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+        }
+    }
+
+    fun night(on: Boolean) = shell("cmd uimode night ${if (on) "yes" else "no"}")
+
+    /** Montre aussi les écrans secrets sur les images. */
+    fun unveil() = activity { it.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+
+    fun isSecret(): Boolean {
+        var secret = false
+        activity { secret = it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }
+        return secret
+    }
+
+    fun withLargeLetters(work: () -> Unit) {
+        shell("settings put system font_scale 2.0")
+        try {
+            until("lettres agrandies") {
+                var scale = 1f
+                activity { scale = it.resources.configuration.fontScale }
+                scale > 1.9f
+            }
+            work()
+        } finally {
+            shell("settings put system font_scale 1.0")
+        }
+    }
+
+    private fun shell(command: String) {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).use {
+            val _ = android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+        }
+    }
+
+    fun write(field: String, text: String) {
+        val found = find(hasContentDescription(field) and hasSetTextAction())
+        val _ = runCatching { found.performScrollTo() }
+        found.performTextReplacement(text)
+    }
+
+    fun isEnabled(button: String): Boolean =
+        !find(hasText(button) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
+            .fetchSemanticsNode().config.contains(SemanticsProperties.Disabled)
+
+    /** Crée un compte et rend son ID. */
+    fun signUp(name: String): String {
+        tap("Créer un compte")
+        write("Ton nom", name)
+        write("Mot de passe", PASSWORD)
+        tap("Créer mon compte")
+        sees("Note ton ID et ton code de secours")
+        tap("J'ai noté mon ID et mon code de secours")
+        tap("Continuer")
+        return session.account!!.id
+    }
+}
+
+/** Un ami, avec son propre appareil. */
+class Friend(name: String, password: String = PASSWORD) : Listener {
+    @Volatile
+    private var last: News? = null
+    val engine: Engine = runBlocking { Engine.open(folder().path, ByteArray(32), server, "Ami", this@Friend) }
+    val id: String = runBlocking {
+        engine.setActive(true)
+        engine.register(name, password).id.also { engine.confirmCode() }
+    }
+
+    override fun news(news: News) {
+        last = news
+        Log.d("essai", "$news")
+    }
+
+    fun link(): String = runBlocking { "https://messagerie.arthurp.fr/#ami/${engine.invite().secret}" }
+
+    /** Accepte ce lien et rend l'ID de la discussion. */
+    fun accept(link: String): String = runBlocking {
+        check(engine.openInvitation(link.substringAfter("#ami/")) is Opened.Invited)
+        engine.acceptInvitation()
+    }
+
+    fun send(text: String) = runBlocking { engine.send(last!!.conversations.first().id, text, null) }
+
+    fun until(seen: (News) -> Boolean) {
+        val end = System.currentTimeMillis() + LONGEST
+        while (last?.let(seen) != true) {
+            check(System.currentTimeMillis() < end) { "l'ami ne voit rien de tel : $last" }
+            Thread.sleep(50)
+        }
+    }
+
+    fun receives(text: String) = until { it.conversations.first().last?.text == text }
+}

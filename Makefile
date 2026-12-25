@@ -1,6 +1,11 @@
 WASM_BINDGEN := 0.2.130
 
-.PHONY: build dev help relay setup test wasm
+CARGO_NDK := 4.1.2
+
+export ANDROID_HOME ?= $(HOME)/Android/Sdk
+export ANDROID_NDK_HOME ?= $(ANDROID_HOME)/ndk/30.0.16248370
+
+.PHONY: android android-engine android-test build dev help relay setup test wasm
 
 help: ## Affiche cette aide
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -43,6 +48,25 @@ target/relay/usr/bin/turnserver: web/tests/relay.sha256
 	cd target/relay/paquets && sha256sum --check --quiet ../../../$<
 	for file in $$(cut -d' ' -f3 $<); do tar --extract --file target/relay/paquets/$$file --directory target/relay usr || exit 1; done
 	touch $@
+
+.tools/cargo-ndk-$(CARGO_NDK):
+	cargo install cargo-ndk --version $(CARGO_NDK) --locked --force --root .tools
+	touch $@
+
+# ABIS=x86_64 suffit au téléphone virtuel.
+ABIS := arm64-v8a armeabi-v7a x86_64
+
+android-engine: .tools/cargo-ndk-$(CARGO_NDK)
+	PATH="$(CURDIR)/.tools/bin:$$PATH" cargo ndk $(addprefix --target ,$(ABIS)) --platform 26 \
+		--output-dir target/android/jni build --package messagerie-app --profile app
+	cargo run --quiet --package uniffi-bindgen -- generate --language kotlin --no-format \
+		--out-dir target/android/kotlin src:messagerie-app
+
+android: android-engine ## Construit l'app Android
+	mise exec -- android/gradlew --project-dir android assembleRelease
+
+android-test: ## Vérifie l'app Android, sur un téléphone virtuel
+	mise exec -- android/tests.sh
 
 test: wasm web/node_modules ## Vérifie la mise en forme, le code et tous les tests
 	cargo fmt --all --check

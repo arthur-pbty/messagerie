@@ -1,0 +1,379 @@
+package fr.arthurp.messagerie
+
+import android.content.Context
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import fr.arthurp.messagerie.engine.Account
+import fr.arthurp.messagerie.engine.Conversation
+import fr.arthurp.messagerie.engine.Engine
+import fr.arthurp.messagerie.engine.Failure
+import fr.arthurp.messagerie.engine.Friendship
+import fr.arthurp.messagerie.engine.Invited
+import fr.arthurp.messagerie.engine.Listener
+import fr.arthurp.messagerie.engine.News
+import fr.arthurp.messagerie.engine.Opened
+import fr.arthurp.messagerie.engine.Page
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Un lien d'ami reçu. */
+sealed interface Invitation {
+    data object Opening : Invitation
+
+    data class Open(val from: Invited, val error: String? = null) : Invitation
+
+    data class Failed(val secret: String, val error: String) : Invitation
+}
+
+/** Une phrase à montrer en haut de l'écran, une fois. */
+data class Notice(val text: Int, val argument: String? = null)
+
+/** L'app ouverte : ce que les écrans montrent, et ce qu'ils demandent. Sur le fil principal. */
+class Session(
+    private val context: Context,
+    private val dir: File,
+    private val server: String,
+    private val vault: Vault = Vault(dir),
+) {
+    enum class Stage { Opening, Ready, Unavailable }
+
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    var stage by mutableStateOf(Stage.Opening)
+        private set
+    var account by mutableStateOf<Account?>(null)
+        private set
+    var conversations by mutableStateOf<List<Conversation>>(emptyList())
+        private set
+    var online by mutableStateOf(true)
+        private set
+
+    /** Les discussions où l'ami est en train d'écrire. */
+    val typing = mutableStateMapOf<String, Job>()
+
+    var invitation by mutableStateOf<Invitation?>(null)
+        private set
+    var accepting by mutableStateOf(false)
+        private set
+    var notice by mutableStateOf<Notice?>(null)
+
+    /** Un formulaire attend sa réponse. */
+    var busy by mutableStateOf(false)
+        private set
+
+    /** Les écrans ouverts, le dernier au-dessus. Le premier dépend du compte. */
+    val screens = mutableStateListOf<Screen>(Screen.Welcome)
+
+    /** Les messages commencés, par discussion. */
+    val drafts = mutableMapOf<String, TextFieldState>()
+
+    private var engine: Engine? = null
+    private var active = false
+    private val listeners = mutableSetOf<(News) -> Unit>()
+
+    /** Déconnexion demandée ici : elle n'est pas une surprise. */
+    private var leaving = false
+    private var linked: String? = null
+    private val told = mutableMapOf<String, Long>()
+
+    fun open() {
+        stage = Stage.Opening
+        scope.launch {
+            try {
+                start()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                stage = Stage.Unavailable
+            }
+        }
+    }
+
+    private suspend fun start() {
+        val main = Handler(Looper.getMainLooper())
+        // Dans l'ordre où le moteur les dit. Ses réponses, elles, peuvent passer devant.
+        val listener = object : Listener {
+            override fun news(news: News) {
+                main.post { heard(news) }
+            }
+        }
+        val key = withContext(Dispatchers.IO) { vault.key() }
+        val opened = Engine.open(dir.path, key, server, deviceName(), listener)
+        key.fill(0)
+        engine = opened
+        opened.setActive(active)
+        val kept = opened.pendingInvitation()
+        val secret = linked
+        invitation = kept?.let { Invitation.Open(it) }
+        if ((account == null) != (screens.first() == Screen.Welcome)) home()
+        stage = Stage.Ready
+        forgetGone()
+        if (secret != null) openLink(secret) else if (kept != null) reopen(kept)
+    }
+
+    /** Pour les essais : une app qu'on ferme ne garde rien en marche. */
+    fun close() {
+        scope.cancel()
+        engine?.destroy()
+        engine = null
+    }
+
+    fun setActive(active: Boolean) {
+        this.active = active
+        engine?.setActive(active)
+    }
+
+    fun networkChanged() {
+        engine?.networkChanged()
+    }
+
+    fun listen(listener: (News) -> Unit): () -> Unit {
+        listeners += listener
+        return { listeners -= listener }
+    }
+
+    private fun heard(news: News) {
+        conversations = news.conversations
+        online = news.online
+        news.typing.forEach(::showTyping)
+        // Ce qu'il écrivait est arrivé.
+        news.messages.forEach { if (!it.message.fromMe) hideTyping(it.conversation) }
+        val before = account
+        account = news.account
+        if (stage == Stage.Ready) {
+            if (before == null && news.account != null) entered()
+            if (before != null && news.account == null) left()
+        }
+        listeners.toList().forEach { it(news) }
+        if (stage == Stage.Ready) forgetGone()
+    }
+
+    /** Ferme les écrans des discussions retirées, d'ici ou d'un autre appareil. */
+    private fun forgetGone() {
+        val open = conversations.map { it.id }
+        screens.removeAll { it is Screen.OfFriend && it.id !in open }
+    }
+
+    private fun entered() {
+        val open = invitation is Invitation.Open
+        home()
+        if (open) {
+            screens += Screen.Invited
+            accept(joining = true)
+        }
+    }
+
+    private fun left() {
+        drafts.clear()
+        typing.values.forEach { it.cancel() }
+        typing.clear()
+        told.clear()
+        home()
+        if (!leaving) {
+            screens += Screen.Login
+            notice = Notice(R.string.error_session_revoked)
+        }
+        leaving = false
+    }
+
+    /** Ferme tout, sauf le premier écran. */
+    fun home() {
+        screens.clear()
+        screens += if (account == null) Screen.Welcome else Screen.Conversations
+    }
+
+    fun go(screen: Screen) {
+        notice = null
+        if (screens.last() != screen) screens += screen
+    }
+
+    fun back() {
+        notice = null
+        if (screens.size > 1) screens.removeAt(screens.lastIndex)
+    }
+
+    fun openConversation(id: String) {
+        home()
+        screens += Screen.Conversation(id)
+    }
+
+    /** Ce que fait un formulaire. Rend le code de l'erreur, s'il y en a une. */
+    suspend fun submit(work: suspend Engine.() -> Unit): String? {
+        if (busy) return null
+        busy = true
+        return try {
+            attempt(work)
+        } finally {
+            busy = false
+        }
+    }
+
+    /** Fait ce travail et rend le code de l'erreur, s'il y en a une. */
+    suspend fun attempt(work: suspend Engine.() -> Unit): String? = try {
+        (engine ?: throw Failure.Refused("server")).work()
+        null
+    } catch (failure: Failure.Refused) {
+        failure.code
+    }
+
+    /** Une page de messages. Lance `Failure.Refused` si elle n'a pas pu être lue. */
+    suspend fun messages(id: String, before: Long?): Page =
+        (engine ?: throw Failure.Refused("server")).messages(id, before)
+
+    /**
+     * Le compte va disparaître de cet appareil, et la personne l'a voulu. La réponse
+     * peut passer devant la nouvelle : c'est `left` qui clôt un départ réussi.
+     */
+    suspend fun leaving(work: suspend () -> Unit) {
+        leaving = true
+        try {
+            work()
+        } catch (error: Throwable) {
+            leaving = false
+            throw error
+        }
+    }
+
+    /** Un lien ouvert depuis une autre app. */
+    fun openLink(secret: String) {
+        // Avant l'ouverture, ou pendant que la personne note son code.
+        if (stage != Stage.Ready) {
+            linked = secret
+            return
+        }
+        linked = null
+        invitation = Invitation.Opening
+        go(Screen.Invited)
+        scope.launch {
+            val error = attempt {
+                when (val opened = openInvitation(secret)) {
+                    is Opened.Invited -> invitation = Invitation.Open(opened.from)
+                    is Opened.AlreadyFriends -> {
+                        closeInvitation(opened.conversation)
+                        notice = Notice(R.string.error_already_friends)
+                    }
+                }
+            }
+            if (error != null) invitation = Invitation.Failed(secret, error)
+        }
+    }
+
+    /** Au lancement, un lien gardé qui ne marche plus est oublié sans rien dire. */
+    private fun reopen(kept: Invited) {
+        val before = invitation
+        scope.launch {
+            var opened: Opened? = null
+            val error = attempt { opened = openInvitation(kept.secret) }
+            // La personne a déjà répondu.
+            if (invitation != before) return@launch
+            when (val found = opened) {
+                is Opened.AlreadyFriends -> closeInvitation(found.conversation)
+                is Opened.Invited -> if (screens.size == 1) go(Screen.Invited)
+                null -> if (isGone(error)) refuse()
+            }
+        }
+    }
+
+    /** `joining` : la personne vient d'ouvrir son compte pour cela. */
+    fun accept(joining: Boolean = false) {
+        val from = (invitation as? Invitation.Open)?.from ?: return
+        if (accepting) return
+        accepting = true
+        scope.launch {
+            val error = attempt { closeInvitation(acceptInvitation()) }
+            accepting = false
+            when {
+                error == null -> {}
+                joining && error == "expired_invitation" -> {
+                    closeInvitation(null)
+                    notice = Notice(R.string.invited_too_late, from.name)
+                }
+                isGone(error) -> invitation = Invitation.Failed(from.secret, error)
+                else -> invitation = Invitation.Open(from, error)
+            }
+        }
+    }
+
+    /** Le lien reste valable : il peut être rouvert plus tard. */
+    fun refuse() {
+        closeInvitation(null)
+        scope.launch { attempt { forgetInvitation() } }
+    }
+
+    private fun closeInvitation(conversation: String?) {
+        invitation = null
+        // Ailleurs, la personne fait déjà autre chose.
+        val here = screens.last() == Screen.Invited
+        screens.removeAll { it == Screen.Invited }
+        if (screens.isEmpty()) home()
+        if (here && conversation != null) openConversation(conversation)
+    }
+
+    /** À appeler à chaque touche. */
+    fun wrote(id: String) {
+        val now = System.nanoTime() / 1_000_000
+        if (now - (told[id] ?: -TOLD_EVERY) < TOLD_EVERY) return
+        told[id] = now
+        scope.launch { attempt { typing(id) } }
+    }
+
+    /** Le message est parti : la suite est un nouveau message. */
+    fun sent(id: String) {
+        told -= id
+    }
+
+    private fun showTyping(id: String) {
+        typing[id]?.cancel()
+        typing[id] = scope.launch {
+            delay(TYPING_SHOWN)
+            typing -= id
+        }
+    }
+
+    private fun hideTyping(id: String) {
+        typing.remove(id)?.cancel()
+    }
+
+    /** Celui que la personne a donné à son téléphone, ou son modèle. */
+    private fun deviceName(): String {
+        val given = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
+        return given?.takeIf(String::isNotBlank)
+            ?: "${Build.MANUFACTURER.replaceFirstChar(Char::uppercase)} ${Build.MODEL}"
+    }
+
+    private companion object {
+        /** Le temps qu'on montre « Écrit… » sans nouveau signe de l'ami, en millisecondes. */
+        const val TYPING_SHOWN = 6_000L
+
+        /** Moins que ce temps : tant qu'on écrit, l'ami le voit sans interruption. */
+        const val TOLD_EVERY = 4_000L
+    }
+}
+
+/** Réessayer n'y changera rien. */
+fun isGone(error: String?): Boolean = error == "expired_invitation" || error == "own_invitation"
+
+/** Le nom sous lequel la personne connaît son ami. */
+val Conversation.shownName: String get() = nickname ?: name
+
+val Conversation.friends: Boolean get() = friendship == Friendship.FRIENDS
+
+/** `true` si un autre ami est affiché sous le même nom : il faut aussi son ID. */
+fun Conversation.isAmbiguous(all: List<Conversation>): Boolean =
+    all.any { it.id != id && it.shownName == shownName }
