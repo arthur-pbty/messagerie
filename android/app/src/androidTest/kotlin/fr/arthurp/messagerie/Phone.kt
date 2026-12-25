@@ -200,6 +200,17 @@ class Phone : ExternalResource() {
         button.performClick()
     }
 
+    fun openAccount() {
+        tap("Mon compte")
+        seesAccount()
+    }
+
+    /** Toute la page : ce que le serveur répond l'allonge, et pousse les boutons hors de l'écran. */
+    fun seesAccount() {
+        val _ = find(hasText("Cet appareil"))
+        sees("Tes photos et fichiers prennent")
+    }
+
     /** Attend qu'il ne bouge plus : le clavier s'ouvre peut-être, et le doigt tomberait à côté. */
     private fun settled(matcher: SemanticsMatcher) {
         var before: Any? = null
@@ -340,6 +351,13 @@ class Phone : ExternalResource() {
         } finally {
             shell("cmd connectivity airplane-mode disable")
         }
+    }
+
+    /** Google peut le réveiller. Après une coupure, ce lien revient en deux fois. */
+    fun reachable() = away("un lien stable avec Google") {
+        val link = told("dumpsys activity service com.google.android.gms/.gcm.GcmService")
+        val since = Regex("connectTime=(\\d+):(\\d+)").find(link)?.destructured
+        since != null && "connected=" in link && since.let { (minutes, seconds) -> 60 * minutes.toInt() + seconds.toInt() >= 8 }
     }
 
     /** Écran éteint, et un code pour le rouvrir. */

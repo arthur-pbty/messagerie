@@ -155,7 +155,7 @@ class MessagesTest {
         phone.sees(", éphémère")
 
         phone.tap("Retour")
-        phone.tap("Mon compte")
+        phone.openAccount()
         phone.tap("Montrer quand je lis et quand j'écris")
         phone.tap("7\u00A0jours")
         phone.tap("Appliquer")

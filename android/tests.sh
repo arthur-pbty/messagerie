@@ -37,10 +37,12 @@ cp android/other-code.png "$camera"
 if ! "$adb" get-state >/dev/null 2>&1; then
 	"$ANDROID_HOME/emulator/emulator" -avd messagerie -no-window -no-audio -no-boot-anim \
 		-camera-back "imagefile:$camera" -camera-front emulated \
-		-gpu swiftshader_indirect -no-metrics >target/android/emulator.log 2>&1 &
+		-gpu swiftshader_indirect -no-metrics -no-snapshot-save >target/android/emulator.log 2>&1 &
 	emulator=$!
 	timeout 180 "$adb" wait-for-device shell \
 		'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
+	# Il repart d'une image de sa mémoire, et croit tenir encore le lien d'alors avec Google.
+	"$adb" shell 'cmd connectivity airplane-mode enable; sleep 3; cmd connectivity airplane-mode disable'
 fi
 
 android/gradlew --project-dir android --quiet testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest

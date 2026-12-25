@@ -105,7 +105,7 @@ class ArrivalsTest {
     @Test
     fun a_scanned_device_enters_this_account_once() {
         val id = phone.signUp("Léa")
-        phone.tap("Mon compte")
+        phone.openAccount()
         openScanner()
         val new = Visitor()
         val waiting = runBlocking { new.engine.arrive() }
@@ -135,7 +135,7 @@ class ArrivalsTest {
     @Test
     fun the_link_of_a_friend_opens_and_other_codes_do_nothing() {
         phone.signUp("Léa")
-        phone.tap("Mon compte")
+        phone.openAccount()
         openScanner()
         for (other in listOf("https://example.org", "https://example.org/#ami/abc", "messagerie-appareil-1 abc", "")) assertFalse(other, scanned(other))
         phone.seesNamed("Image de la caméra")
@@ -150,7 +150,7 @@ class ArrivalsTest {
     @Test
     fun the_camera_reads_codes_and_closes_with_the_screen() {
         phone.signUp("Léa")
-        phone.tap("Mon compte")
+        phone.openAccount()
         openScanner()
         phone.sees("Ce n'est pas le bon code.")
         assertEquals(1, busy.size)
@@ -169,7 +169,7 @@ class ArrivalsTest {
     @Test
     fun a_hesitating_person_leaves_no_camera_open() {
         phone.signUp("Léa")
-        phone.tap("Mon compte")
+        phone.openAccount()
         repeat(4) {
             phone.sees("Cet appareil")
             phone.onMain { phone.session.go(Screen.Scan) }
@@ -188,7 +188,7 @@ class ArrivalsTest {
     fun a_call_takes_the_camera_first() {
         val tom = phone.with("Tom")
         phone.tap("Retour")
-        phone.tap("Mon compte")
+        phone.openAccount()
         openScanner()
         phone.until("la caméra ouverte") { busy.isNotEmpty() }
         tom.does { call(it, false) }

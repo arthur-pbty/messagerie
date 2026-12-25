@@ -30,7 +30,7 @@ class SiteTest {
     @Test
     fun the_app_lets_the_site_in() {
         phone.signUp("Léa")
-        phone.tap("Mon compte")
+        phone.openAccount()
         phone.tap("Connecter un appareil")
         phone.sees("«\u00A0Chrome sur Linux\u00A0» pourra lire tes messages")
         phone.write("Mot de passe", PASSWORD)

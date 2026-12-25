@@ -48,8 +48,7 @@ class AccountTest {
     @Test
     fun leavesAndComesBack() {
         val id = phone.signUp("Léa")
-        phone.tap("Mon compte")
-        phone.sees("Cet appareil")
+        phone.openAccount()
         phone.tap("Se déconnecter")
         phone.sees("Pour revenir, il te faudra ton ID, $id, et ton mot de passe.")
         phone.tap("Rester connecté")
@@ -77,13 +76,14 @@ class AccountTest {
         phone.tap("J'ai noté mon ID et mon code de secours")
         phone.tap("Continuer")
 
-        phone.tap("Mon compte")
+        phone.openAccount()
         phone.tap("Changer de mot de passe")
         phone.write("Ton code de secours", code.lowercase())
         phone.write("Nouveau mot de passe", "quatre grands choux rouges")
         phone.tap("Changer mon mot de passe")
         phone.sees("Ton mot de passe est changé")
 
+        phone.seesAccount()
         phone.tap("Refaire mon code de secours")
         phone.write("Mot de passe", "quatre grands choux rouges")
         phone.tap("Faire un nouveau code")
@@ -92,6 +92,7 @@ class AccountTest {
         phone.tap("J'ai noté mon ID et mon code de secours")
         phone.tap("Continuer")
 
+        phone.seesAccount()
         phone.tap("Supprimer mon compte")
         phone.write("Mot de passe", PASSWORD)
         phone.tap("Supprimer mon compte")

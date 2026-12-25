@@ -43,4 +43,4 @@ scanne, demande le mot de passe, et le nouvel appareil est connecté. Ni ID ni m
 - [x] 3. Site : « Me connecter avec mon téléphone » sur l'écran de connexion.
 - [x] 4. Android, nouvel appareil : le même écran.
 - [x] 5. Android, téléphone : scanner, avertissement, mot de passe.
-- [ ] 6. Essai app ↔ site, relecture, décisions, fusion locale.
+- [x] 6. Essai app ↔ site, relecture, décisions, fusion locale.

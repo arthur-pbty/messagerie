@@ -47,6 +47,7 @@ class AlertsTest {
         val tom = phone.with("Tom")
         phone.onMain { phone.session.back() }
         phone.sees("Être prévenu quand un ami")
+        phone.reachable()
         phone.tap("Me prévenir sur cet appareil")
         phone.seesNot("Être prévenu quand un ami")
         assertEquals(Alerts.State.On, phone.session.alerts.state)
@@ -207,7 +208,7 @@ class AlertsTest {
     fun nothing_shows_once_turned_off() {
         val tom = warned()
         phone.comeBack()
-        phone.tap("Mon compte")
+        phone.openAccount()
         phone.tap("Ne plus me prévenir")
         phone.sees("Même si l'app est fermée")
         phone.leave()
