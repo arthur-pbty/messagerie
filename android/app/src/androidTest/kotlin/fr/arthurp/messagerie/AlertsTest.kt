@@ -70,6 +70,23 @@ class AlertsTest {
     }
 
     @Test
+    fun a_message_shows_when_the_app_has_to_start_for_it() {
+        val tom = warned()
+        tom.send("Zéro")
+        phone.away("la première") { texts() == listOf("Zéro") }
+        phone.reborn {
+            tom.send("Un")
+            tom.send("Deux")
+        }
+        phone.away("les deux", { texts() }) { texts() == listOf("Un", "Deux") }
+        // Ce qui est déjà annoncé ne l'est pas une deuxième fois.
+        val first = shown(Notification.CATEGORY_MESSAGE)!!.postTime
+        phone.reborn {}
+        Thread.sleep(4_000)
+        assertEquals(first, shown(Notification.CATEGORY_MESSAGE)!!.postTime)
+    }
+
+    @Test
     fun a_call_rings_while_the_app_is_away_and_can_be_declined() {
         val tom = warned()
         tom.does { call(it, false) }
@@ -107,6 +124,29 @@ class AlertsTest {
         // Hors du verrou, la personne rouvre l'app d'elle-même.
         phone.shell("am start -n ${app.packageName}/fr.arthurp.messagerie.MainActivity")
         phone.sees("Mon compte")
+    }
+
+    @Test
+    fun a_locked_phone_talks_without_showing_the_conversations() {
+        val tom = warned()
+        phone.locked {
+            tom.does { call(it, false) }
+            phone.away("l'appel") { shown(Notification.CATEGORY_CALL) != null }
+            phone.sees("Tom t'appelle")
+            // Sans elle, les discussions seraient derrière.
+            assertFalse(phone.session.calls.visible)
+            phone.tap("Répondre")
+            tom.untilCall("la parole") { it?.stage == Stage.TALKING && it.friendMicro }
+            phone.tap("Revenir à la discussion")
+            Thread.sleep(2_000)
+            assertFalse("le code d'abord", phone.session.calls.visible)
+            phone.shell("input keyevent KEYCODE_BACK")
+            phone.away("l'appel de nouveau") { !phone.session.calls.folded }
+            tom.does { hangUp() }
+            phone.away("l'écran d'appel fermé") { phone.session.calls.now == null }
+        }
+        phone.shell("am start -n ${app.packageName}/fr.arthurp.messagerie.MainActivity")
+        phone.sees("Tom")
     }
 
     @Test

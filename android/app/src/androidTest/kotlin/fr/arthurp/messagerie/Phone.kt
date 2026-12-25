@@ -2,6 +2,7 @@ package fr.arthurp.messagerie
 
 import android.app.Activity
 import android.app.Application
+import android.app.KeyguardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -121,6 +122,15 @@ class Phone : ExternalResource() {
         app.unregisterActivityLifecycleCallbacks(between)
     }
 
+    /** Android a fermé l'app en arrière-plan. Elle se rouvre sans écran, comme après un réveil. */
+    fun reborn(between: () -> Unit) {
+        onMain { app.session.close() }
+        // L'ancienne finit d'écrire ce qu'elle a reçu.
+        Thread.sleep(1_500)
+        between()
+        onMain { app.session = Session(app, dir, server, Vault(dir, "essai")).apply { open() } }
+    }
+
     /** Ce que l'app garde ne se lit plus. */
     fun spoil() {
         // Son journal la réparerait tout seul. Des fichiers neufs : le moteur d'avant
@@ -151,10 +161,10 @@ class Phone : ExternalResource() {
     }
 
     /** Comme `until`, quand l'app n'est pas à l'écran. */
-    fun away(what: String, seen: () -> Boolean) {
+    fun away(what: String, instead: () -> Any? = { null }, seen: () -> Boolean) {
         val end = System.currentTimeMillis() + LONGEST
         while (!seen()) {
-            check(System.currentTimeMillis() < end) { "jamais vu : $what" }
+            check(System.currentTimeMillis() < end) { "jamais vu : $what, mais ${instead()}" }
             Thread.sleep(50)
         }
     }
@@ -317,6 +327,24 @@ class Phone : ExternalResource() {
             work()
         } finally {
             shell("cmd connectivity airplane-mode disable")
+        }
+    }
+
+    /** Écran éteint, et un code pour le rouvrir. */
+    fun locked(work: () -> Unit) {
+        shell("locksettings set-pin 1234")
+        try {
+            shell("input keyevent KEYCODE_SLEEP")
+            away("téléphone verrouillé") { app.getSystemService(KeyguardManager::class.java).isDeviceLocked }
+            work()
+        } finally {
+            shell("input keyevent KEYCODE_WAKEUP")
+            shell("wm dismiss-keyguard")
+            Thread.sleep(1_000)
+            shell("input text 1234")
+            shell("input keyevent KEYCODE_ENTER")
+            away("téléphone déverrouillé") { !app.getSystemService(KeyguardManager::class.java).isKeyguardLocked }
+            shell("locksettings clear --old 1234")
         }
     }
 

@@ -27,42 +27,52 @@ private const val MOST_LINES = 6
 class Notices(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
-    /** Jusqu'où chaque discussion est connue : le `seq` de son dernier message, ou -1 si elle est vide. */
-    private val known = mutableMapOf<String, Long>()
-    private val lines = mutableMapOf<String, List<Message>>()
+    /** Où en est une discussion. Les `seq` valent -1 avant son premier message. */
+    private class Known(var last: Long) {
+        /** Ce qui suit n'a pas encore été vu : c'est ce qu'on annonce. */
+        var seen = last
+        var lines = emptyList<Message>()
+    }
+
+    /** `null` avant la première nouvelle, qui dit ce que l'app avait déjà. */
+    private var known: MutableMap<String, Known>? = null
 
     /** Les discussions annoncées, même par l'app d'avant : Android l'a fermée entre-temps. */
     private val shown = manager.activeNotifications.filter { it.id == MESSAGES }.mapNotNull { it.tag }.toMutableSet()
 
     /** `telling` : l'app n'est pas à l'écran, et la personne veut être prévenue. */
     fun heard(news: News, telling: Boolean) {
-        val arrived = news.messages.filter { !it.message.fromMe && (it.message.seq ?: -1) > (known[it.conversation] ?: -1) }
-        for ((id, message) in arrived) lines[id] = (lines[id].orEmpty() + message).takeLast(MOST_LINES)
-        val erased = news.changes.filter { it.what is What.Deleted }
-        for (change in erased) lines.computeIfPresent(change.conversation) { _, all -> all.filter { it.id != change.message } }
+        val before = known
+        val now = before ?: mutableMapOf<String, Known>().also { known = it }
         val present = news.conversations.map { it.id }.toSet()
-        known.keys.retainAll(present)
-        (shown + lines.keys - present).forEach(::quiet)
+        now.keys.retainAll(present)
+        (shown - present).forEach(::quiet)
         for (one in news.conversations) {
             val last = one.last
-            val before = known[one.id]
-            val seq = last?.seq
-            known[one.id] = maxOf(seq ?: -1, before ?: -1)
-            // Au premier regard, on ne sait pas ce qui est nouveau, sauf ce qui arrive à l'instant.
-            val new = arrived.any { it.conversation == one.id } || (before != null && seq != null && seq > before)
-            when {
-                // Lu ici ou sur un autre appareil, ou effacé par son auteur.
-                one.unread == 0u || last == null || last.fromMe || last.content is Content.Deleted -> quiet(one.id)
-                new && telling -> tell(one, last, again = false)
-                one.id in shown && erased.any { it.conversation == one.id } -> tell(one, last, again = true)
+            val seq = last?.seq ?: -1
+            val place = now.getOrPut(one.id) { Known(if (before == null) seq else -1) }
+            val new = seq > place.last
+            place.last = maxOf(place.last, seq)
+            // Lu ici ou sur un autre appareil, ou effacé par son auteur.
+            if (one.unread == 0u || last == null || last.fromMe || last.content is Content.Deleted) {
+                quiet(one.id)
+                continue
             }
+            // Le moteur dit parfois qu'il y a un message avant de dire lequel.
+            val erased = news.changes.filter { it.what is What.Deleted }.map { it.message }
+            val told = news.messages.filter { it.conversation == one.id }.map { it.message } + last
+            val lines = (place.lines + told).filter { !it.fromMe && (it.seq ?: -1) > place.seen && it.id !in erased }
+                .distinctBy { it.id }.sortedBy { it.seq }.takeLast(MOST_LINES)
+            val changed = lines != place.lines
+            place.lines = lines
+            if (telling && new || changed && one.id in shown) tell(one, last, lines, again = !new)
         }
     }
 
     /** L'app est sous les yeux, ou le compte est parti : il n'y a plus rien à annoncer. */
     fun seen() {
         manager.cancel(VAGUE)
-        (shown + lines.keys).forEach(::quiet)
+        (shown + known.orEmpty().keys).forEach(::quiet)
     }
 
     /** Réveillée, mais le serveur n'a pas répondu : on sait seulement qu'il y a du nouveau. */
@@ -71,26 +81,25 @@ class Notices(private val context: Context) {
     }
 
     private fun quiet(id: String) {
-        val _ = lines.remove(id)
+        known?.get(id)?.let {
+            it.seen = it.last
+            it.lines = emptyList()
+        }
         if (shown.remove(id)) manager.cancel(id, MESSAGES)
     }
 
-    private fun tell(one: Conversation, last: Message, again: Boolean) {
+    private fun tell(one: Conversation, last: Message, lines: List<Message>, again: Boolean) {
         manager.cancel(VAGUE)
-        var said = lines[one.id].orEmpty()
-        // Le premier d'une discussion n'est pas annoncé à part.
-        if (said.none { it.id == last.id }) said = (said + last).takeLast(MOST_LINES)
-        lines[one.id] = said
         val you = context.getString(R.string.you)
         val style = if (Build.VERSION.SDK_INT >= 28) {
             val friend = person(one.shownName)
             Notification.MessagingStyle(person(you)).apply {
-                said.forEach { val _ = addMessage(context.resources.summary(it), millis(it), friend) }
+                lines.forEach { val _ = addMessage(context.resources.summary(it), millis(it), friend) }
             }
         } else {
             @Suppress("DEPRECATION")
             Notification.MessagingStyle(you).apply {
-                said.forEach { val _ = addMessage(context.resources.summary(it), millis(it), one.shownName) }
+                lines.forEach { val _ = addMessage(context.resources.summary(it), millis(it), one.shownName) }
             }
         }
         val notice = Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.message)

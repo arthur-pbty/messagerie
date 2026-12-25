@@ -347,33 +347,39 @@ fun CallBar(calls: Calls, call: CallNow, conversation: Conversation) {
     }
 }
 
-/** Quelqu'un appelle : un panneau au-dessus de tout, quel que soit l'écran. */
+/** Quelqu'un appelle. `alone` : l'écran ne montre rien d'autre, sinon un panneau au-dessus de tout. */
 @Composable
-fun Ringing(calls: Calls, call: CallNow, conversation: Conversation) {
+fun Ringing(calls: Calls, call: CallNow, conversation: Conversation, alone: Boolean) {
+    if (alone) return Caller(calls, call, conversation, Alignment.Center)
     // « Retour » ne refuse pas l'appel.
     Dialog({}, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false)) {
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp), Alignment.TopCenter) {
-            val shape = RoundedCornerShape(Corner)
-            Column(
-                Modifier.widthIn(max = 416.dp).fillMaxWidth().background(colors.paper, shape).border(2.dp, colors.action, shape)
-                    .verticalScroll(rememberScrollState()).padding(16.dp),
-                Arrangement.spacedBy(12.dp),
-            ) {
-                Row(Modifier.padding(bottom = 4.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                    Portrait(conversation.friend)
-                    val told = if (call.video) R.string.call_incoming_video else R.string.call_incoming
-                    Words(
-                        stringResource(told, conversation.shownName),
-                        Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Assertive },
-                        Type.section,
-                    )
-                }
-                call.problem?.takeIf { it != CallProblem.CAMERA }?.let { Problem(stringResource(told(it))) }
-                val icon = if (call.video) Icon.Video else Icon.Phone
-                PushButton(stringResource(R.string.call_answer), { calls.answer(call.video) }, look = Look.Primary, icon = icon)
-                if (call.video) PushButton(stringResource(R.string.call_without_camera), { calls.answer(false) })
-                PushButton(stringResource(R.string.call_decline), calls::decline, look = Look.Danger, icon = Icon.HangUp)
+        Caller(calls, call, conversation, Alignment.TopCenter)
+    }
+}
+
+@Composable
+private fun Caller(calls: Calls, call: CallNow, conversation: Conversation, place: Alignment) {
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp), place) {
+        val shape = RoundedCornerShape(Corner)
+        Column(
+            Modifier.widthIn(max = 416.dp).fillMaxWidth().background(colors.paper, shape).border(2.dp, colors.action, shape)
+                .verticalScroll(rememberScrollState()).padding(16.dp),
+            Arrangement.spacedBy(12.dp),
+        ) {
+            Row(Modifier.padding(bottom = 4.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                Portrait(conversation.friend)
+                val told = if (call.video) R.string.call_incoming_video else R.string.call_incoming
+                Words(
+                    stringResource(told, conversation.shownName),
+                    Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Assertive },
+                    Type.section,
+                )
             }
+            call.problem?.takeIf { it != CallProblem.CAMERA }?.let { Problem(stringResource(told(it))) }
+            val icon = if (call.video) Icon.Video else Icon.Phone
+            PushButton(stringResource(R.string.call_answer), { calls.answer(call.video) }, look = Look.Primary, icon = icon)
+            if (call.video) PushButton(stringResource(R.string.call_without_camera), { calls.answer(false) })
+            PushButton(stringResource(R.string.call_decline), calls::decline, look = Look.Danger, icon = Icon.HangUp)
         }
     }
 }

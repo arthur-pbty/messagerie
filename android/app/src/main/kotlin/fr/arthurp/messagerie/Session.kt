@@ -313,8 +313,8 @@ class Session(
             if (before != null && news.account == null) left()
         }
         listeners.toList().forEach { it.heard(news) }
-        // Ce que le moteur dit en s'ouvrant n'est pas nouveau.
-        notices.heard(news, telling = stage == Stage.Ready && !active && alerts.wanted)
+        // Même avant que l'app soit prête : c'est peut-être pour ce message qu'elle s'ouvre.
+        notices.heard(news, telling = !active && alerts.wanted)
         if (stage == Stage.Ready) forgetGone()
     }
 

@@ -1,11 +1,9 @@
 package fr.arthurp.messagerie.screens
 
-import android.Manifest
 import android.content.Intent
-import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
@@ -45,7 +43,7 @@ fun AlertsChoice(alerts: Alerts, offer: Boolean) {
             }
         }
     }
-    val ask = rememberLauncherForActivityResult(RequestPermission()) { attempt(alerts::turnOn) }
+    val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { attempt(alerts::turnOn) }
     val text = when (alerts.state) {
         Alerts.State.Silent -> return
         Alerts.State.Missing -> R.string.notify_missing
@@ -61,8 +59,8 @@ fun AlertsChoice(alerts: Alerts, offer: Boolean) {
                 PushButton(
                     stringResource(R.string.notify_turn_on),
                     {
-                        if (Build.VERSION.SDK_INT >= 33 && !alerts.allowed) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        else attempt(alerts::turnOn)
+                        val needed = alerts.needed()
+                        if (needed.isEmpty()) attempt(alerts::turnOn) else ask.launch(needed.toTypedArray())
                     },
                     small = true,
                 )

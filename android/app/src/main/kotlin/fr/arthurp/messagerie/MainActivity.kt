@@ -199,7 +199,7 @@ fun Calling(session: Session, onFold: (() -> Unit)? = null) {
     val call = calls.now ?: return
     val conversation = session.conversations.find { it.id == call.conversation } ?: return
     when {
-        call.stage == Stage.RINGING -> Ringing(calls, call, conversation)
+        call.stage == Stage.RINGING -> Ringing(calls, call, conversation, alone = onFold != null)
         calls.folded && onFold == null -> CallBar(calls, call, conversation)
         else -> CallScreen(session, call, conversation, onFold)
     }

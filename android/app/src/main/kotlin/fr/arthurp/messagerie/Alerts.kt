@@ -1,7 +1,10 @@
 package fr.arthurp.messagerie
 
+import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -44,6 +47,15 @@ class Alerts(private val context: Context, private val session: Session, dir: Fi
     private var key: String? = null
 
     val allowed: Boolean get() = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
+    /**
+     * Ce qu'Android doit demander à la personne. Le micro aussi : au premier appel reçu,
+     * téléphone verrouillé, il faudrait d'abord taper son code.
+     */
+    fun needed(): List<String> = buildList {
+        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        add(Manifest.permission.RECORD_AUDIO)
+    }.filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
 
     /** À chaque ouverture. Google change parfois l'adresse, et le serveur a pu l'oublier. */
     suspend fun open() {

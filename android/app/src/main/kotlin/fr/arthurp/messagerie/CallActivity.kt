@@ -11,12 +11,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import fr.arthurp.messagerie.engine.Stage
 import fr.arthurp.messagerie.ui.Lined
 import fr.arthurp.messagerie.ui.Theme
+import fr.arthurp.messagerie.ui.colors
 
 /**
  * L'appel seul, par-dessus l'écran verrouillé. Aucune discussion ne s'y voit : pour cela,
@@ -40,7 +42,7 @@ class CallActivity : ComponentActivity() {
             Theme {
                 val call = session.calls.now
                 val friend = session.conversations.find { it.id == call?.conversation }?.friend
-                Lined(friend ?: Lining.EXAMPLE_ID, Modifier.fillMaxSize())
+                Lined(friend ?: Lining.EXAMPLE_ID, Modifier.fillMaxSize().background(colors.lining))
                 LaunchedEffect(call == null) { if (call == null) finish() }
                 Calling(session, ::openApp)
             }
