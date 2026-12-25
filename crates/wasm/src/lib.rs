@@ -366,7 +366,7 @@ impl Core {
     }
 
     pub async fn subscribe(&mut self, endpoint: String, auth: String) -> Result<(), JsValue> {
-        self.0.subscribe(endpoint, auth).await.map_err(code)
+        self.0.subscribe(endpoint, auth, false).await.map_err(code)
     }
 
     pub async fn unsubscribe(&mut self) -> Result<(), JsValue> {

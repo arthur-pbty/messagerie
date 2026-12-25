@@ -1,5 +1,5 @@
 //! Réveiller les appareils dont l'app est fermée, par le service de notification de leur
-//! navigateur. Il n'apprend que l'heure : tous les envois sont les mêmes, vides.
+//! navigateur. Il n'apprend que l'heure, et si cela presse : tous les envois sont vides.
 
 use std::{sync::Arc, time::Duration};
 
@@ -42,6 +42,8 @@ pub struct Push {
     pub endpoint: String,
     /// La preuve que c'est bien ce serveur.
     pub authorization: String,
+    /// `false` : rien à annoncer, l'appareil peut dormir encore un peu.
+    pub urgent: bool,
 }
 
 /// Porte un envoi à son service.
@@ -74,7 +76,7 @@ impl Courier for Https {
             .header("TTL", KEPT_SECONDS)
             // Sans `Topic` : Google n'en laisse passer que vingt d'affilée par appareil, puis
             // un toutes les trois minutes. Un appel arriverait trop tard.
-            .header("Urgency", "high");
+            .header("Urgency", if push.urgent { "high" } else { "normal" });
         // Certaines erreurs contiennent l'adresse, qui n'a rien à faire dans le journal.
         let sent = request.send_empty().map_err(|error| match error {
             ureq::Error::Timeout(_) => "délai dépassé".to_owned(),
@@ -110,25 +112,27 @@ impl Pushes {
 
     /// Réveille tous ceux qui doivent l'être.
     pub async fn run(&self, db: &Db, now: i64) -> Result<(), ApiError> {
-        let sends = db.call(move |db| Ok(due(db, now)?)).await?.into_iter().map(|endpoint| async {
-            if self.send(&endpoint, now).await {
-                return;
-            }
-            // Le navigateur s'est désabonné, ou a été effacé.
-            let forget = move |db: &mut Connection| {
-                Ok(db.execute("DELETE FROM subscriptions WHERE endpoint = ?1", [endpoint])?)
-            };
-            // L'erreur est déjà dans le journal, et le prochain envoi réessaiera.
-            let _ = db.call(forget).await;
-        });
+        let sends = db.call(move |db| Ok(due(db, now)?)).await?.into_iter().map(
+            |Due { endpoint, urgent }| async move {
+                if self.send(&endpoint, urgent, now).await {
+                    return;
+                }
+                // Le navigateur s'est désabonné, ou a été effacé.
+                let forget = move |db: &mut Connection| {
+                    Ok(db.execute("DELETE FROM subscriptions WHERE endpoint = ?1", [endpoint])?)
+                };
+                // L'erreur est déjà dans le journal, et le prochain envoi réessaiera.
+                let _ = db.call(forget).await;
+            },
+        );
         join(sends).await;
         Ok(())
     }
 
     /// `false` si cette adresse ne sert plus.
-    async fn send(&self, endpoint: &str, now: i64) -> bool {
+    async fn send(&self, endpoint: &str, urgent: bool, now: i64) -> bool {
         let Some(authorization) = self.proof(endpoint, now) else { return false };
-        let push = Push { endpoint: endpoint.to_owned(), authorization };
+        let push = Push { endpoint: endpoint.to_owned(), authorization, urgent };
         let _place = self.room.acquire().await;
         let courier = self.courier.clone();
         let sent = tokio::task::spawn_blocking(move || courier.send(&push)).await;
@@ -203,18 +207,19 @@ fn host(endpoint: &str) -> Option<&str> {
 pub fn subscribe(
     db: &Connection,
     device: &DeviceId,
-    Subscription { endpoint, auth }: &Subscription,
+    Subscription { endpoint, auth, silent }: &Subscription,
 ) -> Result<(), ApiError> {
     if host(endpoint).is_none() || auth.is_empty() || auth.len() > LONGEST_AUTH {
         return Err(ErrorCode::InvalidRequest.into());
     }
-    let sql = "SELECT EXISTS (SELECT 1 FROM subscriptions WHERE device_id = ?1 AND endpoint = ?2 AND auth = ?3)";
-    if db.query_row(sql, params![device.as_bytes(), endpoint, auth], |row| row.get(0))? {
+    let sql = "SELECT EXISTS (SELECT 1 FROM subscriptions WHERE device_id = ?1 AND endpoint = ?2 AND auth = ?3
+        AND silent = ?4)";
+    if db.query_row(sql, params![device.as_bytes(), endpoint, auth, silent], |row| row.get(0))? {
         return Ok(());
     }
-    let sql =
-        "INSERT OR REPLACE INTO subscriptions (device_id, endpoint, auth) VALUES (?1, ?2, ?3)";
-    db.execute(sql, params![device.as_bytes(), endpoint, auth])?;
+    let sql = "INSERT OR REPLACE INTO subscriptions (device_id, endpoint, auth, silent)
+        VALUES (?1, ?2, ?3, ?4)";
+    db.execute(sql, params![device.as_bytes(), endpoint, auth, silent])?;
     Ok(())
 }
 
@@ -226,7 +231,7 @@ pub fn unsubscribe(db: &Connection, device: &DeviceId) -> rusqlite::Result<()> {
 /// `true` si l'appareil a été réveillé pour un appel qui sonne encore.
 pub fn is_call(
     db: &Connection,
-    Subscription { endpoint, auth }: &Subscription,
+    Subscription { endpoint, auth, .. }: &Subscription,
     now: i64,
 ) -> Result<bool, ApiError> {
     let sql = "SELECT call_until > ?3 FROM subscriptions WHERE endpoint = ?1 AND auth = ?2";
@@ -241,29 +246,69 @@ pub fn wake_others(
     author: &AccountId,
     call: bool,
 ) -> rusqlite::Result<()> {
-    let sql = "INSERT INTO wakes SELECT account_id, ?3 FROM participants
+    let sql = "INSERT INTO wakes (account_id, call) SELECT account_id, ?3 FROM participants
             WHERE conversation_id = ?1 AND account_id != ?2 AND EXISTS (SELECT 1
                 FROM subscriptions JOIN devices ON devices.id = device_id
                 WHERE devices.account_id = participants.account_id)
-        ON CONFLICT DO UPDATE SET call = max(call, excluded.call)";
+        ON CONFLICT DO UPDATE SET call = max(call, excluded.call), spared = NULL";
     db.execute(sql, params![id.as_bytes(), author.to_string(), call])?;
     Ok(())
 }
 
+/// Un message a été modifié ou effacé pour tous : ce que les autres ont d'annoncé n'est
+/// plus vrai.
+pub fn correct_others(
+    db: &Connection,
+    id: &ConversationId,
+    author: &AccountId,
+) -> rusqlite::Result<()> {
+    let sql = "INSERT INTO wakes (account_id, call) SELECT account_id, -1 FROM participants
+            WHERE conversation_id = ?1 AND account_id != ?2 AND EXISTS (SELECT 1
+                FROM subscriptions JOIN devices ON devices.id = device_id
+                WHERE devices.account_id = participants.account_id AND silent)
+        ON CONFLICT DO UPDATE SET spared = NULL";
+    db.execute(sql, params![id.as_bytes(), author.to_string()])?;
+    Ok(())
+}
+
+/// Lu ou effacé sur `device` : les autres appareils du compte n'ont plus à l'annoncer.
+pub fn correct_own(
+    db: &Connection,
+    account: &AccountId,
+    device: &DeviceId,
+) -> rusqlite::Result<()> {
+    let sql = "INSERT INTO wakes SELECT ?1, -1, ?2 WHERE EXISTS (SELECT 1
+            FROM subscriptions JOIN devices ON devices.id = device_id
+            WHERE devices.account_id = ?1 AND devices.id != ?2 AND silent)
+        ON CONFLICT DO UPDATE SET spared = iif(spared = excluded.spared, spared, NULL)";
+    db.execute(sql, params![account.to_string(), device.as_bytes()])?;
+    Ok(())
+}
+
+struct Due {
+    endpoint: String,
+    urgent: bool,
+}
+
 /// Où envoyer. Un envoi perdu ne se refait pas : le suivant dira la même chose.
-fn due(db: &mut Connection, now: i64) -> rusqlite::Result<Vec<String>> {
+fn due(db: &mut Connection, now: i64) -> rusqlite::Result<Vec<Due>> {
     let none: bool =
         db.query_row("SELECT NOT EXISTS (SELECT 1 FROM wakes)", [], |row| row.get(0))?;
     if none {
         return Ok(Vec::new());
     }
     let transaction = db.transaction()?;
-    let sql = "UPDATE subscriptions SET call_until = iif(call, ?1, 0) FROM devices JOIN wakes
-            USING (account_id) WHERE devices.id = device_id RETURNING endpoint";
+    let sql = "SELECT endpoint, call >= 0 FROM subscriptions
+        JOIN devices ON devices.id = device_id JOIN wakes USING (account_id)
+        WHERE (call >= 0 OR silent) AND devices.id IS NOT spared";
     let found = transaction
         .prepare(sql)?
-        .query_map([now + RING_SECONDS], |row| row.get(0))?
+        .query_map([], |row| Ok(Due { endpoint: row.get(0)?, urgent: row.get(1)? }))?
         .collect::<Result<_, _>>()?;
+    // Une correction ne change rien à l'appel qui sonne peut-être encore.
+    let sql = "UPDATE subscriptions SET call_until = iif(call, ?1, 0) FROM devices JOIN wakes
+            USING (account_id) WHERE devices.id = device_id AND call >= 0";
+    transaction.execute(sql, [now + RING_SECONDS])?;
     transaction.execute("DELETE FROM wakes", [])?;
     transaction.commit()?;
     Ok(found)
@@ -309,7 +354,11 @@ mod tests {
             "https://fcm.googleapis.com/fcm/send/personne",
             "https://updates.push.services.mozilla.com/wpush/v2/personne",
         ] {
-            let push = Push { endpoint: endpoint.to_owned(), authorization: "vapid".to_owned() };
+            let push = Push {
+                endpoint: endpoint.to_owned(),
+                authorization: "vapid".to_owned(),
+                urgent: true,
+            };
             let status = Https::default().send(&push).unwrap();
             assert!((400..500).contains(&status), "{endpoint} : {status}");
         }

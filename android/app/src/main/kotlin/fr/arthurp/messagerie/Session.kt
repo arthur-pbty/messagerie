@@ -210,6 +210,12 @@ class Session(
         stage = Stage.Ready
         forgetGone()
         if (account != null) scope.launch { alerts.open() }
+        else {
+            // Déconnecté pendant que l'app était fermée, ou reparti de zéro : l'accord valait
+            // pour ce compte-là.
+            notices.forget()
+            if (alerts.answered) alerts.forget()
+        }
         if (secret != null) openLink(secret) else if (kept != null) reopen(kept)
     }
 
@@ -261,14 +267,17 @@ class Session(
     }
 
     /** Google nous a réveillés. `patience` : le temps qu'Android laisse, en millisecondes. */
-    suspend fun woken(patience: Long) {
+    suspend fun woken(patience: Long, urgent: Boolean) {
         if (active) return
+        val before = notices.rung
         val done = withTimeoutOrNull(patience) {
             // L'app vient peut-être de démarrer pour cela.
             while (stage == Stage.Opening) delay(GLANCE)
             account == null || engine?.wake((patience - OPENING).toULong()) == true
         }
-        if (done != true && account != null && alerts.wanted && !active) notices.vague()
+        if (done == true) notices.clear()
+        // Rien à dire non plus si le message est arrivé, et que seule la suite a manqué.
+        else if (urgent && notices.rung == before && account != null && alerts.wanted && !active) notices.vague()
     }
 
     fun networkChanged() {
@@ -337,7 +346,7 @@ class Session(
 
     private fun left() {
         scope.launch { alerts.forget() }
-        notices.seen()
+        notices.forget()
         silence()
         pictures.evictAll()
         drafts.clear()

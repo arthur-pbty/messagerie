@@ -36,7 +36,7 @@ impl Engine {
         let auth = URL_SAFE_NO_PAD.encode(random::<[u8; 16]>());
         finish(async move {
             let mut core = inside.soon().await;
-            let done = core.subscribe(endpoint, auth).await;
+            let done = core.subscribe(endpoint, auth, true).await;
             inside.answer(&core, done)
         })
         .await

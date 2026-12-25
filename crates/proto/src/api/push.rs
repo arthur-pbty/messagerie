@@ -17,6 +17,10 @@ pub struct Subscription {
     /// Le secret `auth` de l'abonnement, en base64url. Le navigateur ne le donne pas au
     /// service de notification, qui ne peut donc pas demander pourquoi il réveille.
     pub auth: String,
+    /// L'appareil sait se réveiller sans rien montrer : on lui dit aussi qu'un message a
+    /// été lu ailleurs, modifié ou effacé. Un navigateur ne sait pas.
+    #[serde(default)]
+    pub silent: bool,
 }
 
 /// Pourquoi l'appareil a été réveillé. Le service de notification ne le sait pas.

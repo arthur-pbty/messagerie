@@ -403,15 +403,23 @@ fn entry(row: &Row<'_>) -> rusqlite::Result<Entry> {
 pub fn read(
     db: &Connection,
     id: &ConversationId,
-    account: &AccountId,
+    Session { account_id: account, device_id }: &Session,
     seq: u64,
     now: i64,
 ) -> Result<(), ApiError> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM entries JOIN participants USING (conversation_id)
+        WHERE conversation_id = ?1 AND participants.account_id = ?2 AND seq > read_seq
+            AND entries.account_id != ?2 AND kind = 'message' AND about IS NULL)";
+    let place = params![id.as_bytes(), account.to_string()];
+    let unread: bool = db.query_row(sql, place, |row| row.get(0))?;
     let seq = seq.min(Head::read(db, id, account)?.last_seq);
     let sql = "UPDATE participants SET read_seq = ?3
         WHERE conversation_id = ?1 AND account_id = ?2 AND read_seq < ?3";
     if db.execute(sql, params![id.as_bytes(), account.to_string(), seq])? > 0 {
         touch(db, id, account)?;
+        if unread {
+            push::correct_own(db, account, device_id)?;
+        }
         let sql = "UPDATE participants SET shown_seq = ?3
             WHERE conversation_id = ?1 AND account_id = ?2 AND status = 'friends' RETURNING friend_id";
         let place = params![id.as_bytes(), account.to_string(), seq];

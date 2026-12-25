@@ -14,7 +14,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::{
     conversations::{account_id, revise},
     error::ApiError,
-    files,
+    files, push,
 };
 
 /// À appeler après avoir ajouté l'entrée numéro `seq`, qui porte ce changement.
@@ -58,7 +58,7 @@ pub fn apply(
         db.execute(sql, place)?;
         files::sweep(db, id)?;
     }
-    Ok(())
+    Ok(push::correct_others(db, id, author)?)
 }
 
 /// Remplace la réaction précédente de la même personne.

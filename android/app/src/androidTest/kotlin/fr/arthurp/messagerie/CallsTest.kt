@@ -12,6 +12,7 @@ import fr.arthurp.messagerie.engine.Stage
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -126,17 +127,19 @@ class CallsTest {
     }
 
     @Test
-    fun a_phone_put_away_stops_ringing() {
+    fun a_phone_put_away_keeps_ringing_beside_the_clock() {
         val tom = phone.with("Tom")
         tom.does { call(it, false) }
         phone.sees("Tom t'appelle")
         phone.until("la sonnerie") { ringing() }
         phone.leave()
-        phone.until("le silence") { !ringing() }
+        phone.away("de quoi répondre") { notification()?.channelId == "ringing" }
+        assertTrue(ringing())
         phone.comeBack()
-        phone.until("encore la sonnerie") { ringing() }
+        phone.until("plus rien à côté de l'heure") { notification() == null }
+        assertTrue(ringing())
         phone.tap("Refuser")
-        phone.until("le silence pour de bon") { !ringing() }
+        phone.until("le silence") { !ringing() }
     }
 
     private fun ringing() = app.getSystemService(AudioManager::class.java).activePlaybackConfigurations

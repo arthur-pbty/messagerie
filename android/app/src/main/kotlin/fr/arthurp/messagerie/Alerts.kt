@@ -46,6 +46,9 @@ class Alerts(private val context: Context, private val session: Session, dir: Fi
     val wanted: Boolean get() = answered && answer != NO
     private var key: String? = null
 
+    /** Google ou le serveur n'a pas répondu : l'ancien abonnement ne vaut peut-être plus. */
+    private var unsure = false
+
     val allowed: Boolean get() = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
     /**
@@ -77,7 +80,7 @@ class Alerts(private val context: Context, private val session: Session, dir: Fi
             !allowed -> State.Blocked
             else -> State.On
         }
-        answer?.takeIf { state == State.On }?.let { subscribe(it) }
+        unsure = answer?.takeIf { state == State.On }?.let { subscribe(it) } != null
     }
 
     /** La personne revient peut-être des réglages d'Android. */
@@ -85,7 +88,7 @@ class Alerts(private val context: Context, private val session: Session, dir: Fi
         if (session.account == null) return
         if (state == State.On && !allowed) state = State.Blocked
         // Pas encore su, faute de réseau, ou permis entre-temps.
-        else if (state == State.Silent || state == State.Blocked && allowed) session.scope.launch { open() }
+        else if (state == State.Silent || unsure || state == State.Blocked && allowed) session.scope.launch { open() }
     }
 
     /** Une fois qu'Android a demandé. Rend le code de l'erreur, s'il y en a une. */
@@ -94,6 +97,7 @@ class Alerts(private val context: Context, private val session: Session, dir: Fi
         val failure = if (allowed) subscribe(name) else null
         if (failure == null) {
             keep(name)
+            unsure = false
             state = if (allowed) State.On else State.Blocked
         }
         return failure

@@ -47,6 +47,12 @@ enum class Tune(internal val every: Double, internal val volume: Double, private
     }
 }
 
+/** Le moteur arrête un appel entrant après ce temps, en millisecondes. Sinon, ceci. */
+const val RINGS_FOR = 46_000L
+
+/** Attendre, vibrer, attendre… */
+private val BEAT = longArrayOf(0, 500, 300, 500, 1_300, 0)
+
 /** La sonnerie d'un appel, jusqu'à `stop`. Suit le mode silencieux du téléphone. */
 class Ringtone(context: Context, tune: Tune) {
     private val vibrator = if (Build.VERSION.SDK_INT >= 31) {
@@ -71,14 +77,14 @@ class Ringtone(context: Context, tune: Tune) {
             )
             .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(samples.size * 2).build()
         val _ = track.write(samples, 0, samples.size)
-        val _ = track.setLoopPoints(0, samples.size, -1)
+        val _ = track.setLoopPoints(0, samples.size, if (incoming) (RINGS_FOR * RATE / 1_000 / samples.size).toInt() else -1)
         val mode = context.getSystemService(AudioManager::class.java).ringerMode
         if (!incoming || mode == AudioManager.RINGER_MODE_NORMAL) track.play()
         if (incoming && mode != AudioManager.RINGER_MODE_SILENT) vibrate(nature)
     }
 
     private fun vibrate(nature: AudioAttributes) {
-        val beat = VibrationEffect.createWaveform(longArrayOf(0, 500, 300, 500, 1_300), 0)
+        val beat = VibrationEffect.createWaveform(LongArray(BEAT.size * (RINGS_FOR / BEAT.sum()).toInt()) { BEAT[it % BEAT.size] }, -1)
         if (Build.VERSION.SDK_INT >= 33) {
             vibrator.vibrate(beat, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_RINGTONE))
         } else {

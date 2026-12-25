@@ -21,6 +21,7 @@ use crate::{
     error::ApiError,
     journal,
     limits::Action,
+    push,
 };
 
 pub async fn save_contact(
@@ -152,6 +153,9 @@ pub async fn erase(
     let erased = app.db.call(move |db| {
         let transaction = db.transaction()?;
         let erased = amend::erase(&transaction, &id, &session.account_id, &message)?;
+        if erased {
+            push::correct_own(&transaction, &session.account_id, &session.device_id)?;
+        }
         transaction.commit()?;
         Ok(erased)
     });
@@ -167,7 +171,7 @@ pub async fn read(
     let (id, now) = (conversation_id(&id)?, app.now());
     let read = app.db.call(move |db| {
         let transaction = db.transaction()?;
-        journal::read(&transaction, &id, &session.account_id, seq, now)?;
+        journal::read(&transaction, &id, &session, seq, now)?;
         Ok(transaction.commit()?)
     });
     read.await?;

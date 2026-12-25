@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import fr.arthurp.messagerie.engine.What
 import androidx.annotation.RequiresApi
+import androidx.core.content.edit
 import fr.arthurp.messagerie.engine.Content
 import fr.arthurp.messagerie.engine.Conversation
 import fr.arthurp.messagerie.engine.Message
@@ -27,6 +28,9 @@ private const val MOST_LINES = 6
 class Notices(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
+    /** Le dernier message reçu de chaque discussion, vu ou annoncé : gardé pour l'app d'après. */
+    private val kept = context.getSharedPreferences("notices", Context.MODE_PRIVATE)
+
     /** Où en est une discussion. Les `seq` valent -1 avant son premier message. */
     private class Known(var last: Long) {
         /** Ce qui suit n'a pas encore été vu : c'est ce qu'on annonce. */
@@ -36,6 +40,10 @@ class Notices(private val context: Context) {
 
     /** `null` avant la première nouvelle, qui dit ce que l'app avait déjà. */
     private var known: MutableMap<String, Known>? = null
+
+    /** Combien d'annonces ont fait du bruit. */
+    var rung = 0
+        private set
 
     /** Les discussions annoncées, même par l'app d'avant : Android l'a fermée entre-temps. */
     private val shown = manager.activeNotifications.filter { it.id == MESSAGES }.mapNotNull { it.tag }.toMutableSet()
@@ -47,25 +55,42 @@ class Notices(private val context: Context) {
         val present = news.conversations.map { it.id }.toSet()
         now.keys.retainAll(present)
         (shown - present).forEach(::quiet)
+        val gone = if (news.known) kept.all.keys - present else emptySet()
+        val further = mutableMapOf<String, Long>()
         for (one in news.conversations) {
             val last = one.last
-            val seq = last?.seq ?: -1
-            val place = now.getOrPut(one.id) { Known(if (before == null) seq else -1) }
-            val new = seq > place.last
-            place.last = maxOf(place.last, seq)
-            // Lu ici ou sur un autre appareil, ou effacé par son auteur.
-            if (one.unread == 0u || last == null || last.fromMe || last.content is Content.Deleted) {
+            // Le moteur dit parfois qu'il y a un message avant de dire lequel.
+            val told = (listOfNotNull(last) + news.messages.filter { it.conversation == one.id }.map { it.message })
+                .filter { !it.fromMe && it.seq != null }
+            val top = told.maxOfOrNull { it.seq!! } ?: -1
+            val place = now.getOrPut(one.id) { Known(kept.getLong(one.id, if (before == null) top else -1)) }
+            if (top > place.last || !kept.contains(one.id)) further[one.id] = maxOf(top, place.last)
+            // Lu, ici ou sur un autre appareil. Le serveur ne compte ni les nôtres ni les effacés.
+            if (one.unread == 0u) {
+                place.last = maxOf(place.last, top)
                 quiet(one.id)
                 continue
             }
-            // Le moteur dit parfois qu'il y a un message avant de dire lequel.
-            val erased = news.changes.filter { it.what is What.Deleted }.map { it.message }
-            val told = news.messages.filter { it.conversation == one.id }.map { it.message } + last
-            val lines = (place.lines + told).filter { !it.fromMe && (it.seq ?: -1) > place.seen && it.id !in erased }
-                .distinctBy { it.id }.sortedBy { it.seq }.takeLast(MOST_LINES)
+            val changes = news.changes.filter { it.conversation == one.id }
+            val erased = changes.filter { it.what is What.Deleted }.map { it.message }
+            val edited = changes.mapNotNull { change -> (change.what as? What.Edited)?.let { change.message to it.text } }.toMap()
+            // Ce qui arrive d'abord : c'est la version la plus récente.
+            val lines = (told + place.lines)
+                .filter { (it.seq ?: -1) > place.seen && it.id !in erased && it.content !is Content.Deleted }
+                .distinctBy { it.id }.map { line -> edited[line.id]?.let { line.copy(text = it) } ?: line }
+                .sortedBy { it.seq }.takeLast(MOST_LINES)
+            val new = lines.any { it.seq!! > place.last }
+            place.last = maxOf(place.last, top)
             val changed = lines != place.lines
             place.lines = lines
-            if (telling && new || changed && one.id in shown) tell(one, last, lines, again = !new)
+            if (lines.isEmpty()) {
+                // Annoncé par l'app d'avant, dont on n'a plus les lignes : l'une n'est plus vraie.
+                if (one.id in shown && (changed || erased.isNotEmpty() || edited.isNotEmpty())) blur(one.id)
+            } else if (telling && new || changed && one.id in shown) tell(one, lines, again = !new)
+        }
+        if (gone.isNotEmpty() || further.isNotEmpty()) kept.edit {
+            gone.forEach(::remove)
+            further.forEach(::putLong)
         }
     }
 
@@ -80,6 +105,20 @@ class Notices(private val context: Context) {
         manager.notify(VAGUE, plain().setContentIntent(open(null)).build())
     }
 
+    /** Le serveur a répondu : ce qu'il y avait de nouveau est annoncé, ou ne l'est plus à faire. */
+    fun clear() = manager.cancel(VAGUE)
+
+    /** Le compte est parti. */
+    fun forget() {
+        seen()
+        kept.edit { clear() }
+        known = null
+    }
+
+    /** Il reste des messages non lus, sans dire lesquels. */
+    private fun blur(id: String) =
+        manager.notify(id, MESSAGES, plain().setContentIntent(open(id)).setOnlyAlertOnce(true).build())
+
     private fun quiet(id: String) {
         known?.get(id)?.let {
             it.seen = it.last
@@ -88,7 +127,8 @@ class Notices(private val context: Context) {
         if (shown.remove(id)) manager.cancel(id, MESSAGES)
     }
 
-    private fun tell(one: Conversation, last: Message, lines: List<Message>, again: Boolean) {
+    private fun tell(one: Conversation, lines: List<Message>, again: Boolean) {
+        if (!again) rung++
         manager.cancel(VAGUE)
         val you = context.getString(R.string.you)
         val style = if (Build.VERSION.SDK_INT >= 28) {
@@ -104,11 +144,10 @@ class Notices(private val context: Context) {
         }
         val notice = Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.message)
             .setColor(context.getColor(R.color.lining)).setStyle(style).setCategory(Notification.CATEGORY_MESSAGE)
-            .setContentIntent(open(one.id)).setAutoCancel(true).setOnlyAlertOnce(again).setWhen(millis(last)).setShowWhen(true)
+            .setContentIntent(open(one.id)).setAutoCancel(true).setOnlyAlertOnce(again).setWhen(millis(lines.last())).setShowWhen(true)
             // Écran verrouillé, pour qui cache ses notifications.
             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(plain().build())
-        // Un message éphémère ne reste pas là quand il a disparu de la discussion.
-        last.lasts?.let { val _ = notice.setTimeoutAfter(it.toLong() * 1_000) }
+        // Un message éphémère reste là aussi : son temps ne commence qu'à la lecture.
         manager.notify(one.id, MESSAGES, notice.build())
         val _ = shown.add(one.id)
     }

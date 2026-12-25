@@ -673,7 +673,8 @@ impl Inside {
     ) -> Result<bool, Error> {
         let number = self.begun.fetch_add(1, Ordering::SeqCst) + 1;
         let mut more = self.step(called, stale).await?;
-        if called {
+        // Réveillée : peut-être pour un appel, et il n'y a pas de temps à perdre à l'attendre.
+        if called || self.awake.load(Ordering::SeqCst) > 0 {
             self.hear().await?;
         }
         while more {

@@ -32,6 +32,8 @@ class CallService : Service() {
         val promised = promised
         CallService.promised = false
         if (!wanted && !promised) {
+            // Montrée sans ce service : il ne l'emporte pas en s'arrêtant.
+            getSystemService(NotificationManager::class.java).cancel(ID)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -110,7 +112,7 @@ class CallService : Service() {
             } catch (_: IllegalStateException) {
                 // Google n'a pas demandé à Android de nous laisser faire. La notification suffit
                 // pour répondre.
-                context.getSystemService(NotificationManager::class.java).notify(ID, notification(context, call, name))
+                context.getSystemService(NotificationManager::class.java).notify(ID, notification(context, call, name, alone = true))
             }
             return true
         }
@@ -133,7 +135,8 @@ class CallService : Service() {
             context.getSystemService(NotificationManager::class.java).cancel(ID)
         }
 
-        private fun notification(context: Context, call: CallNow, name: String): Notification {
+        /** `alone` : sans service, rien ne garantit que l'app vivra assez pour la retirer. */
+        private fun notification(context: Context, call: CallNow, name: String, alone: Boolean = false): Notification {
             val rings = call.stage == Stage.RINGING
             val manager = context.getSystemService(NotificationManager::class.java)
             val channel = if (rings) {
@@ -155,6 +158,7 @@ class CallService : Service() {
             if (Build.VERSION.SDK_INT >= 31) {
                 val _ = made.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             }
+            if (alone) { val _ = made.setTimeoutAfter(RINGS_FOR) }
             return made.build()
         }
 

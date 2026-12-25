@@ -7,10 +7,12 @@ import android.app.PendingIntent
 import android.os.Parcelable
 import android.service.notification.StatusBarNotification
 import androidx.test.platform.app.InstrumentationRegistry
+import fr.arthurp.messagerie.engine.Draft
 import fr.arthurp.messagerie.engine.Reason
 import fr.arthurp.messagerie.engine.Stage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -63,10 +65,48 @@ class AlertsTest {
         val sent = tom.message("Tu es là ?")
         tom.send("Oups")
         phone.away("les deux") { texts() == listOf("Tu es là ?", "Oups") }
+        // Le réveil est fini : il en faut un autre pour l'apprendre.
+        Thread.sleep(6_000)
         tom.does { deleteForAll(it, sent.id) }
         phone.away("sans le message effacé") { texts() == listOf("Oups") }
         phone.comeBack()
         phone.until("plus rien") { manager.activeNotifications.isEmpty() }
+    }
+
+    @Test
+    fun my_own_message_does_not_hide_the_friend_s() {
+        val tom = warned()
+        tom.send("Tu viens ?")
+        phone.away("la notification") { texts() == listOf("Tu viens ?") }
+        // D'un autre appareil, ou parti seulement maintenant.
+        val id = phone.session.conversations.single().id
+        phone.does { send(id, Draft("J'arrive", null, null, null)) }
+        tom.receives("J'arrive")
+        tom.send("Super")
+        phone.away("les siens seulement", { texts() }) { texts() == listOf("Tu viens ?", "Super") }
+    }
+
+    @Test
+    fun a_vanishing_message_rings_only_once() {
+        val tom = warned()
+        tom.does { setTimer(it, 3_600u) }
+        tom.send("Secret")
+        phone.away("la notification") { "Secret" in texts() }
+        val first = shown(Notification.CATEGORY_MESSAGE)!!
+        assertEquals(0, first.notification.timeoutAfter)
+        phone.reborn {}
+        Thread.sleep(4_000)
+        assertEquals(first.postTime, shown(Notification.CATEGORY_MESSAGE)!!.postTime)
+    }
+
+    @Test
+    fun starting_over_forgets_the_agreement() {
+        val _ = warned()
+        phone.comeBack()
+        assertTrue(phone.session.alerts.wanted)
+        phone.onMain { phone.session.startOver() }
+        phone.sees("Créer un compte")
+        phone.until("l'accord oublié") { !phone.session.alerts.answered }
     }
 
     @Test
