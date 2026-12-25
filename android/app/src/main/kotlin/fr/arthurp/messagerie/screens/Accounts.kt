@@ -139,6 +139,7 @@ fun Recover(session: Session) {
             hint = stringResource(R.string.recover_code_hint),
             error = form.errorOf(Entry.Code),
             capitals = true,
+            private = true,
         )
         Field(
             stringResource(R.string.recover_password), password,

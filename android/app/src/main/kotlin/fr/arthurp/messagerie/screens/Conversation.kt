@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -24,7 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.text.input.insert
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -51,7 +52,9 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -112,7 +115,7 @@ private const val AHEAD = 15
 fun Conversation(session: Session, conversation: Conversation) {
     val id = conversation.id
     val discussion = remember(id) {
-        Discussion(id, session.scope) { before -> session.messages(id, before) }
+        Discussion(id, session.scope, { session.kept(id) }) { before -> session.messages(id, before) }
     }
     DisposableEffect(discussion) {
         val stop = session.listen(discussion::heard)
@@ -121,13 +124,15 @@ fun Conversation(session: Session, conversation: Conversation) {
     }
     // Une lecture ratée faute de réseau reprend avec lui.
     LaunchedEffect(session.online) {
-        if (session.online && discussion.failure != null) discussion.load()
+        if (session.online && discussion.failure != null) discussion.retry()
     }
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     // Un écran qui s'en va reste affiché un instant : ce qui arrive alors n'est pas lu.
     val visible = state.isAtLeast(Lifecycle.State.RESUMED) && session.screens.last() == Screen.Conversation(id)
-    LaunchedEffect(visible, session.online, conversation.unread) {
-        if (visible && session.online && conversation.unread > 0u) session.attempt { markRead(id) }
+    val read = !discussion.loading && discussion.failure == null
+    // La discussion entière : tant que l'appareil n'a pas tout reçu, c'est à redire.
+    LaunchedEffect(visible, session.online, read, conversation) {
+        if (visible && session.online && read && conversation.unread > 0u) session.attempt { markRead(id) }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -222,11 +227,12 @@ private fun Messages(
     LaunchedEffect(list, discussion) {
         snapshotFlow {
             val last = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            discussion.more && !discussion.loading && last >= list.layoutInfo.totalItemsCount - AHEAD
+            discussion.more && !discussion.loading && discussion.failure == null && last >= list.layoutInfo.totalItemsCount - AHEAD
         }.collect { if (it) discussion.older() }
     }
 
     Box(modifier.fillMaxWidth(), Alignment.TopCenter) {
+        Announced(newest?.message, conversation.shownName)
         val label = stringResource(R.string.messages)
         LazyColumn(
             Modifier.widthIn(max = 776.dp).fillMaxSize().semantics { contentDescription = label },
@@ -256,11 +262,12 @@ private fun Messages(
                 }
             }
             val failure = discussion.failure
-            if (failure != null) {
+            // Sans réseau, le haut de l'écran le dit déjà.
+            if (failure != null && (session.online || messages.isEmpty())) {
                 item("failure") {
                     Column(Modifier.padding(bottom = 12.dp)) {
                         Problem(stringResource(messageFor(failure)))
-                        PushButton(stringResource(R.string.retry), discussion::load, small = true)
+                        PushButton(stringResource(R.string.retry), discussion::retry, small = true)
                     }
                 }
             } else if (!discussion.loading && messages.isEmpty() && conversation.friends) {
@@ -278,6 +285,20 @@ private fun Messages(
             )
         }
     }
+}
+
+/** Lit à voix haute ce que l'ami vient d'écrire, pour qui ne voit pas l'écran. */
+@Composable
+private fun Announced(newest: Message?, friend: String) {
+    val opened = remember { System.currentTimeMillis() / 1_000 }
+    val new = newest?.takeIf { !it.fromMe && (it.at ?: 0) >= opened } ?: return
+    val told = stringResource(R.string.mine, friend, LocalResources.current.summary(new))
+    Box(
+        Modifier.size(1.dp).semantics {
+            liveRegion = LiveRegionMode.Polite
+            contentDescription = told
+        },
+    )
 }
 
 @Composable
@@ -439,8 +460,11 @@ private fun Composer(session: Session, conversation: Conversation, discussion: D
         session.sent(id)
         session.scope.launch {
             failure = session.attempt { discussion.send(written) { send(id, written, null) } }
-            // Refusé : ce qui était écrit revient.
-            if (failure != null && text.text.isEmpty()) text.setTextAndPlaceCursorAtEnd(written)
+            // Refusé : ce qui était écrit revient, devant la suite.
+            if (failure != null) {
+                val draft = session.drafts.getOrPut(id) { TextFieldState() }
+                draft.edit { insert(0, if (length == 0) written else "$written\n") }
+            }
         }
     }
 

@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +49,7 @@ import fr.arthurp.messagerie.screens.SignUp
 import fr.arthurp.messagerie.screens.Welcome
 import fr.arthurp.messagerie.ui.Actions
 import fr.arthurp.messagerie.ui.Banner
+import fr.arthurp.messagerie.ui.Confirm
 import fr.arthurp.messagerie.ui.Envelope
 import fr.arthurp.messagerie.ui.Late
 import fr.arthurp.messagerie.ui.Look
@@ -121,11 +125,15 @@ fun Whole(session: Session) {
                 .windowInsetsPadding(beside.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
         ) {
             val account = session.account
-            session.notice?.let { Banner(stringResource(it.text, it.argument ?: "")) }
-            if (account?.unsaved == true) Banner(stringResource(R.string.unsaved))
-            if (account?.recoveryInDoubt == true && (screen == Screen.Conversations || screen == Screen.Account)) {
-                Banner(stringResource(R.string.recovery_in_doubt)) {
-                    TextLink(stringResource(R.string.account_renew_code), { session.go(Screen.RenewCode) })
+            // En grandes lettres, ils ne doivent pas prendre tout l'écran.
+            val tallest = LocalWindowInfo.current.containerDpSize.height * 0.4f
+            Column(Modifier.heightIn(max = tallest).verticalScroll(rememberScrollState())) {
+                session.notice?.let { Banner(stringResource(it.text, it.argument ?: "")) }
+                if (account?.unsaved == true) Banner(stringResource(R.string.unsaved))
+                if (account?.recoveryInDoubt == true && (screen == Screen.Conversations || screen == Screen.Account)) {
+                    Banner(stringResource(R.string.recovery_in_doubt)) {
+                        TextLink(stringResource(R.string.account_renew_code), { session.go(Screen.RenewCode) })
+                    }
                 }
             }
             when {
@@ -134,7 +142,23 @@ fun Whole(session: Session) {
                 }
                 session.stage == Session.Stage.Unavailable -> Page(stringResource(R.string.unavailable_title)) {
                     Words(stringResource(R.string.unavailable_advice))
-                    Actions { PushButton(stringResource(R.string.retry), session::open, look = Look.Primary) }
+                    Actions {
+                        PushButton(stringResource(R.string.retry), session::open, look = Look.Primary)
+                        if (session.stuck) {
+                            Confirm(
+                                session.scope,
+                                button = stringResource(R.string.start_over),
+                                title = stringResource(R.string.start_over_title),
+                                text = stringResource(R.string.start_over_text),
+                                cancel = stringResource(R.string.cancel),
+                                action = stringResource(R.string.start_over_action),
+                                look = Look.Danger,
+                            ) {
+                                session.startOver()
+                                null
+                            }
+                        }
+                    }
                 }
                 account?.unconfirmedCode != null -> SaveCode(session, account)
                 else -> Screens(session)

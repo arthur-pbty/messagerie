@@ -103,14 +103,37 @@ class AccountTest {
     }
 
     @Test
+    fun aBrokenPhoneStartsOver() {
+        val id = phone.signUp("Léa")
+        phone.close()
+        phone.spoil()
+        phone.start()
+        phone.sees("L'app n'a pas pu démarrer")
+        phone.tap("Réessayer")
+        phone.tap("Repartir à neuf")
+        phone.tapInDialog("Tout effacer")
+        phone.tap("J'ai déjà un compte")
+        phone.write("Ton ID", id)
+        phone.write("Mot de passe", PASSWORD)
+        phone.tap("Se connecter")
+        phone.sees("Il n'y a encore personne ici.")
+    }
+
+    @Test
     fun secretsAreHiddenFromScreenshots() {
         phone.sees("Parle à tes proches")
         assertFalse(phone.isSecret())
         phone.tap("Créer un compte")
         phone.sees("Créer ton compte")
         assertTrue(phone.isSecret())
-        phone.tap("Retour")
-        phone.sees("Parle à tes proches")
+        phone.write("Ton nom", "Léa")
+        phone.write("Mot de passe", PASSWORD)
+        phone.tap("Créer mon compte")
+        phone.sees("Note ton ID et ton code de secours")
+        phone.until("capture interdite") { phone.isSecret() }
+        phone.tap("J'ai noté mon ID et mon code de secours")
+        phone.tap("Continuer")
+        phone.sees("Il n'y a encore personne ici.")
         phone.until("capture permise") { !phone.isSecret() }
     }
 }

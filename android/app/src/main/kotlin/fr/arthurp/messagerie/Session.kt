@@ -61,7 +61,14 @@ class Session(
         private set
     var conversations by mutableStateOf<List<Conversation>>(emptyList())
         private set
+    /** `false` : la liste des amis n'est pas encore connue. */
+    var known by mutableStateOf(false)
+        private set
     var online by mutableStateOf(true)
+        private set
+
+    /** L'app n'a pas pu s'ouvrir, plusieurs fois de suite. */
+    var stuck by mutableStateOf(false)
         private set
 
     /** Les discussions où l'ami est en train d'écrire. */
@@ -84,6 +91,7 @@ class Session(
     val drafts = mutableMapOf<String, TextFieldState>()
 
     private var engine: Engine? = null
+    private var failed = false
     private var active = false
     private val listeners = mutableSetOf<(News) -> Unit>()
 
@@ -97,11 +105,28 @@ class Session(
         scope.launch {
             try {
                 start()
+                stuck = false
+                failed = false
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
+                stuck = failed
+                failed = true
                 stage = Stage.Unavailable
             }
+        }
+    }
+
+    /** Efface ce que l'appareil garde, quand il n'arrive plus à le lire. */
+    fun startOver() {
+        scope.launch {
+            val done = withContext(Dispatchers.IO) {
+                runCatching {
+                    vault.forget()
+                    dir.listFiles { file -> file.name.startsWith(DATA) }?.forEach { it.delete() }
+                }
+            }
+            if (done.isSuccess) open()
         }
     }
 
@@ -119,6 +144,8 @@ class Session(
         engine = opened
         opened.setActive(active)
         val kept = opened.pendingInvitation()
+        // Peut passer devant la nouvelle qui le dit.
+        account = opened.account()
         val secret = linked
         invitation = kept?.let { Invitation.Open(it) }
         if ((account == null) != (screens.first() == Screen.Welcome)) home()
@@ -149,6 +176,7 @@ class Session(
     }
 
     private fun heard(news: News) {
+        known = news.known
         conversations = news.conversations
         online = news.online
         news.typing.forEach(::showTyping)
@@ -166,6 +194,7 @@ class Session(
 
     /** Ferme les écrans des discussions retirées, d'ici ou d'un autre appareil. */
     private fun forgetGone() {
+        if (!known && account != null) return
         val open = conversations.map { it.id }
         screens.removeAll { it is Screen.OfFriend && it.id !in open }
     }
@@ -236,6 +265,9 @@ class Session(
     suspend fun messages(id: String, before: Long?): Page =
         (engine ?: throw Failure.Refused("server")).messages(id, before)
 
+    /** Les derniers que l'appareil a gardés. */
+    suspend fun kept(id: String): Page = (engine ?: throw Failure.Refused("server")).kept(id)
+
     /**
      * Le compte va disparaître de cet appareil, et la personne l'a voulu. La réponse
      * peut passer devant la nouvelle : c'est `left` qui clôt un départ réussi.
@@ -259,6 +291,8 @@ class Session(
         }
         linked = null
         invitation = Invitation.Opening
+        // Déjà ouvert plus bas, il y serait deux fois.
+        screens.removeAll { it == Screen.Invited }
         go(Screen.Invited)
         scope.launch {
             val error = attempt {
@@ -358,6 +392,9 @@ class Session(
     }
 
     private companion object {
+        /** Le nom de la base du moteur, et de ses fichiers voisins. */
+        const val DATA = "messagerie.db"
+
         /** Le temps qu'on montre « Écrit… » sans nouveau signe de l'ami, en millisecondes. */
         const val TYPING_SHOWN = 6_000L
 

@@ -3,9 +3,11 @@ package fr.arthurp.messagerie
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class VaultTest {
@@ -21,6 +23,14 @@ class VaultTest {
         // Elle n'est jamais écrite telle quelle.
         val written = File(dir, "key").readBytes().toList()
         assertFalse(written.windowed(8).any { it == key.toList().take(8) })
+    }
+
+    @Test
+    fun aBusyChipErasesNothing() {
+        val key = vault.key()
+        val busy = Vault(dir, "coffre") { throw UnrecoverableKeyException() }
+        assertThrows(UnrecoverableKeyException::class.java) { busy.key() }
+        assertArrayEquals(key, vault.key())
     }
 
     @Test

@@ -14,12 +14,16 @@ class App : Application() {
         val networks = getSystemService(ConnectivityManager::class.java)
         networks.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
-                private var last: Network? = null
+                // Annoncé aussi à l'ouverture, où rien n'a changé.
+                private var last: Network? = networks.activeNetwork
 
                 override fun onAvailable(network: Network) {
-                    // Annoncé aussi à l'ouverture, où rien n'a changé.
-                    if (last != null && last != network) session.networkChanged()
+                    if (network != last) session.networkChanged()
                     last = network
+                }
+
+                override fun onLost(network: Network) {
+                    last = null
                 }
             },
         )

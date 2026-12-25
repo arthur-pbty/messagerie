@@ -134,6 +134,60 @@ class FriendsTest {
     }
 
     @Test
+    fun aMessageWrittenOfflineLeavesWithTheNetwork() {
+        phone.signUp("Léa")
+        val tom = addedBy("Tom")
+        phone.offline {
+            phone.sees("Pas de connexion")
+            phone.write("Ton message", "Dans le métro")
+            phone.tap("Envoyer")
+            phone.sees("Dans le métro")
+            // Fermée avant d'avoir retrouvé le réseau.
+            phone.start()
+            phone.tapText("Tom")
+            phone.sees("Dans le métro")
+        }
+        tom.receives("Dans le métro")
+        phone.seesNot("Pas de connexion")
+    }
+
+    @Test
+    fun aKilledAppComesBackToTheSamePlace() {
+        phone.signUp("Léa")
+        addedBy("Tom")
+        phone.write("Ton message", "Commencé")
+        phone.offline {
+            phone.killed()
+            phone.sees("Commencé")
+            phone.sees("Tom")
+        }
+        phone.tap("Envoyer")
+        phone.until("parti") { phone.session.conversations.single().last?.seq != null }
+
+        // L'écran d'un lien ne prend pas un ancien ami pour un nouveau.
+        phone.tap("Retour")
+        phone.tap("Ajouter un ami")
+        phone.sees("Envoie ce lien à une seule personne.")
+        phone.killed()
+        phone.sees("Envoie ce lien à une seule personne.")
+        Thread.sleep(1_000)
+        phone.sees("Envoie ce lien à une seule personne.")
+        val ana = Friend("Ana")
+        ana.accept(phone.value("Ton lien"))
+        phone.sees("Vous êtes amis. Écris le premier message.")
+        phone.sees("Ana")
+    }
+
+    @Test
+    fun aTooLongMessageComesBack() {
+        phone.signUp("Léa")
+        addedBy("Tom")
+        phone.write("Ton message", "a".repeat(20_000))
+        phone.tap("Envoyer")
+        phone.until("revenu") { phone.value("Ton message").length == 20_000 }
+    }
+
+    @Test
     fun largeLettersHideNothing() {
         phone.signUp("Léa")
         addedBy("Tom")

@@ -231,3 +231,20 @@ async fn a_closed_app_opens_without_network() {
     tom.engine.set_active(true);
     lea.receives("J'arrive").await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn coming_back_does_not_break_what_is_asked() {
+    let server = Server::start().await;
+    let (lea, _dir) = server.person("Léa").await;
+    for wait in 0..100 {
+        let asked = tokio::spawn({
+            let engine = lea.engine.clone();
+            async move { engine.devices().await.map(drop) }
+        });
+        sleep(Duration::from_micros(wait * 50)).await;
+        lea.engine.set_active(false);
+        lea.engine.set_active(true);
+        lea.engine.network_changed();
+        assert_eq!(code(asked.await.unwrap()), "aucune erreur", "après {wait}");
+    }
+}

@@ -32,7 +32,7 @@ class DiscussionTest {
         vararg messages: Message,
         changes: List<ToldChange> = emptyList(),
         reload: List<String> = emptyList(),
-    ) = News(null, emptyList(), messages.map { Told("d", it) }, changes, reload, emptyList(), true)
+    ) = News(null, true, emptyList(), messages.map { Told("d", it) }, changes, reload, emptyList(), true)
 
     private fun Discussion.texts() = messages.map { it.message.text }
 
@@ -45,7 +45,7 @@ class DiscussionTest {
 
     @Test
     fun readsPageByPage() {
-        val one = Discussion("d", scope, pages { 120 })
+        val one = Discussion("d", scope, ask = pages { 120 })
         one.load()
         assertEquals("m71" to "m120", one.texts().first() to one.texts().last())
         assertTrue(one.more)
@@ -58,13 +58,46 @@ class DiscussionTest {
     @Test
     fun rereadingKeepsWhatWasShown() {
         var count = 120
-        val one = Discussion("d", scope, pages { count })
+        val one = Discussion("d", scope, ask = pages { count })
         one.load()
         one.older()
         count = 125
         one.heard(news(reload = listOf("d")))
         // La page qui contient le plus ancien, m21, revient en entier.
         assertEquals("m1" to "m125", one.texts().first() to one.texts().last())
+    }
+
+    @Test
+    fun aFailureWaitsForThePerson() {
+        val all = pages { 120 }
+        var asked = 0
+        var broken = false
+        val one = Discussion("d", scope) {
+            asked++
+            if (broken) throw Failure.Refused("network") else all(it)
+        }
+        one.load()
+        broken = true
+        one.older()
+        assertEquals("network", one.failure)
+        assertEquals("m71" to 2, one.texts().first() to asked)
+        broken = false
+        one.retry()
+        assertNull(one.failure)
+        assertEquals("ce sont les anciens qui manquaient", "m21", one.texts().first())
+    }
+
+    @Test
+    fun showsWhatThePhoneKeptAtOnce() {
+        val answer = CompletableDeferred<Page>()
+        val kept = Page(listOf(message(1), message(2)), false)
+        val one = Discussion("d", scope, { kept }) { answer.await() }
+        one.load()
+        one.heard(news(message(4)))
+        assertEquals(listOf("m1", "m2", "m4"), one.texts())
+        // Le premier a été effacé depuis.
+        answer.complete(Page(listOf(message(2), message(3)), false))
+        assertEquals(listOf("m2", "m3", "m4"), one.texts())
     }
 
     @Test

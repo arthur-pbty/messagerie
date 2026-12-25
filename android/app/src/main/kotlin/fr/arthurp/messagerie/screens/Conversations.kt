@@ -70,7 +70,11 @@ fun Conversations(session: Session) {
             }
             if (all.isEmpty()) {
                 item("empty") {
-                    Words(stringResource(R.string.conversations_empty), Modifier.padding(bottom = 24.dp))
+                    if (session.known) {
+                        Words(stringResource(R.string.conversations_empty), Modifier.padding(bottom = 24.dp))
+                    } else {
+                        Late { Words(stringResource(R.string.conversations_loading), Modifier.padding(bottom = 24.dp)) }
+                    }
                 }
             }
             items(all, { it.id }) { one ->

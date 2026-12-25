@@ -6,7 +6,6 @@ import android.security.keystore.KeyProperties
 import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
-import java.security.UnrecoverableKeyException
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -17,12 +16,16 @@ import javax.crypto.spec.GCMParameterSpec
  * La clé qui chiffre les données de l'app. Elle est elle-même chiffrée par une clé qui ne
  * sort jamais de la puce du téléphone : copier les fichiers de l'app ne sert à rien.
  */
-class Vault(private val dir: File, private val alias: String = "messagerie") {
+class Vault(
+    private val dir: File,
+    private val alias: String = "messagerie",
+    private val find: (String) -> SecretKey? = ::stored,
+) {
     private val file = File(dir, "key")
 
     /**
      * Rend la clé. Si le téléphone a perdu la sienne, les données sont illisibles pour
-     * toujours : l'app repart à neuf. Une panne passagère, elle, n'efface rien.
+     * toujours : l'app repart à neuf. Une panne, passagère ou non, n'efface rien.
      */
     fun key(): ByteArray {
         val kept = if (file.exists()) unwrap(file.readBytes()) else null
@@ -30,20 +33,24 @@ class Vault(private val dir: File, private val alias: String = "messagerie") {
     }
 
     private fun unwrap(wrapped: ByteArray): ByteArray? {
-        val store = KeyStore.getInstance(STORE).apply { load(null) }
+        // `UnrecoverableKeyException` n'est pas une clé perdue : Android la lance aussi
+        // quand sa puce est occupée.
         return try {
-            val key = store.getKey(alias, null) as SecretKey? ?: return null
+            val key = find(alias) ?: return null
             if (wrapped.size <= NONCE) return null
             val cipher = Cipher.getInstance(CIPHER)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, wrapped, 0, NONCE))
             cipher.doFinal(wrapped, NONCE, wrapped.size - NONCE)
         } catch (_: KeyPermanentlyInvalidatedException) {
             null
-        } catch (_: UnrecoverableKeyException) {
-            null
         } catch (_: AEADBadTagException) {
             null
         }
+    }
+
+    /** Efface la clé : ce qu'elle ouvrait est perdu. */
+    fun forget() {
+        check(!file.exists() || file.delete()) { "la clé n'a pas pu être effacée" }
     }
 
     private fun renew(): ByteArray {
@@ -71,6 +78,10 @@ class Vault(private val dir: File, private val alias: String = "messagerie") {
 
     private companion object {
         const val STORE = "AndroidKeyStore"
+
+        fun stored(alias: String): SecretKey? =
+            KeyStore.getInstance(STORE).apply { load(null) }.getKey(alias, null) as SecretKey?
+
         const val CIPHER = "AES/GCM/NoPadding"
         const val NONCE = 12
         const val TAG_BITS = 128

@@ -6,19 +6,25 @@ cd "$(dirname "$0")/.."
 
 adb="$ANDROID_HOME/platform-tools/adb"
 port=8499
+parts=3
 data=$(mktemp -d)
-log=target/android/server.log
+servers=()
 stop() {
-	kill "$server" 2>/dev/null || true
+	kill "${servers[@]}" 2>/dev/null || true
 	[[ -z ${emulator:-} ]] || kill "$emulator" 2>/dev/null || true
 	rm -rf "$data"
 }
 
 make android-engine ABIS=x86_64
 cargo build --package messagerie-server
-MESSAGERIE_DATA=$data MESSAGERIE_LISTEN=127.0.0.1:$port target/debug/messagerie-server >"$log" 2>&1 &
-server=$!
 trap stop EXIT
+# Un serveur par part : chacun n'accepte que vingt inscriptions de la même adresse.
+for ((part = 0; part < parts; part++)); do
+	mkdir "$data/$part"
+	MESSAGERIE_DATA=$data/$part MESSAGERIE_LISTEN=127.0.0.1:$((port + part)) \
+		target/debug/messagerie-server >"target/android/server-$part.log" 2>&1 &
+	servers+=($!)
+done
 
 if ! "$adb" get-state >/dev/null 2>&1; then
 	"$ANDROID_HOME/emulator/emulator" -avd messagerie -no-window -no-audio -no-boot-anim \
@@ -40,8 +46,13 @@ if (($#)); then
 fi
 [[ -z ${PICTURES:-} ]] || only+=(-e pictures 1)
 result=target/android/tests.log
-"$adb" shell am instrument -w -e server "http://10.0.2.2:$port" "${only[@]}" \
-	fr.arthurp.messagerie.test/androidx.test.runner.AndroidJUnitRunner | tee "$result"
+: >"$result"
+for ((part = 0; part < parts; part++)); do
+	"$adb" shell am instrument -w -e server "http://10.0.2.2:$((port + part))" \
+		-e numShards "$parts" -e shardIndex "$part" "${only[@]}" \
+		fr.arthurp.messagerie.test/androidx.test.runner.AndroidJUnitRunner | tee -a "$result"
+done
 # `am` réussit toujours, même quand un essai échoue.
 [[ -z ${PICTURES:-} ]] || "$adb" pull /sdcard/Android/data/fr.arthurp.messagerie/files target/android/pictures
-grep -q '^OK (' "$result"
+passed=$(grep -c '^OK (' "$result" || true)
+[[ $passed == "$parts" ]]

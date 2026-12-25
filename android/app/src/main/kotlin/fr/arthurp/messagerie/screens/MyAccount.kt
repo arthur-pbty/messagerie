@@ -58,6 +58,7 @@ fun MyAccount(session: Session, account: Account) = Page(account.name, session::
     }
     Actions {
         Confirm(
+            session.scope,
             button = stringResource(R.string.account_logout),
             title = stringResource(R.string.account_logout_title),
             text = stringResource(R.string.account_logout_reminder, account.id),

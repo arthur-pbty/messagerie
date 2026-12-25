@@ -24,6 +24,8 @@ data class Shown(val message: Message, val key: String = message.id, val unsaved
 class Discussion(
     private val id: String,
     private val scope: CoroutineScope,
+    /** Ce que l'appareil a gardé, à montrer en attendant `ask`. */
+    private val kept: suspend () -> Page = { Page(emptyList(), false) },
     private val ask: suspend (before: Long?) -> Page,
 ) {
     /** Dans l'ordre, ceux qui attendent en dernier. */
@@ -54,9 +56,19 @@ class Discussion(
     /** Ce qui est arrivé pendant cette lecture. */
     private val meanwhile = mutableListOf<News>()
 
+    /** Ce qui a échoué, à refaire. */
+    private var last: () -> Unit = ::load
+
+    fun retry() = last()
+
     /** Relit tout ce qui était à l'écran. */
-    fun load() = read {
+    fun load() = read(::load) {
         val count = messages.size
+        if (count == 0) {
+            kept().messages.forEach { known[it.id] = it }
+            meanwhile.forEach(::learn)
+            show()
+        }
         val oldest = messages.firstOrNull()?.message?.seq ?: Long.MAX_VALUE
         var page = ask(null)
         var read = page.messages
@@ -70,13 +82,14 @@ class Discussion(
 
     fun older() {
         val first = messages.firstOrNull()?.message?.seq ?: return
-        if (!loading && more) read { ask(first) }
+        if (!loading && more) read(::older) { ask(first) }
     }
 
-    private fun read(work: suspend () -> Page) {
+    private fun read(again: () -> Unit, work: suspend () -> Page) {
         scope.launch {
             reading.withLock {
                 loading = true
+                last = again
                 failure = null
                 meanwhile.clear()
                 try {

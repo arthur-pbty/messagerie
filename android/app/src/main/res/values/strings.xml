@@ -14,6 +14,11 @@
     <string name="offline">Pas de connexion</string>
     <string name="retry">Réessayer</string>
     <string name="cancel">Annuler</string>
+    <string name="start_over">Repartir à neuf</string>
+    <string name="start_over_title">Effacer l\'app de ce téléphone\u00A0?</string>
+    <string name="start_over_text">Tes discussions restent sur le serveur, mais les messages pas encore partis seront perdus. Pour revenir, il te faudra ton ID et ton mot de passe.</string>
+    <string name="start_over_action">Tout effacer</string>
+    <string name="conversations_loading">On cherche tes discussions…</string>
     <string name="unavailable_title">L\'app n\'a pas pu démarrer</string>
     <string name="unavailable_advice">Il manque peut-être de la place sur ton téléphone. Libères-en, puis réessaie.</string>
     <string name="welcome_title">Parle à tes proches, et à eux seuls</string>

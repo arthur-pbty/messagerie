@@ -78,6 +78,7 @@ class FormState(private val session: Session, private val asked: Asked) {
     fun submit(work: suspend Engine.() -> Unit, then: () -> Unit = {}) {
         if (session.busy) return
         code = null
+        session.notice = null
         session.scope.launch {
             code = session.submit(work)
             if (code == null) then()
@@ -110,6 +111,8 @@ fun Field(
     error: Int? = null,
     /** Mot de passe : caché, avec un bouton pour le relire. */
     secret: Boolean = false,
+    /** Visible, mais le clavier ne doit pas le retenir. */
+    private: Boolean = false,
     readOnly: Boolean = false,
     capitals: Boolean = false,
     type: ContentType? = null,
@@ -152,7 +155,8 @@ fun Field(
             val options = KeyboardOptions(
                 capitalization = if (capitals) KeyboardCapitalization.Characters else KeyboardCapitalization.Words,
                 autoCorrectEnabled = false,
-                keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text,
+                // Le clavier ne doit apprendre ni un mot de passe, ni un code de secours.
+                keyboardType = if (secret || private) KeyboardType.Password else KeyboardType.Text,
                 imeAction = if (onDone == null) ImeAction.Next else ImeAction.Done,
             )
             val action = KeyboardActionHandler { usual ->

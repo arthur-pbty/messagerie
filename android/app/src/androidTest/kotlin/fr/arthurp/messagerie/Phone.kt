@@ -1,7 +1,10 @@
 package fr.arthurp.messagerie
 
+import android.app.Activity
+import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.util.Log
 import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsActions
@@ -21,9 +24,9 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.swipeDown
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -62,8 +65,11 @@ class Phone : ExternalResource() {
 
     override fun before() = start()
 
-    override fun after() {
+    override fun after() = close()
+
+    fun close() {
         activity?.close()
+        activity = null
         onMain { app.session.close() }
     }
 
@@ -76,6 +82,33 @@ class Phone : ExternalResource() {
         val intent = Intent(app, MainActivity::class.java)
         if (link != null) intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse(link))
         activity = ActivityScenario.launch(intent)
+    }
+
+    /** Android a fermé l'app pour faire de la place, écran enregistré. La personne y revient. */
+    fun killed() {
+        val between = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) {
+                app.session.close()
+                app.session = Session(app, dir, server, Vault(dir, "essai")).apply { open() }
+            }
+        }
+        app.registerActivityLifecycleCallbacks(between)
+        activity!!.recreate()
+        app.unregisterActivityLifecycleCallbacks(between)
+    }
+
+    /** Ce que l'app garde ne se lit plus. */
+    fun spoil() {
+        // Son journal la réparerait tout seul. Des fichiers neufs : le moteur d'avant
+        // finit peut-être encore avec les siens.
+        dir.listFiles { file -> file.name.startsWith("messagerie.db") }!!.forEach { it.delete() }
+        File(dir, "messagerie.db").writeBytes(ByteArray(4_096) { 7 })
     }
 
     /** La personne range son téléphone, puis le ressort. */
@@ -182,6 +215,16 @@ class Phone : ExternalResource() {
         var secret = false
         activity { secret = it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }
         return secret
+    }
+
+    /** Coupe le téléphone du réseau ; l'ami joué par l'essai l'est donc aussi. */
+    fun offline(work: () -> Unit) {
+        shell("cmd connectivity airplane-mode enable")
+        try {
+            work()
+        } finally {
+            shell("cmd connectivity airplane-mode disable")
+        }
     }
 
     fun withLargeLetters(work: () -> Unit) {

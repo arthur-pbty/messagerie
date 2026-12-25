@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import fr.arthurp.messagerie.R
 import fr.arthurp.messagerie.messageFor
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -221,6 +222,8 @@ private fun clip(content: String, secret: Boolean) = ClipData.newPlainText("", c
 /** Un bouton qui demande confirmation avant d'agir. */
 @Composable
 fun Confirm(
+    /** Va au bout même si l'écran disparaît. */
+    scope: CoroutineScope,
     button: String,
     title: String,
     text: String,
@@ -234,8 +237,7 @@ fun Confirm(
     if (!asked) return
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    Dialog({ asked = false }) {
+    Dialog({ if (!busy) asked = false }) {
         val shape = RoundedCornerShape(Corner)
         Column(
             Modifier.widthIn(max = 400.dp).background(colors.paper, shape)
@@ -246,7 +248,7 @@ fun Confirm(
             Words(text, Modifier.padding(top = 12.dp))
             failure?.let { Problem(stringResource(messageFor(it)), Modifier.padding(top = 12.dp)) }
             Actions {
-                PushButton(cancel, { asked = false }, look = Look.Primary)
+                PushButton(cancel, { if (!busy) asked = false }, look = Look.Primary)
                 PushButton(action, {
                     if (!busy) {
                         busy = true

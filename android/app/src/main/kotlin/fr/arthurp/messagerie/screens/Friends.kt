@@ -71,13 +71,15 @@ fun AddFriend(session: Session) = Page(stringResource(R.string.add), session::ba
     var link by remember { mutableStateOf<Link?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val known = remember { session.conversations.filter { it.friends }.map { it.id } }
+    // Les amis d'avant ce lien. Avant de les connaître, un ancien passerait pour nouveau.
+    var known by remember { mutableStateOf<List<String>?>(null) }
     val scope = rememberCoroutineScope()
     val create: () -> Unit = {
         link = null
         scope.launch {
             failure = session.attempt {
                 val made = invite()
+                known = known ?: session.conversations.filter { it.friends }.map { it.id }
                 now = System.currentTimeMillis()
                 link = Link("${BuildConfig.SERVER}/#ami/${made.secret}", now + 1_000 * made.expiresIn)
             }
@@ -91,7 +93,7 @@ fun AddFriend(session: Session) = Page(stringResource(R.string.add), session::ba
         }
     }
     // Quand le lien sert, un nouvel ami arrive : autant ouvrir sa discussion.
-    val arrived = session.conversations.find { it.friends && it.id !in known }
+    val arrived = known?.let { before -> session.conversations.find { it.friends && it.id !in before } }
     LaunchedEffect(arrived?.id) { arrived?.let { session.openConversation(it.id) } }
 
     val made = link
@@ -240,6 +242,7 @@ fun Friend(session: Session, conversation: Conversation) = Page(conversation.sho
         val remove = suspend { session.attempt { removeFriend(conversation.id) } }
         if (conversation.friends) {
             Confirm(
+                session.scope,
                 button = stringResource(R.string.friend_remove, name),
                 title = stringResource(R.string.friend_remove_title, name),
                 text = stringResource(R.string.friend_remove_text, name),
@@ -250,6 +253,7 @@ fun Friend(session: Session, conversation: Conversation) = Page(conversation.sho
             )
         } else {
             Confirm(
+                session.scope,
                 button = stringResource(R.string.friend_erase),
                 title = stringResource(R.string.friend_erase_title, name),
                 text = stringResource(R.string.friend_erase_text),
