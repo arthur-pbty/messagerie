@@ -64,14 +64,17 @@ impl Engine {
 impl Inside {
     async fn wake(&self, patience: Duration) -> bool {
         let end = Instant::now() + patience;
-        let mut turns = self.turns.subscribe();
+        let mut ended = self.ended.subscribe();
         self.awake.store(true, Ordering::SeqCst);
         if !self.active.load(Ordering::SeqCst) {
             // Elles ont dormi avec le téléphone.
             self.pool.renew();
         }
+        // Un échange déjà en cours a pu passer avant ce qui nous réveille.
+        let before = self.begun.load(Ordering::SeqCst);
         self.hurry();
-        let done = matches!(timeout_at(end, turns.changed()).await, Ok(Ok(())));
+        let next = ended.wait_for(|ended| *ended > before);
+        let done = matches!(timeout_at(end, next).await, Ok(Ok(_)));
         let ring = end.min(Instant::now() + RING_WAIT);
         while done && !self.line.busy() && Instant::now() < ring {
             sleep(GLANCE).await;

@@ -6,7 +6,7 @@ use std::{
     path::Path,
     sync::{
         Arc, LazyLock, Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -94,8 +94,10 @@ pub(crate) struct Inside {
     pub active: AtomicBool,
     /// Réveillée app fermée, elle guette un court instant.
     pub awake: AtomicBool,
-    /// Combien d'échanges complets avec le serveur.
-    pub turns: watch::Sender<u64>,
+    /// Le numéro du dernier échange commencé avec le serveur.
+    pub begun: AtomicU64,
+    /// Et du dernier qui est allé au bout.
+    pub ended: watch::Sender<u64>,
     /// L'attente en cours : d'une nouveauté, d'un compte, ou du prochain essai.
     pause: Mutex<CancellationToken>,
     pub closed: CancellationToken,
@@ -147,7 +149,8 @@ impl Engine {
                 online: AtomicBool::new(true),
                 active: AtomicBool::new(false),
                 awake: AtomicBool::new(false),
-                turns: watch::Sender::default(),
+                begun: AtomicU64::new(0),
+                ended: watch::Sender::default(),
                 pause: Mutex::default(),
                 closed: CancellationToken::new(),
                 published: Mutex::default(),
@@ -666,6 +669,7 @@ impl Inside {
         pause: &CancellationToken,
         stale: &mut BTreeSet<ConversationId>,
     ) -> Result<bool, Error> {
+        let number = self.begun.fetch_add(1, Ordering::SeqCst) + 1;
         let mut more = self.step(called, stale).await?;
         if called {
             self.hear().await?;
@@ -674,7 +678,7 @@ impl Inside {
             more = self.step(false, stale).await?;
         }
         self.keep(stale).await?;
-        self.turns.send_modify(|turns| *turns += 1);
+        self.ended.send_replace(number);
         self.wait(pause).await
     }
 }
