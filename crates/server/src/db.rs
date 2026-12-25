@@ -14,11 +14,12 @@ use crate::error::{ApiError, StartError};
 
 /// Une base existante reçoit les étapes qui lui manquent. Ne jamais modifier
 /// une étape publiée : en ajouter une à la fin.
-const MIGRATIONS: [&str; 4] = [
+const MIGRATIONS: [&str; 5] = [
     include_str!("../migrations/0001_accounts.sql"),
     include_str!("../migrations/0002_conversations.sql"),
     include_str!("../migrations/0003_discussion.sql"),
     include_str!("../migrations/0004_comfort.sql"),
+    include_str!("../migrations/0005_push.sql"),
 ];
 
 #[derive(Clone)]

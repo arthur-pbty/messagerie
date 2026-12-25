@@ -169,7 +169,7 @@ async function journey(page: Page, otherPage: Page, thirdPage: Page): Promise<vo
   await field(page, 'Ton code de secours').fill(code);
   await field(page, 'Nouveau mot de passe').fill(NEW_PASSWORD);
   await button(page, 'Changer mon mot de passe').click();
-  await expect(page.getByText('Ton mot de passe est changé.')).toBeVisible();
+  await expect(page.getByText('Ton mot de passe est changé')).toBeVisible();
 
   await page.goto('/#compte/supprimer');
   await field(page, 'Mot de passe').fill(NEW_PASSWORD);

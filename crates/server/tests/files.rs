@@ -284,6 +284,15 @@ async fn the_account_limit_is_enforced() {
 }
 
 #[tokio::test]
+async fn files_never_fill_the_disk() {
+    let server = TestServer::with_a_full_disk();
+    let (lea, zoe, id) = friends(&server).await;
+    assert_eq!(create(&lea, &id, 1).await, refused("storage_full"));
+    let text = lea.message(&id, 1, &zoe, "sans photo").await;
+    assert!(text.is_ok(), "les messages passent encore");
+}
+
+#[tokio::test]
 async fn an_abandoned_upload_is_erased_after_a_week() {
     let server = TestServer::start();
     let (lea, zoe, id) = friends(&server).await;

@@ -113,7 +113,8 @@ export type KeptCall = {
 
 /** Ce que deux apps se disent pour s'appeler. `sdp` décrit leur liaison. */
 export type CallSignal =
-  | { kind: 'ring'; video: boolean; sdp: string }
+  /** `at` : l'heure de l'appel, en secondes depuis 1970. */
+  | { kind: 'ring'; video: boolean; sdp: string; at: number }
   | { kind: 'accept'; sdp: string }
   /** De l'appelant : c'est cet appareil qui a répondu le premier. */
   | { kind: 'taken'; device: string }
@@ -262,6 +263,11 @@ export interface Client {
   download(file: Attachment, watched: Watched): Promise<Blob>;
   /** La place que prennent nos fichiers sur le serveur, en octets. */
   storageUse(): Promise<{ used: number; limit: number }>;
+  /** De quoi s'abonner aux notifications. `null` si ce serveur ne prévient pas. */
+  pushKey(): Promise<string | null>;
+  /** Réveille cet appareil à cette adresse, à la place de la précédente. */
+  subscribe(endpoint: string, auth: string): Promise<void>;
+  unsubscribe(): Promise<void>;
   /**
    * Nos messages programmés, par heure. À redemander quand leur nombre change, ou que
    * la discussion est à relire.

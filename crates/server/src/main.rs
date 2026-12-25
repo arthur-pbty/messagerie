@@ -4,7 +4,7 @@ use std::{
     future::pending, io::IsTerminal, net::SocketAddr, process::ExitCode, sync::Arc, time::Duration,
 };
 
-use messagerie_server::{Config, SystemClock, app};
+use messagerie_server::{Config, Https, SystemClock, app};
 use tokio::{
     net::TcpListener,
     signal::unix::{SignalKind, signal},
@@ -32,7 +32,7 @@ async fn main() -> ExitCode {
 
 async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let config = Config::from_env()?;
-    let app = app(&config, Arc::new(SystemClock))?;
+    let app = app(&config, Arc::new(SystemClock), Arc::new(Https::default()))?;
     let service = app.router.clone();
     let listener = TcpListener::bind(config.listen).await?;
     tracing::info!("prêt sur http://{}", listener.local_addr()?);
@@ -43,7 +43,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         releases.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tokio::select! {
-                _ = releases.tick() => app.release().await,
+                _ = releases.tick() => {
+                    app.release().await;
+                    tokio::spawn(app.push());
+                }
                 _ = cleanups.tick() => app.cleanup().await,
             }
         }

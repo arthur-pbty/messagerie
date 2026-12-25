@@ -81,6 +81,14 @@ test('the relay refuses a stranger', async ({ page, relay }) => {
   expect(await passes({ ...relay.access(now + 60), username: `${now + 9_999}:essai` })).toBe(false);
 });
 
+test('the relay is no door to the home network', async ({ relay }) => {
+  const home = ['10.10.0.1', '192.168.1.1', '172.16.0.1', '127.0.0.2', '169.254.169.254', '100.64.0.1'];
+  const refused = Object.fromEntries(home.map((address) => [address, 403]));
+  // Une adresse d'Internet passe. Elle n'appartient à personne, et rien ne part.
+  const outside = '203.0.113.77';
+  expect(await relay.permits([...home, outside])).toEqual({ ...refused, [outside]: 0 });
+});
+
 test('a lost network comes back, and the call goes on', async ({
   page: lea,
   otherPage: zoe,

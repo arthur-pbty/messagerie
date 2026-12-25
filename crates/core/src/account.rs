@@ -137,7 +137,7 @@ async fn unlock(
 }
 
 /// Choisit un nouveau mot de passe grâce au code de secours, et connecte cet
-/// appareil. Le code reste valable, et les autres appareils restent connectés.
+/// appareil. Le code reste valable, et tous les autres appareils sont déconnectés.
 pub async fn recover(
     transport: &dyn Transport,
     account_id: &str,

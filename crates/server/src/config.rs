@@ -1,19 +1,38 @@
 //! Réglages, lus dans les variables d'environnement.
 
-use std::{fmt, net::SocketAddr, path::PathBuf};
+use std::{
+    fmt,
+    net::{IpAddr, SocketAddr},
+    path::PathBuf,
+};
 
 #[derive(Debug)]
 pub struct Config {
     pub data_dir: PathBuf,
     pub listen: SocketAddr,
     pub web_dir: Option<PathBuf>,
-    /// À activer seulement derrière un proxy : sinon, n'importe qui peut
-    /// s'inventer une adresse avec l'en-tête `X-Forwarded-For`.
-    pub trust_proxy: bool,
+    pub proxy: Proxy,
     /// La place que les fichiers d'un compte peuvent prendre.
     pub account_bytes: u64,
+    /// La place que les fichiers laissent toujours libre sur le disque : sans elle, plus
+    /// personne ne pourrait ni écrire, ni se connecter.
+    pub reserve_bytes: u64,
     /// Sans relais, deux personnes derrière certains réseaux ne s'entendront pas.
     pub relay: Option<RelaySettings>,
+    /// L'adresse publique du site, donnée aux services de notification. Sans elle, les
+    /// apps fermées ne sont pas prévenues.
+    pub site: Option<String>,
+}
+
+/// Qui est cru quand il annonce l'adresse d'un visiteur, dans `X-Forwarded-For`. Tout
+/// autre pourrait s'en inventer une.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Proxy {
+    #[default]
+    None,
+    /// Seulement si personne d'autre ne peut joindre ce serveur.
+    Anyone,
+    At(IpAddr),
 }
 
 #[derive(Clone)]
@@ -30,6 +49,7 @@ impl fmt::Debug for RelaySettings {
 }
 
 const ACCOUNT_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+const RESERVE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 impl Config {
     pub fn from_env() -> Result<Self, String> {
@@ -44,22 +64,28 @@ impl Config {
         let listen = listen.parse().map_err(|_| {
             format!("MESSAGERIE_LISTEN doit ressembler à 127.0.0.1:8080, pas à « {listen} »")
         })?;
-        let trust_proxy = match variable("MESSAGERIE_TRUST_PROXY").as_deref() {
-            None | Some("non") => false,
-            Some("oui") => true,
-            Some(other) => {
-                return Err(format!("MESSAGERIE_TRUST_PROXY vaut oui ou non, pas « {other} »"));
-            }
+        let proxy = match variable("MESSAGERIE_TRUST_PROXY").as_deref() {
+            None | Some("non") => Proxy::None,
+            Some("oui") => Proxy::Anyone,
+            Some(address) => Proxy::At(address.parse().map_err(|_| {
+                format!("MESSAGERIE_TRUST_PROXY vaut non, oui ou une adresse IP, pas « {address} »")
+            })?),
         };
         let web_dir = variable("MESSAGERIE_WEB_DIR").map(PathBuf::from);
-        let account_bytes = match variable("MESSAGERIE_ACCOUNT_BYTES") {
-            None => ACCOUNT_BYTES,
-            Some(bytes) => bytes.parse().map_err(|_| {
-                format!("MESSAGERIE_ACCOUNT_BYTES est un nombre d'octets, pas « {bytes} »")
-            })?,
+        let bytes = |name: &str, usual| match variable(name) {
+            None => Ok(usual),
+            Some(bytes) => {
+                bytes.parse().map_err(|_| format!("{name} est un nombre d'octets, pas « {bytes} »"))
+            }
         };
+        let account_bytes = bytes("MESSAGERIE_ACCOUNT_BYTES", ACCOUNT_BYTES)?;
+        let reserve_bytes = bytes("MESSAGERIE_RESERVE_BYTES", RESERVE_BYTES)?;
         let relay = read_relay(variable("MESSAGERIE_RELAY"), variable("MESSAGERIE_RELAY_SECRET"))?;
-        Ok(Self { data_dir, listen, web_dir, trust_proxy, account_bytes, relay })
+        let site = variable("MESSAGERIE_SITE").map(|site| site.trim_end_matches('/').to_owned());
+        if let Some(site) = site.as_ref().filter(|site| !site.starts_with("https://")) {
+            return Err(format!("MESSAGERIE_SITE commence par https://, pas « {site} »"));
+        }
+        Ok(Self { data_dir, listen, web_dir, proxy, account_bytes, reserve_bytes, relay, site })
     }
 }
 
@@ -103,9 +129,18 @@ mod tests {
         assert_eq!(config.data_dir, Path::new("/srv/messagerie"));
         assert_eq!(config.listen.to_string(), "127.0.0.1:8080");
         assert_eq!(config.web_dir, None);
-        assert!(!config.trust_proxy);
+        assert_eq!(config.proxy, Proxy::None);
         assert_eq!(config.account_bytes, 5 * 1024 * 1024 * 1024);
         assert!(config.relay.is_none());
+        assert_eq!(config.site, None);
+    }
+
+    #[test]
+    fn the_site_address_is_public() {
+        let read = |site| read(&[("MESSAGERIE_DATA", "/srv"), ("MESSAGERIE_SITE", site)]);
+        let site = read("https://messagerie.example/").unwrap().site;
+        assert_eq!(site.as_deref(), Some("https://messagerie.example"));
+        assert!(read("messagerie.example").unwrap_err().contains("MESSAGERIE_SITE"));
     }
 
     #[test]
@@ -114,7 +149,8 @@ mod tests {
             ("MESSAGERIE_DATA", "data"),
             ("MESSAGERIE_LISTEN", "[::1]:9000"),
             ("MESSAGERIE_WEB_DIR", "web/dist"),
-            ("MESSAGERIE_TRUST_PROXY", "oui"),
+            ("MESSAGERIE_TRUST_PROXY", "192.0.2.4"),
+            ("MESSAGERIE_RESERVE_BYTES", "5"),
             ("MESSAGERIE_ACCOUNT_BYTES", "1000000"),
             ("MESSAGERIE_RELAY", "turn:a:3478, turns:a:5349"),
             ("MESSAGERIE_RELAY_SECRET", "chut"),
@@ -122,7 +158,8 @@ mod tests {
         .unwrap();
         assert_eq!(config.listen.to_string(), "[::1]:9000");
         assert_eq!(config.web_dir.as_deref().unwrap(), Path::new("web/dist"));
-        assert!(config.trust_proxy);
+        assert_eq!(config.proxy, Proxy::At("192.0.2.4".parse().unwrap()));
+        assert_eq!(config.reserve_bytes, 5);
         assert_eq!(config.account_bytes, 1_000_000);
         assert!(!format!("{config:?}").contains("chut"));
         let relay = config.relay.unwrap();

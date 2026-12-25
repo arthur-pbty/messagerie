@@ -218,6 +218,17 @@ async fn behind_a_proxy_only_the_last_address_counts() {
     assert!(register(&neighbour, "Léa", PASSWORD, LINUX).await.is_ok());
 }
 
+// Un appareil de la maison peut joindre le serveur sans passer par le proxy.
+#[tokio::test]
+async fn only_the_proxy_is_believed() {
+    let server = TestServer::behind_a_proxy();
+    let neighbour = server.visitor("192.0.2.9");
+    use_up_registrations(&neighbour).await;
+    let forged = neighbour.forwarded_for("198.51.100.1");
+    let refused = register(&forged, "Léa", PASSWORD, LINUX).await.unwrap_err();
+    assert_eq!(refused, Error::RateLimited);
+}
+
 #[tokio::test]
 async fn second_device_gets_the_same_account() {
     let server = TestServer::start();
@@ -623,7 +634,8 @@ async fn logs_contain_nothing_personal() {
     let (id, code) = id_and_code(&computer);
     login(&home, &id, "un mauvais mot de passe", IPHONE).await.unwrap_err();
     let phone = login(&home, &id, PASSWORD, IPHONE).await.unwrap();
-    recover(&home, &id, &code, NEW_PASSWORD, IPHONE).await.unwrap();
+    devices(&home, &phone).await.unwrap();
+    let phone = recover(&home, &id, &code, NEW_PASSWORD, IPHONE).await.unwrap();
     let listed = devices(&home, &phone).await.unwrap();
     disconnect(&home, &phone, &listed[0].id).await.unwrap();
     server.database().execute_batch("ALTER TABLE devices RENAME TO broken").unwrap();
@@ -958,7 +970,7 @@ async fn a_ticket_dies_with_its_password() {
         recover(&home, &id, &code, NEW_PASSWORD, IPHONE).await.unwrap();
         let pending = lost.lock().unwrap().take().unwrap();
         let refused = home.send(pending).await.unwrap();
-        assert_eq!((refused.status, support::code(&refused.body)), (410, "expired".into()));
+        assert_eq!((refused.status, support::code(&refused.body)), (401, "session_revoked".into()));
         assert!(login(&home, &id, NEW_PASSWORD, IPHONE).await.is_ok());
         assert!(recover(&home, &id, &code, PASSWORD, IPHONE).await.is_ok());
     }

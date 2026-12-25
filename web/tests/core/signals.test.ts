@@ -8,7 +8,7 @@ import { SOON, friends } from './people.ts';
 import { openTab, ready, resetBrowser } from './tab.ts';
 
 const HISTORY = '**/v1/conversations/*/messages*';
-const RING = { kind: 'ring', video: true, sdp: 'v=0' } as const;
+const RING = { kind: 'ring', video: true, sdp: 'v=0', at: 5 } as const;
 
 afterEach(resetBrowser);
 

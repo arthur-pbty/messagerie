@@ -1,0 +1,24 @@
+#!/bin/sh
+# Donne au relais d'appels l'adresse de la maison vue d'Internet, qui peut changer.
+# Usage : relais-adresse NOM, un nom qui suit cette adresse (DynDNS).
+set -eu
+settings=${SETTINGS:-/etc/turnserver.conf}
+
+public=$(getent ahostsv4 "$1" | awk 'NR == 1 { print $1 }')
+here=$(sed -n 's/^relay-ip=//p' "$settings")
+case $public in
+  '' | *[!0-9.]*) echo "$1 n'a pas d'adresse pour l'instant" >&2; exit 1 ;;
+  0.* | 127.* | 10.* | 192.168.*) echo "$1 mène à une adresse locale" >&2; exit 1 ;;
+esac
+
+line="external-ip=$public/$here"
+grep -qxF "$line" "$settings" && exit 0
+if grep -q '^external-ip=' "$settings"; then
+  # Même fichier, donc mêmes droits : il contient un secret.
+  changed=$(sed "s|^external-ip=.*|$line|" "$settings")
+  printf '%s\n' "$changed" > "$settings"
+else
+  printf '%s\n' "$line" >> "$settings"
+fi
+echo "nouvelle adresse, le relais redémarre"
+${RESTART:-systemctl restart coturn}

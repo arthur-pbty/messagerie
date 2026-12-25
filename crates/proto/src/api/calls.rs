@@ -19,6 +19,9 @@ pub struct NewSignal {
     /// « Écrit… » : ne vaut que quelques secondes, et seulement pour la dernière fois.
     #[serde(default)]
     pub typing: bool,
+    /// Un appel qui commence : à annoncer aussi aux apps fermées.
+    #[serde(default)]
+    pub ring: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

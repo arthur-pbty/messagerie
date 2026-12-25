@@ -1,0 +1,10 @@
+[Unit]
+Description=Adresse publique du relais d'appels
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Le nom qui suit l'adresse de la maison.
+Environment=NOM=maison.exemple.fr
+ExecStart=/usr/local/bin/relais-adresse ${NOM}

@@ -6,6 +6,7 @@
   import Confirm from '../parts/Confirm.svelte';
   import CopyButton from '../parts/CopyButton.svelte';
   import Duration from '../parts/Duration.svelte';
+  import Notifications from '../parts/Notifications.svelte';
   import Title from '../parts/Title.svelte';
 
   let { session }: { session: Session } = $props();
@@ -142,6 +143,13 @@
   <p class="storage">
     {text.account.storageUse(sizeOf(storage.used), sizeOf(storage.limit))}
   </p>
+{/if}
+
+{#if session.notify.state !== 'silent'}
+  <section>
+    <h2>{text.notify.title}</h2>
+    <Notifications notify={session.notify} />
+  </section>
 {/if}
 
 <section>

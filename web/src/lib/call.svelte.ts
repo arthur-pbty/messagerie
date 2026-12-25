@@ -22,6 +22,8 @@ const RETRY_SECONDS = 5;
 const KEEP_SECONDS = 5;
 /** Le temps de lire comment l'appel s'est terminé. */
 const OVER_SECONDS = 4;
+/** Large : une horloge mal réglée ne doit pas empêcher d'appeler. */
+const OLD_SECONDS = 24 * 3_600;
 
 export type Stage = 'calling' | 'ringing' | 'connecting' | 'talking' | 'interrupted' | 'over';
 export type Reason =
@@ -41,6 +43,9 @@ type Line = Pick<Client, 'signal' | 'relay' | 'logCall' | 'keepCall'>;
 type Link = Pick<Peer, keyof Peer>;
 type Connect = (...args: ConstructorParameters<typeof Peer>) => Link;
 type Ring = Heard & { signal: { kind: 'ring' } };
+
+/** En secondes depuis 1970. */
+const hour = () => Math.floor(Date.now() / 1_000);
 
 /** Un appel à la fois. */
 export class Calls {
@@ -87,8 +92,8 @@ export class Calls {
   }
 
   rung(ring: Ring): void {
-    const { call, conversation, device } = ring;
-    if (this.#finished.has(call)) return;
+    const { call, conversation, device, signal } = ring;
+    if (this.#finished.has(call) || Math.abs(hour() - signal.at) > OLD_SECONDS) return;
     const active = this.active;
     if (active?.conversation === conversation) {
       // Les deux s'appellent au même instant : le même des deux appels reste, vu des
@@ -232,7 +237,7 @@ export class Call {
       this.#rang = true;
       this.#keep();
       const { conversation, id, video } = this;
-      await this.#calls.line.signal(conversation, id, { kind: 'ring', video, sdp });
+      await this.#calls.line.signal(conversation, id, { kind: 'ring', video, sdp, at: hour() });
       if (this.stage === 'calling') this.#within(RING_SECONDS, 'noAnswer');
     } catch {
       this.#finish('failed');

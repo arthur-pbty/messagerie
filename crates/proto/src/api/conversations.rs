@@ -71,6 +71,9 @@ pub struct NewMessage {
     /// toujours.
     #[serde(default)]
     pub timer: Option<u32>,
+    /// Personne n'est à prévenir : c'est la fin d'un appel que les deux ont eu.
+    #[serde(default)]
+    pub quiet: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -61,7 +61,7 @@ export const text = {
   recover: {
     titleForgotten: 'Choisir un nouveau mot de passe',
     titleChange: 'Changer de mot de passe',
-    intro: 'Il te faut le code de secours noté à la création du compte. Il restera valable après.',
+    intro: 'Il te faut le code de secours noté à la création du compte. Il restera valable après. Tes autres appareils seront déconnectés.',
     id: 'Ton ID',
     code: 'Ton code de secours',
     codeHint: '24 caractères, par groupes de 4.',
@@ -69,7 +69,7 @@ export const text = {
     passwordHint: '10 caractères au moins. Quelques mots à la suite suffisent.',
     submit: 'Changer mon mot de passe',
     busy: 'Changement en cours…',
-    done: 'Ton mot de passe est changé.',
+    done: 'Ton mot de passe est changé, et tes autres appareils sont déconnectés.',
   },
 
   account: {
@@ -120,6 +120,21 @@ export const text = {
     password: 'Mot de passe',
     submit: 'Faire un nouveau code',
     busy: 'Changement en cours…',
+  },
+
+  notify: {
+    title: 'Notifications',
+    offer: "Être prévenu quand un ami t'écrit ou t'appelle, même si l'app est fermée ?",
+    hint: "Même si l'app est fermée. La notification ne dit ni qui t'écrit, ni quoi.",
+    turnOn: 'Me prévenir sur cet appareil',
+    later: 'Plus tard',
+    on: "Cet appareil te prévient des messages et des appels, même si l'app est fermée.",
+    turnOff: 'Ne plus me prévenir',
+    blocked:
+      'Ton navigateur bloque les notifications de ce site. Pour en recevoir, autorise-les dans ses réglages.',
+    install:
+      "Pour être prévenu sur ton iPhone, ajoute l'app à ton écran d'accueil : dans Safari, touche Partager, puis « Sur l'écran d'accueil ». Ouvre-la ensuite de là, et connecte-toi une fois.",
+    failed: "Ce navigateur n'a pas réussi à activer les notifications.",
   },
 
   deleteAccount: {

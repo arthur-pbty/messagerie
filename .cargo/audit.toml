@@ -1,0 +1,9 @@
+# Alertes connues, regardées le 2026-12-25, qui ne touchent pas ce programme. Voir
+# docs/decisions/2026-12-25-mise-en-service.md. À revoir à chaque mise à jour.
+[advisories]
+ignore = [
+    "RUSTSEC-2026-0330", # libcrux-kem : jamais compilé ici
+    "RUSTSEC-2026-0331", # le même
+    "RUSTSEC-2026-0387", # crypto-bigint : seulement la clé P-256 des notifications
+    "RUSTSEC-2026-0620", # curve25519-dalek : seulement avec AVX-512, donc Rust « nightly »
+]

@@ -4,6 +4,7 @@ use std::{
     net::{IpAddr, SocketAddr},
     num::NonZeroU32,
     ops::Deref,
+    path::PathBuf,
     sync::{Arc, Once},
 };
 
@@ -27,20 +28,23 @@ use serde::Serialize;
 
 use crate::{
     Clock, Config, cleanup,
-    config::RelaySettings,
+    config::{Proxy, RelaySettings},
     db::Db,
     error::{ApiError, StartError},
     expire,
     expiring::Expiring,
     limits::Limits,
+    push::{Courier, Pushes},
     routes::{
         account, calls, changes, conversations, devices, files, invitations,
         login::{self, Login, Ticket},
+        push as push_routes,
         recover::{self, Recovery},
         register, scheduled as scheduled_routes, settings,
     },
     scheduled,
     signals::Mailboxes,
+    waits::Waits,
     web,
 };
 
@@ -75,10 +79,24 @@ impl App {
         // Comme pour `cleanup`.
         let _ = self.state.db.call(release).await;
     }
+
+    /// Réveille les appareils qui ont du nouveau. À faire souvent, sans attendre la fin
+    /// du passage précédent : un service de notification peut être lent.
+    pub fn push(&self) -> impl Future<Output = ()> + Send + use<> {
+        let state = self.state.clone();
+        async move {
+            // Comme pour `cleanup`.
+            let _ = state.pushes.run(&state.db, state.now()).await;
+        }
+    }
 }
 
-pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<App, StartError> {
-    let state = AppState::new(config, clock)?;
+pub fn app(
+    config: &Config,
+    clock: Arc<dyn Clock>,
+    courier: Arc<dyn Courier>,
+) -> Result<App, StartError> {
+    let state = AppState::new(config, clock, courier)?;
     let entry = DefaultBodyLimit::max(LARGEST_ENTRY);
     let chunk = DefaultBodyLimit::max(CHUNK_BYTES as usize);
     let api = Router::new()
@@ -119,6 +137,9 @@ pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<App, StartError> {
         .route("/v1/conversations/{id}/signals", post(calls::signal).layer(entry))
         .route("/v1/signals", get(calls::signals))
         .route("/v1/relay", get(calls::relay))
+        .route("/v1/push", post(push_routes::subscribe).delete(push_routes::unsubscribe))
+        .route("/v1/push/key", get(push_routes::key))
+        .route("/v1/push/why", post(push_routes::why))
         .route("/v1/files/{id}/{place}", get(files::read).post(files::write).layer(chunk))
         .route("/v1", any(not_found))
         .route("/v1/", any(not_found))
@@ -154,20 +175,29 @@ pub struct Shared {
     pub(crate) recoveries: Expiring<Fixed<32>, Recovery>,
     pub(crate) signals: Mailboxes,
     pub(crate) relay: Option<RelaySettings>,
+    pub(crate) pushes: Pushes,
+    pub(crate) waits: Waits,
     clock: Arc<dyn Clock>,
     /// Tiré au hasard à chaque démarrage. Voir `shown_version`.
     run: NonZeroU32,
-    trust_proxy: bool,
+    proxy: Proxy,
     /// La place que les fichiers d'un compte peuvent prendre.
     pub(crate) account_bytes: u64,
+    pub(crate) data_dir: PathBuf,
+    reserve_bytes: u64,
     /// Le réglage semble oublié, et le journal l'a déjà dit.
     proxy_reported: Once,
 }
 
 impl AppState {
-    fn new(config: &Config, clock: Arc<dyn Clock>) -> Result<Self, StartError> {
+    fn new(
+        config: &Config,
+        clock: Arc<dyn Clock>,
+        courier: Arc<dyn Courier>,
+    ) -> Result<Self, StartError> {
         let db = Db::open(&config.data_dir)?;
         let opaque = opaque_keys(&db.lock())?;
+        let pushes = Pushes::new(&db.lock(), config.site.clone(), courier)?;
         Ok(Self(Arc::new(Shared {
             db,
             limits: Limits::default(),
@@ -178,10 +208,14 @@ impl AppState {
             recoveries: Expiring::new(STEP_SECONDS),
             signals: Mailboxes::new(clock.now()),
             relay: config.relay.clone(),
+            pushes,
+            waits: Waits::default(),
             clock,
             run: OsRng.r#gen(),
-            trust_proxy: config.trust_proxy,
+            proxy: config.proxy,
             account_bytes: config.account_bytes,
+            data_dir: config.data_dir.clone(),
+            reserve_bytes: config.reserve_bytes,
             proxy_reported: Once::new(),
         })))
     }
@@ -198,6 +232,20 @@ impl Deref for AppState {
 impl Shared {
     pub(crate) fn now(&self) -> i64 {
         self.clock.now()
+    }
+
+    /// Refuse un fichier de cette taille si le disque du serveur est presque plein.
+    pub(crate) fn has_room_for(&self, size: u64) -> Result<(), ApiError> {
+        let disk = rustix::fs::statvfs(&self.data_dir).map_err(|error| {
+            tracing::error!(%error, "place libre inconnue");
+            ErrorCode::Internal
+        })?;
+        let free = disk.f_bavail.saturating_mul(disk.f_frsize);
+        if free < self.reserve_bytes.saturating_add(size) {
+            tracing::error!(free, "le disque est presque plein : fichier refusé");
+            return Err(ErrorCode::StorageFull.into());
+        }
+        Ok(())
     }
 
     /// Les versions telles que les apps les connaissent ne valent que jusqu'au
@@ -255,14 +303,20 @@ impl FromRequestParts<AppState> for ClientIp {
             .await
             .map_err(|_| ErrorCode::Internal)?;
         let forwarded = last_forwarded(&parts.headers);
-        if app.trust_proxy {
+        let believed = match app.proxy {
+            Proxy::None => false,
+            Proxy::Anyone => true,
+            Proxy::At(proxy) => peer.ip().to_canonical() == proxy.to_canonical(),
+        };
+        if believed {
             return Ok(Self(forwarded.unwrap_or(peer.ip())));
         }
-        if forwarded.is_some() {
+        if forwarded.is_some() && app.proxy == Proxy::None {
             app.proxy_reported.call_once(|| {
                 tracing::warn!(
-                    "un proxy semble placé devant le serveur : sans MESSAGERIE_TRUST_PROXY=oui, \
-                     tous les visiteurs partagent la même limite d'essais"
+                    "un proxy semble placé devant le serveur : sans son adresse \
+                     dans MESSAGERIE_TRUST_PROXY, tous les visiteurs partagent la même \
+                     limite d'essais"
                 );
             });
         }

@@ -3,22 +3,26 @@
 //! s'agit.
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use messagerie_proto::{Fixed, api::Relay};
+use messagerie_proto::{AccountId, api::Relay};
 use sha1_smol::Sha1;
 
 use crate::config::RelaySettings;
 
-/// Le relais coupe un appel dont l'accès expire.
-const LASTS_SECONDS: i64 = 24 * 3_600;
+const DAY: i64 = 24 * 3_600;
 const BLOCK: usize = 64;
 
-/// Nouveau à chaque demande. Sans relais, la liste d'adresses est vide.
-pub fn access(settings: Option<&RelaySettings>, now: i64) -> Relay {
+/// Le même toute la journée : le relais compte par nom la place que chacun prend. Il vaut
+/// encore au moins un jour, car le relais coupe un appel dont l'accès expire.
+///
+/// Sans relais, la liste d'adresses est vide.
+pub fn access(settings: Option<&RelaySettings>, account: &AccountId, now: i64) -> Relay {
     let Some(RelaySettings { urls, secret }) = settings else {
         return Relay { urls: vec![], username: String::new(), credential: String::new() };
     };
-    let name: String = Fixed::<16>::random().0.iter().map(|byte| format!("{byte:02x}")).collect();
-    let username = format!("{}:{name}", now + LASTS_SECONDS);
+    let until = (now.div_euclid(DAY) + 2) * DAY;
+    let name = hmac_sha1(secret.as_bytes(), format!("{account} {until}").as_bytes());
+    let name: String = name[..16].iter().map(|byte| format!("{byte:02x}")).collect();
+    let username = format!("{until}:{name}");
     let credential = STANDARD.encode(hmac_sha1(secret.as_bytes(), username.as_bytes()));
     Relay { urls: urls.clone(), username, credential }
 }

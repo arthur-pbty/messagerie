@@ -109,7 +109,7 @@ async fn a_network_failure_changes_nothing() {
 }
 
 #[tokio::test]
-async fn changing_the_password_does_not_list_this_device_twice() {
+async fn changing_the_password_disconnects_everyone_else() {
     let server = TestServer::start();
     let home = server.visitor("203.0.113.1");
     let (mut computer, id, code) = registered(&home, &Disk::default()).await;
@@ -119,8 +119,8 @@ async fn changing_the_password_does_not_list_this_device_twice() {
     computer.recover(&id, &code, NEW_PASSWORD, LINUX).await.unwrap();
     let listed = computer.devices().await.unwrap();
     let names: Vec<_> = listed.iter().map(|device| device.name.as_deref().unwrap()).collect();
-    assert_eq!(names, [LINUX, IPHONE]);
-    assert!(phone.devices().await.is_ok(), "les autres appareils restent connectés");
+    assert_eq!(names, [LINUX]);
+    assert_eq!(phone.devices().await.unwrap_err(), Error::SessionRevoked);
 }
 
 /// Note ce qui est sur le disque au moment où une connexion est fermée.
@@ -162,7 +162,8 @@ async fn the_old_session_stays_open_until_the_new_one_is_saved() {
     let server = TestServer::start();
     let home = server.visitor("203.0.113.1");
     let disk = Disk::default();
-    let (_, id, code) = registered(&home, &disk).await;
+    registered(&home, &disk).await;
+    let (_, id, code) = registered(&home, &Disk::default()).await;
 
     let recording = Recording::new(home.clone());
     let mut client = open(recording.clone(), &disk).await;

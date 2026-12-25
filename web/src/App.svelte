@@ -1,6 +1,6 @@
 <script lang="ts">
   import { text } from './lib/messages.ts';
-  import { Session } from './lib/session.svelte.ts';
+  import { codeOf, Session } from './lib/session.svelte.ts';
   import { putCaretBack } from './lib/dialogs.ts';
   import { setRinging, setUnread } from './lib/unread.ts';
   import Envelope from './parts/Envelope.svelte';
@@ -27,6 +27,11 @@
   setUnread(() => session.unread);
   setRinging(() => call?.stage === 'ringing');
   void session.open();
+
+  function seen(): void {
+    if (document.visibilityState === 'visible') void session.notify.seen().catch(codeOf);
+  }
+  seen();
 
   const call = $derived(session.calls.current);
   const caller = $derived(session.conversations.find(({ id }) => id === call?.conversation));
@@ -84,6 +89,8 @@
   onbeforeunload={(event) =>
     (session.outbox.items.length || session.calls.busy) && event.preventDefault()}
 />
+
+<svelte:document onvisibilitychange={seen} />
 
 <div class={{ beside }}>
   {#if call && caller}

@@ -195,6 +195,9 @@ const methods = {
   markRead: (id: string): Promise<void> => core.markRead(id),
   discard: (id: string, message: string): Promise<void> => core.discard(id, message),
   storageUse: async (): Answered<'storageUse'> => JSON.parse(await core.storageUse()),
+  pushKey: async (): Promise<string | null> => (await core.pushKey()) ?? null,
+  subscribe: (endpoint: string, auth: string): Promise<void> => core.subscribe(endpoint, auth),
+  unsubscribe: (): Promise<void> => core.unsubscribe(),
 };
 
 async function keep(name: string, value: object | null): Promise<void> {
@@ -266,11 +269,14 @@ const REPEATABLE: ReadonlySet<keyof Methods> = new Set([
   'find',
   'markRead',
   'messages',
+  'pushKey',
   'relay',
   'scheduled',
   'setNickname',
   'settings',
   'storageUse',
+  'subscribe',
+  'unsubscribe',
 ]);
 
 type Answered<M extends keyof Client> = ReturnType<Client[M]>;

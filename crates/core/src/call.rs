@@ -23,6 +23,9 @@ pub enum CallSignal {
     Ring {
         video: bool,
         sdp: String,
+        /// L'heure de l'appel, en secondes depuis 1970 : le serveur ne peut pas faire
+        /// sonner un vieil appel.
+        at: i64,
     },
     Accept {
         sdp: String,
@@ -127,7 +130,7 @@ mod tests {
     fn every_signal_survives() {
         let sdp = "é\r\n".repeat(2_000);
         for signal in [
-            CallSignal::Ring { video: true, sdp: sdp.clone() },
+            CallSignal::Ring { video: true, sdp: sdp.clone(), at: 5 },
             CallSignal::Accept { sdp: sdp.clone() },
             CallSignal::Taken { device: device(7) },
             CallSignal::Decline,
@@ -161,7 +164,7 @@ mod tests {
         let write = |signal| encode(&Strange { device: device(1), signal });
         let hologram = write(serde_json::json!({ "kind": "hologram", "size": 3 }));
         let huge = write(serde_json::json!({ "kind": "accept", "sdp": "a".repeat(1 << 20) }));
-        let ring = CallSignal::Ring { video: false, sdp: "a".repeat(100) };
+        let ring = CallSignal::Ring { video: false, sdp: "a".repeat(100), at: 5 };
         let ring = ring.to_bytes(device(1)).unwrap();
         for bytes in [&hologram[..], &huge, &ring[..60], b""] {
             assert_eq!(CallSignal::from_bytes(bytes, device(1)), None);

@@ -88,7 +88,7 @@ test('recover, then the old password is refused', async ({ page, otherPage }) =>
   await field(otherPage, 'Nouveau mot de passe').fill(NEW_PASSWORD);
   await button(otherPage, 'Changer mon mot de passe').click();
   await atHome(otherPage);
-  await expect(otherPage.getByText('Ton mot de passe est changé.')).toBeVisible();
+  await expect(otherPage.getByText('Ton mot de passe est changé')).toBeVisible();
 
   await openAccount(otherPage);
   await logOut(otherPage);
@@ -112,7 +112,7 @@ test('the password can be changed from a connected device', async ({ page }) => 
 
   await field(page, 'Ton code de secours').fill(code);
   await button(page, 'Changer mon mot de passe').click();
-  await expect(page.getByText('Ton mot de passe est changé.')).toBeVisible();
+  await expect(page.getByText('Ton mot de passe est changé')).toBeVisible();
   await expect(heading(page, 'Léa')).toBeVisible();
   await expect(page.getByRole('listitem')).toHaveCount(1);
 });

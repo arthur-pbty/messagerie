@@ -359,6 +359,20 @@ impl Core {
         self.0.log_call(&conversation(&id)?, message(&call)?, video, outcome).await.map_err(code)
     }
 
+    /// La clé avec laquelle s'abonner aux notifications.
+    #[wasm_bindgen(js_name = pushKey)]
+    pub async fn push_key(&mut self) -> Result<Option<String>, JsValue> {
+        self.0.push_key().await.map_err(code)
+    }
+
+    pub async fn subscribe(&mut self, endpoint: String, auth: String) -> Result<(), JsValue> {
+        self.0.subscribe(endpoint, auth).await.map_err(code)
+    }
+
+    pub async fn unsubscribe(&mut self) -> Result<(), JsValue> {
+        self.0.unsubscribe().await.map_err(code)
+    }
+
     /// `{ used, limit }` en JSON, en octets.
     #[wasm_bindgen(js_name = storageUse)]
     pub async fn storage_use(&mut self) -> Result<String, JsValue> {
