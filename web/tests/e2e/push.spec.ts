@@ -19,8 +19,12 @@ const test = base.extend<object, { called: string[]; site: string }>({
     async ({ called }, use) => {
       const proxy = createServer((socket) => {
         socket.on('error', () => {});
-        socket.once('data', (asked) => {
-          called.push(asked.toString().split('\r\n')[0]!);
+        let asked = '';
+        // La demande peut arriver en plusieurs fois.
+        socket.on('data', (part) => {
+          asked += part;
+          if (!asked.endsWith('\r\n\r\n')) return;
+          called.push(asked.split('\r\n')[0]!);
           socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
         });
       }).listen(0, '127.0.0.1');

@@ -314,8 +314,9 @@ impl FromRequestParts<AppState> for ClientIp {
         if forwarded.is_some() && app.proxy == Proxy::None {
             app.proxy_reported.call_once(|| {
                 tracing::warn!(
-                    "un proxy semble placé devant le serveur : sans MESSAGERIE_TRUST_PROXY=oui, \
-                     tous les visiteurs partagent la même limite d'essais"
+                    "un proxy semble placé devant le serveur : sans son adresse \
+                     dans MESSAGERIE_TRUST_PROXY, tous les visiteurs partagent la même \
+                     limite d'essais"
                 );
             });
         }
