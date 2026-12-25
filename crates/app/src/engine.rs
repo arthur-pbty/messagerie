@@ -1,6 +1,7 @@
 //! Le moteur : un seul travail à la fois, et une boucle qui suit le serveur.
 
 use std::{
+    collections::BTreeSet,
     future::Future,
     path::Path,
     sync::{
@@ -153,6 +154,10 @@ impl Engine {
     /// cours, puis ne demande plus rien.
     pub fn set_active(&self, active: bool) {
         if self.0.active.swap(active, Ordering::SeqCst) != active {
+            // Après une veille, les vieilles connexions sont mortes sans le dire.
+            if active {
+                self.0.pool.renew();
+            }
             self.0.hurry();
         }
     }
@@ -349,6 +354,18 @@ impl Engine {
         .await
     }
 
+    /// Les derniers messages gardés sur l'appareil, tout de suite. `messages` donne
+    /// ensuite la vraie page.
+    pub async fn kept(&self, id: String) -> Result<Page, Failure> {
+        let inside = self.0.clone();
+        finish(async move {
+            let id = conversation(&id)?;
+            let page = soon!(&inside, core => core.kept(&id))?;
+            Ok(Page { messages: page.messages.iter().map(Message::from).collect(), more: false })
+        })
+        .await
+    }
+
     pub async fn mark_read(&self, id: String) -> Result<(), Failure> {
         let inside = self.0.clone();
         finish(async move {
@@ -443,6 +460,7 @@ impl Inside {
     fn publish(&self, core: &Core, update: Option<&Update>, typing: Vec<String>) {
         let state = News {
             account: account(core),
+            known: core.knows_friends(),
             conversations: core.conversations().into_iter().map(Conversation::from).collect(),
             messages: Vec::new(),
             changes: Vec::new(),
@@ -469,8 +487,12 @@ impl Inside {
         self.listener.news(news);
     }
 
-    /// Rend `true` s'il en reste.
-    async fn step(&self, urgent: bool) -> Result<bool, Error> {
+    /// Rend `true` s'il en reste. `stale` reçoit les discussions à relire.
+    async fn step(
+        &self,
+        urgent: bool,
+        stale: &mut BTreeSet<ConversationId>,
+    ) -> Result<bool, Error> {
         let mut core = if urgent { self.soon().await } else { self.core.lock().await };
         if core.account().is_none() {
             return Ok(false);
@@ -490,7 +512,27 @@ impl Inside {
         };
         self.online.store(true, Ordering::SeqCst);
         self.publish(&core, Some(&update), Vec::new());
+        stale.extend(&update.reload);
         Ok(update.more)
+    }
+
+    /// Relit les derniers messages de ces discussions : l'appareil les garde, pour les
+    /// montrer sans réseau même si la personne ne les a pas ouvertes.
+    async fn keep(&self, stale: &mut BTreeSet<ConversationId>) -> Result<(), Error> {
+        while let Some(id) = stale.first().copied() {
+            let mut core = self.core.lock().await;
+            self.cutter.allow();
+            let done = core.messages(&id, None).await;
+            let cut = self.cutter.forbid();
+            match done {
+                Err(Error::Network) if cut => continue,
+                Err(Error::Network) => return Err(Error::Network),
+                // Retirée entre-temps, ou en panne : elle seule.
+                _ => stale.remove(&id),
+            };
+            self.publish(&core, None, Vec::new());
+        }
+        Ok(())
     }
 
     /// Ce que les appareils des amis viennent de dire.
@@ -522,14 +564,20 @@ impl Inside {
     }
 
     /// Un échange complet, puis l'attente du suivant.
-    async fn turn(&self, called: bool, pause: &CancellationToken) -> Result<bool, Error> {
-        let mut more = self.step(called).await?;
+    async fn turn(
+        &self,
+        called: bool,
+        pause: &CancellationToken,
+        stale: &mut BTreeSet<ConversationId>,
+    ) -> Result<bool, Error> {
+        let mut more = self.step(called, stale).await?;
         if called {
             self.hear().await?;
         }
         while more {
-            more = self.step(false).await?;
+            more = self.step(false, stale).await?;
         }
+        self.keep(stale).await?;
         self.wait(pause).await
     }
 }
@@ -538,12 +586,12 @@ impl Inside {
 async fn follow(inside: Arc<Inside>) {
     let closed = inside.closed.clone();
     let following = async {
-        let (mut called, mut failures) = (false, 0);
+        let (mut called, mut failures, mut stale) = (false, 0, BTreeSet::new());
         loop {
             // Avant de commencer : un message écrit pendant l'échange ne doit pas
             // attendre la nouveauté suivante.
             let pause = inside.new_pause();
-            match inside.turn(called, &pause).await {
+            match inside.turn(called, &pause, &mut stale).await {
                 Ok(heard) => (called, failures) = (heard, 0),
                 Err(_) => {
                     called = false;

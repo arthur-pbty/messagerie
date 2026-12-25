@@ -106,6 +106,14 @@ impl Conversation {
         }
     }
 
+    /// Rouverte sans réseau : ce que l'appareil a gardé est plus récent que la liste.
+    pub(crate) fn recall(&mut self, last: Option<&Message>, thread: &Thread) {
+        if last.is_some() {
+            self.last_sent = last.cloned();
+            self.follow(thread);
+        }
+    }
+
     /// Cet appareil a reçu tout ce que le serveur a annoncé.
     pub(crate) fn is_up_to_date(&self) -> bool {
         self.seq >= self.last_seq

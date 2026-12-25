@@ -167,6 +167,8 @@ pub struct Page {
 pub struct News {
     /// Absent aussi quand cet appareil a été déconnecté depuis un autre.
     pub account: Option<Account>,
+    /// `false` : personne ne sait encore si ce compte a des amis.
+    pub known: bool,
     /// Toutes, dans l'ordre où les montrer.
     pub conversations: Vec<Conversation>,
     /// Reçus, envoyés ou refusés. Un message déjà montré est à remplacer.

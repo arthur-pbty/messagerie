@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use messagerie_app::{Opened, State};
+use messagerie_app::{Opened, Page, State};
 use support::{PASSWORD, Server, code};
 use tempfile::TempDir;
 use tokio::time::sleep;
@@ -200,4 +200,34 @@ async fn a_password_and_a_code_can_change_and_an_account_can_go() {
     );
     lea.engine.delete_account(new.into()).await.unwrap();
     assert!(lea.engine.account().await.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_app_opens_without_network() {
+    let mut server = Server::start().await;
+    let (lea, tom, id, dirs) = server.friends().await;
+    lea.engine.send(id.clone(), "Coucou !".into(), None).await.unwrap();
+    tom.receives("Coucou !").await;
+    lea.engine.send(id.clone(), "Tu viens ?".into(), None).await.unwrap();
+    tom.receives("Tu viens ?").await;
+    // Jamais ouverte : la discussion est gardée quand même.
+    let kept = |page: Page| page.messages.into_iter().map(|one| one.text).collect::<Vec<_>>();
+    for _ in 0..100 {
+        if kept(tom.engine.kept(id.clone()).await.unwrap()).len() == 2 {
+            break;
+        }
+        sleep(Duration::from_millis(50)).await;
+    }
+    drop(tom);
+    server.go_away().await;
+
+    let tom = server.open(dirs[1].path()).await;
+    let news = tom.until(|news| news.known).await;
+    assert_eq!(news.conversations[0].last.as_ref().unwrap().text, "Tu viens ?");
+    assert_eq!(kept(tom.engine.kept(id.clone()).await.unwrap()), ["Coucou !", "Tu viens ?"]);
+    tom.engine.send(id.clone(), "J'arrive".into(), None).await.unwrap();
+    assert_eq!(kept(tom.engine.kept(id).await.unwrap()).len(), 3);
+    server.come_back().await;
+    tom.engine.set_active(true);
+    lea.receives("J'arrive").await;
 }

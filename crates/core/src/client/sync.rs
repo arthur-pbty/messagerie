@@ -16,6 +16,7 @@ use crate::{
     Storage, Transport,
     content::Content,
     group::{Change, Group, Person, Read},
+    kept::Kept,
     message::Copies,
     thread::{Thread, Waiting},
     transport::{Connection, Failed, session},
@@ -80,6 +81,7 @@ impl<T: Transport, S: Storage> Client<T, S> {
         let Friends { conversations, outdated, update, .. } = &mut self.friends;
         let Some(conversation) = conversations.get_mut(id) else { return Ok(()) };
         let thread = Thread::load(&self.storage, state, id).await?;
+        let shown = (update.messages.len(), update.changes.len());
         let mut exchange = Exchange {
             server: session(&self.transport, state),
             storage: &self.storage,
@@ -96,6 +98,7 @@ impl<T: Transport, S: Storage> Client<T, S> {
         let done = exchange.run().await;
         let Exchange { conversation, thread, .. } = exchange;
         conversation.follow(&thread);
+        self.keep_up(id, shown).await;
         match done {
             // Cette discussion seule est en panne. Les autres continuent, et elle
             // aura un nouvel essai avec la prochaine nouveauté.
@@ -105,6 +108,26 @@ impl<T: Transport, S: Storage> Client<T, S> {
             ) => Ok(()),
             done => Ok(done?),
         }
+    }
+}
+
+impl<T: Transport, S: Storage> Client<T, S> {
+    /// Ajoute aux messages gardés ce qui est arrivé depuis `(messages, changes)`.
+    async fn keep_up(&self, id: &ConversationId, (messages, changes): (usize, usize)) {
+        let update = &self.friends.update;
+        if update.reload.contains(id) {
+            // Ils ne sont peut-être plus vrais : `messages` les redonnera.
+            let _ = self.storage.write(vec![Kept::erased(id)]).await;
+            return;
+        }
+        let (messages, changes) = (&update.messages[messages..], &update.changes[changes..]);
+        if messages.is_empty() && changes.is_empty() {
+            return;
+        }
+        let mut kept = Kept::load(&self.storage, id).await;
+        messages.iter().for_each(|(_, message)| kept.learn(message));
+        changes.iter().for_each(|(_, change)| kept.apply(change));
+        kept.save(&self.storage, id).await;
     }
 }
 

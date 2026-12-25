@@ -56,12 +56,16 @@ impl<T: Transport, S: Storage> Client<T, S> {
         let state = saved.and_then(|saved| DeviceState::from_bytes(&saved));
         let saved = storage.read(INVITATION).await?;
         let invitation = saved.and_then(|saved| ciborium::from_reader(saved.as_slice()).ok());
+        let friends = match &state {
+            Some(state) => Friends::recall(&storage, state).await,
+            None => Friends::default(),
+        };
         Ok(Self {
             transport,
             storage,
             state,
             invitation,
-            friends: Friends::default(),
+            friends,
             unsaved: None,
             replaced: Vec::new(),
         })

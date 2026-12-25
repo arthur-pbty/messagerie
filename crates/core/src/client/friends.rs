@@ -12,21 +12,29 @@ use messagerie_proto::{
 
 use super::{Change, Client, calls::Calls, sync::Update};
 use crate::{
-    Conversation, DeviceState, Error, Invitation, Invited, Storage, Transport,
+    Conversation, DeviceState, Error, Invitation, Invited, Record, Storage, Transport,
     contact::{Card, Contact},
     invitation::{Pending, Role, Secret, open_received},
+    kept::Kept,
     name,
+    sealed::encode,
     thread::{Thread, erased},
     transport::{Connection, Failed, session, visitor},
 };
 
-/// Ce que le serveur a dit de nos amis. Jamais enregistré : à chaque ouverture,
-/// l'app redemande tout.
+const FRIENDS: &str = "friends";
+
+/// Ce que le serveur a dit de nos amis. À chaque ouverture, l'app redemande tout ; en
+/// attendant, elle montre ce qu'elle savait.
 #[derive(Default)]
 pub(super) struct Friends {
     /// 0 tant que le serveur n'a rien dit.
     pub(super) version: u64,
     pub(super) conversations: BTreeMap<ConversationId, Conversation>,
+    /// Ce qui est enregistré : la liste, telle que le serveur l'a donnée.
+    listed: BTreeMap<ConversationId, ListedConversation>,
+    /// La liste vient du serveur, d'aujourd'hui ou d'une ouverture précédente.
+    known: bool,
     /// Les discussions où il y a à lire ou à envoyer.
     pub(super) todo: BTreeSet<ConversationId>,
     /// Le serveur vient de changer quelque chose que cette liste ne dit pas encore.
@@ -36,7 +44,40 @@ pub(super) struct Friends {
     pub(super) calls: Calls,
 }
 
+impl Friends {
+    /// Ce que l'app savait en se fermant. Rien si c'est illisible.
+    pub(super) async fn recall(storage: &impl Storage, state: &DeviceState) -> Self {
+        let mut friends = Self::default();
+        let saved = storage.read(FRIENDS).await.ok().flatten();
+        let saved: Option<Vec<ListedConversation>> =
+            saved.and_then(|saved| ciborium::from_reader(saved.as_slice()).ok());
+        let Some(saved) = saved else { return friends };
+        friends.known = true;
+        for listed in saved {
+            let sealed = listed.contact.as_ref();
+            let contact = sealed.and_then(|sealed| Contact::open(state, &listed.friend, &sealed.0));
+            let Some(contact) = contact else { continue };
+            let Ok(thread) = Thread::load(storage, state, &listed.id).await else { continue };
+            let mut conversation = Conversation::new(state, &listed, contact, &thread);
+            conversation.recall(Kept::load(storage, &listed.id).await.0.last(), &thread);
+            friends.conversations.insert(listed.id, conversation);
+            friends.listed.insert(listed.id, listed);
+        }
+        friends
+    }
+
+    fn record(&self) -> Record {
+        let listed: Vec<_> = self.listed.values().collect();
+        Record { key: FRIENDS.to_owned(), value: Some(encode(&listed)) }
+    }
+}
+
 impl<T: Transport, S: Storage> Client<T, S> {
+    /// `false` : l'app ne sait pas encore si cette personne a des amis.
+    pub fn knows_friends(&self) -> bool {
+        self.friends.known
+    }
+
     /// Crée un lien à donner à une seule personne. `conversations` contient alors
     /// tous les amis d'avant : le nouveau est celui qui n'y était pas.
     pub async fn invite(&mut self) -> Result<Invitation, Error> {
@@ -134,45 +175,61 @@ impl<T: Transport, S: Storage> Client<T, S> {
         let path = format!("/v1/changes?since={}", self.friends.version);
         let Changes { version, complete, conversations: listed } = server.get(&path).await?;
         let mut updated = Vec::new();
-        for listed in &listed {
+        for mut listed in listed {
             if listed.id != ConversationId::between(&state.account_id, &listed.friend) {
                 return Err(Error::Server);
             }
-            let conversation = match contact(server, state, listed).await? {
+            let conversation = match contact(server, state, &listed).await? {
                 Some(contact) => {
                     let thread = Thread::load(&self.storage, state, &listed.id).await?;
-                    Some(Conversation::new(state, listed, contact, &thread))
+                    // La carte reçue ne sert qu'une fois : elle devient une fiche.
+                    if listed.received.take().is_some() {
+                        listed.contact = Some(Bytes(contact.seal(state, &listed.friend)));
+                    }
+                    Some(Conversation::new(state, &listed, contact, &thread))
                 }
                 None => None,
             };
-            updated.push((listed.id, conversation));
+            // Personne n'effacerait un éphémère à temps si l'app reste fermée.
+            listed.last = listed.last.filter(|last| last.lasts.is_none());
+            updated.push((listed, conversation));
         }
-        let hidden = updated.iter().filter(|(_, conversation)| conversation.is_none());
-        let erased: Vec<_> = hidden.map(|(id, _)| erased(id)).collect();
-        if !erased.is_empty() {
-            // Un échec se rattrape : à l'ouverture, la liste entière revient.
-            let _ = self.storage.write(erased).await;
-        }
+        let changed = complete || !updated.is_empty();
+        let mut records = Vec::new();
 
-        let Friends { version: known, conversations, outdated, update, .. } = &mut self.friends;
+        let friends = &mut self.friends;
+        let Friends { version: known, conversations, outdated, update, .. } = friends;
         *outdated = false;
-        for (id, updated) in &updated {
+        for (ListedConversation { id, .. }, updated) in &updated {
             let old = conversations.get(id).map(|conversation| conversation.revision);
             let new = updated.as_ref().map(|conversation| conversation.revision);
             if old.is_some() && new.is_some() && old != new {
                 update.must_reload(id);
+                records.push(Kept::erased(id));
             }
         }
         if complete {
             conversations.clear();
+            friends.listed.clear();
         }
-        for (id, conversation) in updated {
-            match conversation {
-                Some(conversation) => conversations.insert(id, conversation),
-                None => conversations.remove(&id),
-            };
+        for (listed, conversation) in updated {
+            let id = listed.id;
+            if let Some(conversation) = conversation {
+                conversations.insert(id, conversation);
+                friends.listed.insert(id, listed);
+            } else {
+                conversations.remove(&id);
+                friends.listed.remove(&id);
+                records.extend(erased(&id));
+            }
         }
         *known = version;
+        friends.known = true;
+        if changed {
+            records.push(friends.record());
+            // Un échec se rattrape : à l'ouverture, la liste entière revient.
+            let _ = self.storage.write(records).await;
+        }
         Ok(())
     }
 
@@ -218,7 +275,10 @@ impl<T: Transport, S: Storage> Client<T, S> {
         let left = leave(session(&self.transport, state), id).await;
         self.forget_if_revoked(left.map_err(Error::from)).await?;
         self.friends.conversations.remove(id);
-        let _ = self.storage.write(vec![erased(id)]).await;
+        self.friends.listed.remove(id);
+        let mut records = Vec::from(erased(id));
+        records.push(self.friends.record());
+        let _ = self.storage.write(records).await;
         Ok(())
     }
 

@@ -13,6 +13,7 @@ mod error;
 mod group;
 mod history;
 mod invitation;
+mod kept;
 mod key;
 mod message;
 mod name;

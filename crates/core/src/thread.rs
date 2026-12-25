@@ -7,7 +7,7 @@ use serde_bytes::ByteBuf;
 use zeroize::Zeroize;
 
 use crate::{
-    Change, DeviceState, Error, Message, Record, SendState, Storage, content::Content,
+    Change, DeviceState, Error, Message, Record, SendState, Storage, content::Content, kept::Kept,
     sealed::encode,
 };
 
@@ -147,8 +147,8 @@ impl Drop for Thread {
 }
 
 /// Rien ne doit rester d'une discussion quittée.
-pub(crate) fn erased(id: &ConversationId) -> Record {
-    Record { key: key(id), value: None }
+pub(crate) fn erased(id: &ConversationId) -> [Record; 2] {
+    [Record { key: key(id), value: None }, Kept::erased(id)]
 }
 
 fn key(id: &ConversationId) -> String {

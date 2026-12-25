@@ -11,6 +11,7 @@ use super::Client;
 use crate::{
     Attachment, Error, Message, SendState, Storage, Transport,
     content::Content,
+    kept::Kept,
     message::Copies,
     thread::{Thread, Waiting},
     transport::{left, session},
@@ -204,16 +205,40 @@ impl<T: Transport, S: Storage> Client<T, S> {
         let query = before.map(|before| format!("?before={before}"));
         let (mut messages, more) = self.history(id, &query.unwrap_or_default()).await?;
         if before.is_none() {
-            let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
-            let thread = Thread::load(&self.storage, state, id).await?;
-            // Un message peut être arrivé sans que cet appareil le sache encore.
-            let arrived = |id| messages.iter().any(|message| message.id == id);
-            let waiting = thread.unsent().filter(|waiting| !arrived(waiting.id));
-            let mut waiting: Vec<_> = waiting.filter_map(Waiting::shown).collect();
-            waiting.iter_mut().for_each(|message| thread.apply_changes(message));
-            messages.extend(waiting);
+            let mut kept = Kept::default();
+            messages.iter().for_each(|message| kept.learn(message));
+            kept.save(&self.storage, id).await;
+            self.add_waiting(id, &mut messages).await?;
         }
         Ok(Page { messages, more })
+    }
+
+    /// Les derniers messages que l'appareil a gardés, sans réseau. Il en manque
+    /// peut-être : `messages` donne la vraie page.
+    pub async fn kept(&mut self, id: &ConversationId) -> Result<Page, Error> {
+        if !self.friends.conversations.contains_key(id) {
+            return Err(Error::NotFriends);
+        }
+        let Kept(mut messages) = Kept::load(&self.storage, id).await;
+        self.add_waiting(id, &mut messages).await?;
+        Ok(Page { messages, more: false })
+    }
+
+    /// Ajoute ce qui attend de partir.
+    async fn add_waiting(
+        &self,
+        id: &ConversationId,
+        messages: &mut Vec<Message>,
+    ) -> Result<(), Error> {
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let thread = Thread::load(&self.storage, state, id).await?;
+        // Un message peut être arrivé sans que cet appareil le sache encore.
+        let arrived = |id| messages.iter().any(|message| message.id == id);
+        let waiting = thread.unsent().filter(|waiting| !arrived(waiting.id));
+        let waiting: Vec<_> = waiting.filter_map(Waiting::shown).collect();
+        messages.extend(waiting);
+        messages.iter_mut().for_each(|message| thread.apply_changes(message));
+        Ok(())
     }
 
     /// Tout ce que cet appareil a reçu de cette discussion est lu. S'il en reste à

@@ -15,7 +15,7 @@ use crate::{
     history::{HistoryKeys, Label, Place, open_copy, seal_copy},
 };
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {
     pub id: MessageId,
     /// Sa place dans la discussion. Absente tant que le serveur ne l'a pas reçu.
@@ -35,7 +35,7 @@ pub struct Message {
     pub lasts: Option<u32>,
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Body {
     Text {
         text: String,
@@ -76,7 +76,7 @@ pub enum SendState {
     Missed,
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reaction {
     pub from_me: bool,
     pub emoji: String,
