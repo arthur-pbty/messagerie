@@ -162,6 +162,8 @@ export class Thread {
       text: draft.text.trim(),
       file: null,
       call: null,
+      timer: null,
+      lasts: null,
       edited: false,
       replyTo: draft.replyTo ?? null,
       reactions: [],

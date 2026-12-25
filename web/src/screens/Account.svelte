@@ -1,10 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { Device } from '../core/types.ts';
-  import { lastSeen, messageFor, sizeOf, text } from '../lib/messages.ts';
+  import type { Device, Settings } from '../core/types.ts';
+  import { durationOf, lastSeen, messageFor, sizeOf, text } from '../lib/messages.ts';
   import { codeOf, type Session } from '../lib/session.svelte.ts';
   import Confirm from '../parts/Confirm.svelte';
   import CopyButton from '../parts/CopyButton.svelte';
+  import Duration from '../parts/Duration.svelte';
   import Title from '../parts/Title.svelte';
 
   let { session }: { session: Session } = $props();
@@ -36,6 +37,57 @@
   let storage = $state.raw<{ used: number; limit: number }>();
   const measure = () => session.storageUse().then((use) => (storage = use), codeOf);
   void measure();
+
+  const DAY = 24 * 3_600;
+  /** Comme sur le serveur. Absents tant qu'il n'a pas répondu. */
+  let settings = $state.raw<Settings>();
+  let keep = $state<number | null>(null);
+  let settingsFailure = $state('');
+  let saved = $state(false);
+
+  async function readSettings() {
+    settingsFailure = '';
+    try {
+      settings = await session.settings();
+      keep = settings.keep;
+    } catch (error) {
+      settingsFailure = messageFor(codeOf(error), 'other');
+    }
+  }
+  void readSettings();
+
+  const shorter = $derived(
+    settings !== undefined && keep !== null && (settings.keep === null || keep < settings.keep),
+  );
+
+  async function save(change: Partial<Settings>) {
+    const next = { ...settings!, ...change };
+    await session.setSettings(next);
+    settings = next;
+  }
+
+  async function saveKeep() {
+    await save({ keep });
+    saved = true;
+    void measure();
+  }
+
+  async function tryKeep() {
+    settingsFailure = '';
+    await saveKeep().catch((error) => (settingsFailure = messageFor(codeOf(error), 'other')));
+  }
+
+  async function togglePresence(event: Event & { currentTarget: HTMLInputElement }) {
+    const { currentTarget: box } = event;
+    settingsFailure = '';
+    try {
+      await save({ presence: box.checked });
+    } catch (error) {
+      settingsFailure = messageFor(codeOf(error), 'other');
+      // Rien n'a changé : la case non plus.
+      box.checked = settings!.presence;
+    }
+  }
 
   function whenBack() {
     if (document.visibilityState === 'visible') void refresh();
@@ -89,6 +141,41 @@
 {/if}
 
 <section>
+  <h2>{text.account.privacy}</h2>
+  {#if settings}
+    <label class="check">
+      <input
+        type="checkbox"
+        checked={settings.presence}
+        aria-describedby="presence-hint"
+        onchange={togglePresence}
+      />
+      {text.account.presence}
+    </label>
+    <p id="presence-hint" class="soft hint">{text.account.presenceHint}</p>
+    <Duration
+      label={text.account.keep}
+      hint={text.account.keepHint}
+      none={text.account.keepForever}
+      choices={[30 * DAY, 7 * DAY, DAY]}
+      bind:value={() => keep, (chosen) => ((keep = chosen), (saved = false))}
+    />
+    {#if keep !== null && shorter}
+      <Confirm {...text.account.shorten(durationOf(keep))} small danger onconfirm={saveKeep} />
+    {:else if keep !== settings.keep}
+      <button type="button" class="button small" onclick={tryKeep}>{text.account.keepSave}</button>
+    {/if}
+  {/if}
+  <p role="status" class="soft">{saved ? text.account.keepSaved : ''}</p>
+  {#if settingsFailure}
+    <p role="alert" class="error">{settingsFailure}</p>
+    {#if !settings}
+      <button type="button" class="button small" onclick={readSettings}>{text.account.retry}</button>
+    {/if}
+  {/if}
+</section>
+
+<section>
   <h2>{text.account.secrets}</h2>
   <p class="links">
     <a href="#recuperation">{text.account.changePassword}</a>
@@ -111,6 +198,25 @@
 <style>
   section {
     margin: 2rem 0;
+  }
+
+  .check {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+    padding: 0.5rem 0;
+    font-weight: 650;
+  }
+
+  .check input {
+    flex: none;
+    width: 1.35rem;
+    height: 1.35rem;
+    accent-color: var(--action);
+  }
+
+  .hint {
+    margin: 0 0 1.25rem;
   }
 
   .storage {

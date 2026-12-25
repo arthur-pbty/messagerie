@@ -17,6 +17,7 @@
     quoted,
     friend,
     last,
+    read,
     friends,
     stop,
     reached,
@@ -41,6 +42,8 @@
     friend: string;
     /** Le dernier d'une suite : lui seul porte l'heure. */
     last: boolean;
+    /** Le dernier de nos messages que l'ami a lu. */
+    read: boolean;
     friends: boolean;
     /** Le clavier s'arrête sur lui. Les flèches mènent aux autres. */
     stop: boolean;
@@ -78,6 +81,16 @@
   /** Il attend d'être sur le serveur pour être programmé. */
   const leaves = $derived(message.outgoing?.post.at);
   const time = $derived(last && message.at !== null ? timeOf(message.at) : '');
+
+  const under = $derived(
+    [
+      time,
+      message.edited && text.message.edited,
+      last && message.lasts !== null && text.message.vanishing,
+    ]
+      .filter(Boolean)
+      .join(', '),
+  );
 
   function touched(event: MouseEvent & { currentTarget: Element }) {
     const { target, currentTarget } = event;
@@ -173,9 +186,9 @@
     <p class="under late">
       {message.unsaved ? text.conversation.saving : text.conversation.waiting}
     </p>
-  {:else if time || message.edited}
+  {:else if under || read}
     <p class="under">
-      {[time, message.edited && text.message.edited].filter(Boolean).join(', ')}
+      {under}{#if read}<span class="read">{text.conversation.read}</span>{/if}
     </p>
   {/if}
 </div>
@@ -383,5 +396,14 @@
       overflow: hidden;
       clip-path: inset(50%);
     }
+  }
+
+  .read {
+    font-weight: 650;
+  }
+
+  .read:not(:first-child),
+  .under:not(:empty) .read {
+    margin-left: 0.4em;
   }
 </style>

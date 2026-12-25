@@ -7,6 +7,8 @@ const DELETED = {
   text: '',
   file: null,
   call: null,
+  timer: null,
+  lasts: null,
   edited: false,
   replyTo: null,
   reactions: [] as Message['reactions'],

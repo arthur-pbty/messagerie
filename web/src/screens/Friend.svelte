@@ -5,6 +5,7 @@
   import { text } from '../lib/messages.ts';
   import type { Session } from '../lib/session.svelte.ts';
   import Confirm from '../parts/Confirm.svelte';
+  import Duration from '../parts/Duration.svelte';
   import Field from '../parts/Field.svelte';
   import Form from '../parts/Form.svelte';
   import Title from '../parts/Title.svelte';
@@ -15,6 +16,18 @@
   const friends = $derived(conversation.status === 'friends');
   const removal = $derived(friends ? text.friend.remove(name) : text.friend.erase(name));
   let nickname = $state(untrack(() => conversation.nickname ?? ''));
+
+  const HOUR = 3_600;
+  let lasts = $state(untrack(() => conversation.lasts));
+  // L'ami, ou un autre appareil, vient de le changer.
+  $effect(() => {
+    lasts = conversation.lasts;
+  });
+
+  async function changeTimer() {
+    await session.setTimer(conversation.id, lasts);
+    session.openConversation(conversation.id);
+  }
 
   const rename = () => session.setNickname(conversation.id, nickname.trim() || null);
 </script>
@@ -50,6 +63,18 @@
 </Form>
 
 {#if friends}
+  <section>
+    <Duration
+      label={text.friend.timer}
+      hint={text.friend.timerHint(name)}
+      none={text.friend.noTimer}
+      choices={[HOUR, 24 * HOUR, 7 * 24 * HOUR, 30 * 24 * HOUR]}
+      bind:value={lasts}
+    />
+    {#if lasts !== conversation.lasts}
+      <button type="button" class="button small" onclick={changeTimer}>{text.friend.timerSave}</button>
+    {/if}
+  </section>
   <section>
     <h2>{text.friend.code}</h2>
     <p class="digits">

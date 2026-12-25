@@ -12,6 +12,8 @@ const said = (seq: number, more: Partial<Message> = {}): Message => ({
   text: `message ${seq}`,
   file: null,
   call: null,
+  timer: null,
+  lasts: null,
   edited: false,
   replyTo: null,
   reactions: [],

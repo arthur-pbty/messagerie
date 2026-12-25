@@ -4,7 +4,7 @@
   import { filesOf } from '../lib/chosen.svelte.ts';
   import { dayOf } from '../lib/dates.ts';
   import { isAmbiguous, nameOf } from '../lib/friends.ts';
-  import { messageFor, text } from '../lib/messages.ts';
+  import { durationOf, messageFor, text } from '../lib/messages.ts';
   import { codeOf, type Session } from '../lib/session.svelte.ts';
   import { Thread, type Shown } from '../lib/thread.svelte.ts';
   import Actions from '../parts/Actions.svelte';
@@ -58,6 +58,15 @@
       };
     }),
   );
+
+  /** Le dernier de nos messages que l'ami a lu. */
+  const read = $derived.by(() => {
+    const { friendRead } = conversation;
+    if (friendRead === null) return undefined;
+    const seen = ({ fromMe, seq }: Shown) => fromMe && seq !== null && seq <= friendRead;
+    return thread.messages.findLast(seen)?.key;
+  });
+  const typing = $derived(friends && session.typing.friends.has(id));
 
   let scroller: HTMLElement;
   let away = $state(false);
@@ -203,6 +212,8 @@
       <Title text={name} tab="" />
       {#if !session.online}
         <p class="soft late">{text.offline}</p>
+      {:else if typing}
+        <p class="soft typing">{text.conversation.typing}</p>
       {:else if isAmbiguous(conversation, session.conversations)}
         <p class="soft">{conversation.friend}</p>
       {/if}
@@ -263,6 +274,7 @@
             files={session.files}
             online={session.online}
             {last}
+            read={message.key === read}
             {friends}
             quoted={message.replyTo === null ? null : thread.quoted(message.replyTo)}
             friend={name}
@@ -298,8 +310,11 @@
         <a href="#discussion/{id}/programmes">{text.schedule.count(conversation.scheduled)}</a>
       {/if}
     </p>
+    {#if friends && conversation.lasts !== null}
+      <p class="soft">{text.conversation.vanishing(durationOf(conversation.lasts))}</p>
+    {/if}
     {#if conversation.status === 'friends'}
-      <Composer {session} {id} {thread} friend={name} onsend={toBottom} bind:this={composer} />
+      <Composer {session} {id} {thread} friend={name} tellsPresence={conversation.friendRead !== null} onsend={toBottom} bind:this={composer} />
     {:else}
       <p>{text.conversation[conversation.status]}</p>
     {/if}

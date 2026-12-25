@@ -82,6 +82,22 @@ export const text = {
     unverified: "Tu n'as pas ajouté cet appareil. Déconnecte-le et change ton mot de passe.",
     disconnect: 'Déconnecter',
     retry: 'Réessayer',
+    privacy: 'Confidentialité',
+    presence: "Montrer quand je lis et quand j'écris",
+    presenceHint: 'Si tu le désactives, tu ne verras plus non plus quand tes amis lisent et écrivent.',
+    keep: 'Garder mes messages',
+    keepForever: 'Toujours',
+    keepHint:
+      'Compté depuis que tu les as lus ou envoyés. Tes amis gardent les leurs. Un message pas encore lu ne disparaît jamais.',
+    keepSave: 'Appliquer',
+    keepSaved: "C'est fait.",
+    shorten: (lasts: string) => ({
+      button: 'Appliquer',
+      title: `Garder tes messages ${lasts} seulement ?`,
+      text: `Ceux que tu as lus ou envoyés depuis plus longtemps disparaissent maintenant de tous tes appareils, avec leurs photos. Tu ne pourras pas les retrouver.`,
+      cancel: 'Annuler',
+      action: 'Effacer les anciens',
+    }),
     storageUse: (used: string, limit: string) =>
       `Tes photos et fichiers prennent ${used} sur ${limit}.`,
     secrets: 'Mot de passe et code de secours',
@@ -140,6 +156,10 @@ export const text = {
     write: 'Ton message',
     send: 'Envoyer',
     saving: 'Enregistrement…',
+    typing: 'Écrit…',
+    read: 'Lu',
+    /** Au-dessus du champ. */
+    vanishing: (lasts: string) => `Messages effacés ${lasts} après lecture`,
     waiting: 'Partira dès que la connexion revient',
     refused: "Pas envoyé : vous n'êtes plus amis.",
     discard: 'Effacer',
@@ -306,6 +326,9 @@ export const text = {
     video: 'Vidéo',
     voice: 'Message vocal',
     edited: 'modifié',
+    vanishing: 'éphémère',
+    timer: (lasts: string) => `Messages éphémères : ${lasts}`,
+    noTimer: 'Messages éphémères désactivés',
     inReplyTo: 'En réponse à',
     /** Cité, mais introuvable. */
     lost: "Message d'avant",
@@ -372,6 +395,11 @@ export const text = {
     nickname: 'Surnom',
     nicknameHint: 'Il remplace son nom, et toi seul le vois.',
     save: 'Enregistrer',
+    timer: 'Messages éphémères',
+    noTimer: 'Désactivés',
+    timerHint: (name: string) =>
+      `Les prochains messages disparaîtront pour vous deux : les tiens après ce temps, ceux de ${name} quand tu les auras lus depuis ce temps. ${name} peut aussi changer ce réglage.`,
+    timerSave: 'Appliquer',
     code: 'Code de vérification',
     codeUse: (name: string) =>
       `Compare ces chiffres avec ceux de ${name}, côte à côte ou de vive voix. S'ils sont identiques, personne ne s'est glissé entre vous.`,
@@ -436,8 +464,11 @@ const errors: Record<string, string> = {
 };
 
 /** Un message en une ligne, pour le citer ou l'annoncer. */
-export function summary({ kind, text: written, file, call, fromMe }: Message): string {
+export function summary({ kind, text: written, file, call, timer, fromMe }: Message): string {
   if (kind === 'text') return written;
+  if (kind === 'timer') {
+    return timer === null ? text.message.noTimer : text.message.timer(durationOf(timer));
+  }
   if (call) return callLine(call, fromMe);
   if (kind !== 'file' || !file) return text.message.notice[kind as Notice];
   const told = file.kind === 'file' ? file.name : text.message[file.kind];
@@ -450,6 +481,20 @@ export function callLine({ video, outcome, seconds }: CallEnd, fromMe: boolean):
   if (fromMe) return 'Pas de réponse';
   if (outcome === 'declined') return video ? 'Visio refusée' : 'Appel refusé';
   return video ? 'Visio manquée' : 'Appel manqué';
+}
+
+const DURATIONS: [seconds: number, one: string, many: string][] = [
+  [24 * 3_600, 'jour', 'jours'],
+  [3_600, 'heure', 'heures'],
+  [60, 'minute', 'minutes'],
+  [1, 'seconde', 'secondes'],
+];
+
+/** « 7 jours », « 1 heure » */
+export function durationOf(seconds: number): string {
+  const [unit, one, many] = DURATIONS.find(([unit]) => seconds % unit === 0)!;
+  const count = seconds / unit;
+  return `${count}\u00a0${count > 1 ? many : one}`;
 }
 
 /** « 45 s », « 12 min », « 1 h 05 » */

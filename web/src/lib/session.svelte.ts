@@ -15,6 +15,7 @@ import {
   type News,
   type Opened,
   type Prepared,
+  type Settings,
   type Unsent as Interrupted,
   type Watched,
 } from '../core/types.ts';
@@ -22,6 +23,7 @@ import { Calls } from './call.svelte.ts';
 import { Chosen } from './chosen.svelte.ts';
 import { Files } from './files.svelte.ts';
 import { text, messageFor } from './messages.ts';
+import { Typing } from './typing.svelte.ts';
 import { Outbox } from './outbox.svelte.ts';
 
 export type Route = '' | '#connexion' | '#ami' | '#compte' | `#discussion/${string}`;
@@ -123,7 +125,8 @@ export class Session {
     this.online = news.online;
     this.now = Date.now() / 1_000;
     for (const listener of this.#listeners) listener(news);
-    this.calls.heard(news.signals);
+    this.typing.heard(news);
+    this.calls.heard(news.signals.filter(({ signal }) => signal.kind !== 'typing'));
     // Retiré depuis un autre appareil : personne ne parle à qui n'est plus un ami.
     const other = this.calls.current?.conversation;
     const friends = (one: Conversation) => one.id === other && one.status === 'friends';
@@ -318,6 +321,11 @@ export class Session {
 
   signal = (id: string, call: string, signal: CallSignal) =>
     this.#ask((client) => client.signal(id, call, signal));
+  setTimer = (id: string, lasts: number | null) =>
+    this.#ask((client) => client.setTimer(id, lasts));
+  settings = () => this.#ask((client) => client.settings());
+  setSettings = (settings: Settings) => this.#ask((client) => client.setSettings(settings));
+  readonly typing = new Typing((id) => this.#ask((client) => client.typing(id)));
   relay = () => this.#ask((client) => client.relay());
   logCall = (id: string, call: string, ended: CallEnd) =>
     this.#ask((client) => client.logCall(id, call, ended));

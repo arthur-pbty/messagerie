@@ -50,6 +50,8 @@
             {/if}
             {#if isStuck(conversation.id)}
               <span class="preview">{text.conversations.refused}</span>
+            {:else if session.typing.friends.has(conversation.id)}
+              <span class="preview">{text.conversation.typing}</span>
             {:else if conversation.last}
               <span class="preview">{preview(conversation.last)}</span>
             {/if}

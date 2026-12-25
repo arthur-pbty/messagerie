@@ -59,13 +59,20 @@ export type Message = {
   /** Secondes depuis 1970, à l'heure du serveur. */
   at: number | null;
   /** `deleted` : pour tous. `unknown` : écrit par une app plus récente. */
-  kind: 'text' | 'file' | 'call' | 'deleted' | 'unknown' | 'unreadable';
+  kind: 'text' | 'file' | 'call' | 'timer' | 'deleted' | 'unknown' | 'unreadable';
   /** Pour un fichier, une légende, souvent vide. */
   text: string;
   /** Présent si `kind` vaut `file`. */
   file: Attachment | null;
   /** Présent si `kind` vaut `call`. L'auteur du message est celui qui a appelé. */
   call: CallEnd | null;
+  /** Si `kind` vaut `timer` : le temps que durent les suivants. `null` : ils restent. */
+  timer: number | null;
+  /**
+   * Éphémère : le temps qu'il dure, en secondes. Il part de l'envoi pour son auteur, de
+   * la lecture pour l'autre. Le serveur l'efface.
+   */
+  lasts: number | null;
   edited: boolean;
   /** Le message auquel il répond. Il n'existe peut-être plus. */
   replyTo: string | null;
@@ -113,6 +120,8 @@ export type CallSignal =
   | { kind: 'decline' }
   | { kind: 'busy' }
   | { kind: 'end' }
+  /** Pas un appel : cette personne est en train d'écrire. */
+  | { kind: 'typing' }
   /** Le réseau a changé : la liaison est à refaire. */
   | { kind: 'restart'; sdp: string }
   | { kind: 'restarted'; sdp: string };
@@ -142,9 +151,21 @@ export type Conversation = {
   unread: number;
   /** Nos messages programmés, avec ceux qui ne partiront pas. */
   scheduled: number;
+  /** Le temps que dureront les prochains messages, en secondes. `null` : ils restent. */
+  lasts: number | null;
+  /** L'ami a lu jusqu'à ce `seq`. `null` si l'un des deux ne le montre pas. */
+  friendRead: number | null;
   /** Jamais un message programmé. */
   last: Message | null;
   verificationCode: string;
+};
+
+/** Les mêmes sur tous nos appareils. */
+export type Settings = {
+  /** Montrer quand on lit et quand on écrit, et le voir des autres. */
+  presence: boolean;
+  /** Le temps que nos messages sont gardés, en secondes. `null` : toujours. */
+  keep: number | null;
 };
 
 /** Un lien reçu, à accepter ou à refuser. */
@@ -258,6 +279,13 @@ export interface Client {
 
   /** Le dit à tous les appareils des deux comptes, sauf celui-ci. */
   signal(id: string, call: string, signal: CallSignal): Promise<void>;
+  /** Dit à l'ami que nous écrivons. Vaut quelques secondes. */
+  typing(id: string): Promise<void>;
+  /** Le temps que dureront les prochains messages, des deux côtés. Sans réseau. */
+  setTimer(id: string, lasts: number | null): Promise<void>;
+  settings(): Promise<Settings>;
+  /** Garder moins longtemps efface tout de suite. */
+  setSettings(settings: Settings): Promise<void>;
   /** Par où passer si les deux appareils ne se joignent pas directement. */
   relay(): Promise<RTCIceServer[]>;
   /** Écrit la ligne d'un appel que nous avons passé. La redire ne la double pas. */

@@ -18,6 +18,7 @@ import type {
   Message,
   News,
   Prepared,
+  Settings,
   Unsent,
 } from './types.ts';
 
@@ -164,6 +165,17 @@ const methods = {
 
   signal: (id: string, call: string, signal: CallSignal): Promise<void> =>
     core.signal(id, call, JSON.stringify(signal)),
+  typing: (id: string): Promise<void> => core.typing(id),
+  async setTimer(id: string, lasts: number | null): Promise<void> {
+    await core.setTimer(id, lasts);
+    pause.abort();
+  },
+  settings: async (): Answered<'settings'> => JSON.parse(await core.settings()),
+  async setSettings(settings: Settings): Promise<void> {
+    await core.setSettings(JSON.stringify(settings));
+    // Comme pour `deleteForMe`.
+    pause.abort();
+  },
   relay: async (): Answered<'relay'> => JSON.parse(await core.relay()),
   async logCall(id: string, call: string, ended: CallEnd): Promise<void> {
     await core.logCall(id, call, JSON.stringify(ended));
@@ -235,11 +247,12 @@ const LOCAL: ReadonlySet<keyof Methods> = new Set([
   'react',
   'scheduledHere',
   'send',
+  'setTimer',
   'unsent',
 ]);
 
-/** Celle-ci se sert du réseau, mais quelqu'un attend au bout. */
-const URGENT: keyof Methods = 'signal';
+/** Celles-ci se servent du réseau, mais quelqu'un attend au bout. */
+const URGENT: ReadonlySet<keyof Methods> = new Set(['signal', 'typing']);
 
 /** Coupées puis refaites après les autres, celles-ci donnent le même résultat. */
 const REPEATABLE: ReadonlySet<keyof Methods> = new Set([
@@ -251,6 +264,8 @@ const REPEATABLE: ReadonlySet<keyof Methods> = new Set([
   'relay',
   'scheduled',
   'setNickname',
+  'setSettings',
+  'settings',
   'storageUse',
 ]);
 
@@ -269,7 +284,7 @@ export type Answer =
 self.onmessage = ({ data }: MessageEvent<Call | Aside | Cancel>) => {
   if ('cancel' in data) running.get(data.cancel)?.abort();
   else if ('aside' in data) void aside(data);
-  else if (LOCAL.has(data.method) || data.method === URGENT) void soon(() => answer(data));
+  else if (LOCAL.has(data.method) || URGENT.has(data.method)) void soon(() => answer(data));
   else void alone(() => answer(data));
 };
 
