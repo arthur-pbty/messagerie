@@ -22,7 +22,7 @@ use tokio::time::timeout;
 use crate::cutter::Cutter;
 
 /// Le serveur répond toujours au bout de 25 secondes : ensuite, il est perdu.
-const LONGEST_REQUEST: Duration = Duration::from_secs(30);
+pub const LONGEST_REQUEST: Duration = Duration::from_secs(30);
 const LONGEST_CONNECTION: Duration = Duration::from_secs(10);
 /// Pour remarquer qu'une connexion est morte sans attendre une demande entière.
 const BETWEEN_PINGS: Duration = Duration::from_secs(20);
@@ -77,12 +77,14 @@ pub struct Http {
     pub pool: Arc<Pool>,
     /// Absent pour ce qui se fait à côté du noyau, et s'arrête tout seul.
     pub cutter: Option<Arc<Cutter>>,
+    /// La plus longue demande.
+    pub patience: Duration,
 }
 
 #[async_trait]
 impl Transport for Http {
     async fn send(&self, request: Request) -> Result<Response, NetworkError> {
-        let answer = timeout(LONGEST_REQUEST, self.exchange(request));
+        let answer = timeout(self.patience, self.exchange(request));
         let answer = match &self.cutter {
             None => answer.await,
             Some(cutter) => {

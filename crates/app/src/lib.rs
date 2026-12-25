@@ -2,17 +2,26 @@
 //! reçoit et envoie. Ce que `web/src/core/worker.ts` fait pour le site.
 #![deny(unsafe_code)]
 
+#[macro_use]
+mod turns;
+
+mod actions;
 mod cutter;
 mod disk;
 mod engine;
+mod files;
 mod http;
+mod outbox;
+mod shelf;
 mod shown;
 
 pub use disk::Disk;
 pub use engine::{Engine, Listener};
+pub use files::{Contents, Storing};
 pub use shown::{
-    Account, Content, Conversation, Device, File, Friendship, Invitation, Invited, Message, News,
-    Opened, Outcome, Page, Reaction, State, Told, ToldChange, What,
+    Account, Content, Conversation, Device, Draft, File, FileKind, Friendship, ImageFormat,
+    Invitation, Invited, Message, News, Opened, Outcome, Outgoing, Page, Post, Posted, Prepared,
+    Reaction, Settings, State, StorageUse, Stored, Told, ToldChange, What,
 };
 
 uniffi::setup_scaffolding!("messagerie");

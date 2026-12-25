@@ -14,11 +14,14 @@ messagerie-core.workspace = true
 messagerie-proto.workspace = true
 
 async-trait.workspace = true
+base64.workspace = true
 bytes.workspace = true
 chacha20poly1305.workspace = true
+ciborium.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hyper-rustls.workspace = true
+serde.workspace = true
 hyper-util.workspace = true
 rand.workspace = true
 rusqlite.workspace = true

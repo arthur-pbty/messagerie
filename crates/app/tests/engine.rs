@@ -8,8 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use messagerie_app::{Opened, Page, State};
-use support::{PASSWORD, Server, code};
+use messagerie_app::{Draft, Opened, Page, State};
+use support::{PASSWORD, Server, code, draft};
 use tempfile::TempDir;
 use tokio::time::sleep;
 
@@ -56,7 +56,7 @@ async fn wrong_answers_have_a_code() {
 async fn two_friends_write_to_each_other() {
     let server = Server::start().await;
     let (lea, tom, id, _dirs) = server.friends().await;
-    let sent = lea.engine.send(id.clone(), "Coucou !".into(), None).await.unwrap();
+    let sent = lea.engine.send(id.clone(), draft("Coucou !")).await.unwrap();
     assert!(sent.from_me && sent.state == State::Pending);
     tom.receives("Coucou !").await;
     let news = tom.until(|news| news.conversations[0].unread == 1).await;
@@ -65,7 +65,10 @@ async fn two_friends_write_to_each_other() {
     tom.engine.mark_read(id.clone()).await.unwrap();
     tom.until(|news| news.conversations[0].unread == 0).await;
     lea.until(|news| news.conversations[0].friend_read.is_some()).await;
-    tom.engine.send(id.clone(), "Salut".into(), Some(sent.id.clone())).await.unwrap();
+    tom.engine
+        .send(id.clone(), Draft { reply_to: Some(sent.id.clone()), ..draft("Salut") })
+        .await
+        .unwrap();
     lea.receives("Salut").await;
 
     let page = lea.engine.messages(id.clone(), None).await.unwrap();
@@ -114,7 +117,7 @@ async fn a_message_leaves_when_the_server_comes_back() {
     let (lea, tom, id, dirs) = server.friends().await;
     server.go_away().await;
     lea.until(|news| !news.online).await;
-    lea.engine.send(id.clone(), "Tu es là ?".into(), None).await.unwrap();
+    lea.engine.send(id.clone(), draft("Tu es là ?")).await.unwrap();
     drop(lea);
 
     server.come_back().await;
@@ -134,7 +137,7 @@ async fn writing_does_not_wait_for_the_network() {
     let asked = tokio::spawn(async move { engine.devices().await });
     sleep(Duration::from_millis(500)).await;
     let start = Instant::now();
-    lea.engine.send(id, "Vite".into(), None).await.unwrap();
+    lea.engine.send(id, draft("Vite")).await.unwrap();
     assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
     server.slowness.store(0, Ordering::SeqCst);
     assert_eq!(asked.await.unwrap().unwrap().len(), 1, "la demande coupée est refaite");
@@ -152,7 +155,7 @@ async fn an_app_in_the_background_asks_nothing() {
     assert_eq!(server.requests.load(Ordering::SeqCst), before);
 
     // Écrit juste avant de quitter l'app : il part quand même.
-    lea.engine.send(id, "À plus tard".into(), None).await.unwrap();
+    lea.engine.send(id, draft("À plus tard")).await.unwrap();
     lea.receives("À plus tard").await;
     tom.engine.set_active(true);
     tom.receives("À plus tard").await;
@@ -206,9 +209,9 @@ async fn a_password_and_a_code_can_change_and_an_account_can_go() {
 async fn a_closed_app_opens_without_network() {
     let mut server = Server::start().await;
     let (lea, tom, id, dirs) = server.friends().await;
-    lea.engine.send(id.clone(), "Coucou !".into(), None).await.unwrap();
+    lea.engine.send(id.clone(), draft("Coucou !")).await.unwrap();
     tom.receives("Coucou !").await;
-    lea.engine.send(id.clone(), "Tu viens ?".into(), None).await.unwrap();
+    lea.engine.send(id.clone(), draft("Tu viens ?")).await.unwrap();
     tom.receives("Tu viens ?").await;
     // Jamais ouverte : la discussion est gardée quand même.
     let kept = |page: Page| page.messages.into_iter().map(|one| one.text).collect::<Vec<_>>();
@@ -225,7 +228,7 @@ async fn a_closed_app_opens_without_network() {
     let news = tom.until(|news| news.known).await;
     assert_eq!(news.conversations[0].last.as_ref().unwrap().text, "Tu viens ?");
     assert_eq!(kept(tom.engine.kept(id.clone()).await.unwrap()), ["Coucou !", "Tu viens ?"]);
-    tom.engine.send(id.clone(), "J'arrive".into(), None).await.unwrap();
+    tom.engine.send(id.clone(), draft("J'arrive")).await.unwrap();
     assert_eq!(kept(tom.engine.kept(id).await.unwrap()).len(), 3);
     server.come_back().await;
     tom.engine.set_active(true);

@@ -11,28 +11,31 @@ use std::{
     time::Duration,
 };
 
-use messagerie_core::{CallSignal, Client, Draft, Error, RecoveryCode, Update};
+use messagerie_core::{CallSignal, Changed, Client, Error, RecoveryCode, Update};
 use messagerie_proto::{ConversationId, MessageId};
 use tokio::{
     pin,
     runtime::{Builder, Runtime},
-    sync::MutexGuard,
+    sync::{MutexGuard, Notify},
     time::sleep,
 };
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 use crate::{
-    Account, Conversation, Device, Disk, Failure, Invitation, Invited, Message, News, Opened, Page,
-    Told, ToldChange,
+    Account, Conversation, Device, Disk, Draft, Failure, Invitation, Invited, Message, News,
+    Opened, Outgoing, Page, Posted, Told, ToldChange,
     cutter::Cutter,
-    http::{Http, Pool},
+    files::Lanes,
+    http::{Http, LONGEST_REQUEST, Pool},
+    outbox::Outbox,
+    shelf::Shelf,
 };
 
 /// Une demande plus longue ne retient plus ce qui se fait sans réseau.
 const PATIENCE: Duration = Duration::from_millis(300);
 /// Après chaque échec, de plus en plus tard.
-const RETRIES: [Duration; 5] = [
+pub(crate) const RETRIES: [Duration; 5] = [
     Duration::from_secs(1),
     Duration::from_secs(2),
     Duration::from_secs(5),
@@ -40,7 +43,7 @@ const RETRIES: [Duration; 5] = [
     Duration::from_secs(30),
 ];
 
-static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
+pub(crate) static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
     let mut builder = Builder::new_multi_thread();
     // Argon2 occupe un fil entier pendant une connexion : il en faut un autre.
     builder.worker_threads(2).thread_name("moteur").enable_all();
@@ -51,66 +54,40 @@ static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
 #[uniffi::export(with_foreign)]
 pub trait Listener: Send + Sync {
     fn news(&self, news: News);
+
+    /// Tout ce qui attend l'envoi d'un fichier, dans l'ordre. `posted` vient d'en partir.
+    fn leaving(&self, leaving: Vec<Outgoing>, posted: Option<Posted>);
+
+    /// Ce fichier part, ou arrive. `done` va de 0 à 1.
+    fn progress(&self, file: String, done: f32);
 }
 
-type Core = Client<Http, Disk>;
+pub(crate) type Core = Client<Http, Disk>;
 
 /// Un seul par compte et par appareil.
 #[derive(uniffi::Object)]
-pub struct Engine(Arc<Inside>);
+pub struct Engine(pub(crate) Arc<Inside>);
 
-struct Inside {
-    core: tokio::sync::Mutex<Core>,
-    cutter: Arc<Cutter>,
-    pool: Arc<Pool>,
+pub(crate) struct Inside {
+    pub core: tokio::sync::Mutex<Core>,
+    pub cutter: Arc<Cutter>,
+    pub pool: Arc<Pool>,
+    pub disk: Disk,
+    pub shelf: Shelf,
+    pub outbox: Outbox,
+    pub lanes: Lanes,
+    /// Le réseau est peut-être revenu.
+    pub returned: Notify,
     device_name: String,
-    listener: Arc<dyn Listener>,
+    pub listener: Arc<dyn Listener>,
     online: AtomicBool,
     /// L'app est à l'écran.
     active: AtomicBool,
     /// L'attente en cours : d'une nouveauté, d'un compte, ou du prochain essai.
     pause: Mutex<CancellationToken>,
-    closed: CancellationToken,
+    pub closed: CancellationToken,
     /// Ce que l'écran montre déjà.
     published: Mutex<Option<News>>,
-}
-
-/// Refait ce travail tant qu'il a été coupé, après ce qui attendait.
-macro_rules! repeat {
-    ($inside:expr, $core:ident => $work:expr) => {{
-        let inside: &Inside = $inside;
-        loop {
-            let mut $core = inside.core.lock().await;
-            inside.cutter.allow();
-            let done = $work.await;
-            let cut = inside.cutter.forbid();
-            if cut && matches!(done, Err(Error::Network)) {
-                continue;
-            }
-            break inside.answer(&$core, done);
-        }
-    }};
-}
-
-/// Ce que le noyau fait une seule fois : le refaire donnerait autre chose.
-macro_rules! once {
-    ($inside:expr, $core:ident => $work:expr) => {{
-        let inside: &Inside = $inside;
-        let mut $core = inside.core.lock().await;
-        let done = $work.await;
-        inside.answer(&$core, done)
-    }};
-}
-
-/// Ce qui se passe du réseau n'a pas à l'attendre : un message pas encore enregistré
-/// est perdu si l'app se ferme.
-macro_rules! soon {
-    ($inside:expr, $core:ident => $work:expr) => {{
-        let inside: &Inside = $inside;
-        let mut $core = inside.soon().await;
-        let done = $work.await;
-        inside.answer(&$core, done)
-    }};
 }
 
 #[uniffi::export]
@@ -130,9 +107,24 @@ impl Engine {
             let disk =
                 Disk::open(&Path::new(&dir).join("messagerie.db"), key).map_err(Error::from)?;
             let (pool, cutter) = (Arc::new(Pool::new(server)), Arc::<Cutter>::default());
-            let http = Http { pool: pool.clone(), cutter: Some(cutter.clone()) };
+            let http = Http {
+                pool: pool.clone(),
+                cutter: Some(cutter.clone()),
+                patience: LONGEST_REQUEST,
+            };
+            let shelf =
+                Shelf::open(Path::new(&dir).join("files"), key).map_err(|_| Error::Storage)?;
+            let core = Client::open(http, disk.clone()).await?;
+            if core.account().is_none() {
+                shelf.clear();
+            }
             let inside = Arc::new(Inside {
-                core: tokio::sync::Mutex::new(Client::open(http, disk).await?),
+                core: tokio::sync::Mutex::new(core),
+                outbox: Outbox::open(&disk)?,
+                disk,
+                shelf,
+                lanes: Lanes::default(),
+                returned: Notify::new(),
                 cutter,
                 pool,
                 device_name,
@@ -144,7 +136,9 @@ impl Engine {
                 published: Mutex::default(),
             });
             inside.publish(&*inside.core.lock().await, None, Vec::new());
+            inside.shelf.tidy(&inside.outbox.files());
             RUNTIME.spawn(follow(inside.clone()));
+            inside.resume();
             Ok(Arc::new(Self(inside)))
         };
         finish(work).await
@@ -157,8 +151,11 @@ impl Engine {
             // Après une veille, les vieilles connexions sont mortes sans le dire.
             if active {
                 self.0.pool.renew();
+            } else {
+                self.0.shelf.forget_brief();
             }
             self.0.hurry();
+            self.0.returned.notify_waiters();
         }
     }
 
@@ -166,6 +163,7 @@ impl Engine {
     pub fn network_changed(&self) {
         self.0.pool.renew();
         self.0.hurry();
+        self.0.returned.notify_waiters();
     }
 
     pub async fn account(&self) -> Option<Account> {
@@ -321,17 +319,11 @@ impl Engine {
     }
 
     /// Répond dès que le message est enregistré ici. Il part ensuite tout seul.
-    pub async fn send(
-        &self,
-        id: String,
-        text: String,
-        reply_to: Option<String>,
-    ) -> Result<Message, Failure> {
+    pub async fn send(&self, id: String, draft: Draft) -> Result<Message, Failure> {
         let inside = self.0.clone();
         finish(async move {
             let id = conversation(&id)?;
-            let reply_to = reply_to.as_deref().map(message).transpose()?;
-            let draft = Draft { text, reply_to, ..Draft::default() };
+            let draft = draft.try_into()?;
             let sent = soon!(&inside, core => core.compose(&id, draft))?;
             inside.hurry();
             Ok(Message::from(&sent))
@@ -410,7 +402,7 @@ impl Drop for Engine {
 
 /// Va toujours au bout, même si l'écran qui attendait la réponse a disparu : arrêté en
 /// plein travail, le noyau ne saurait plus où il en est.
-async fn finish<R: Send + 'static>(
+pub(crate) async fn finish<R: Send + 'static>(
     work: impl Future<Output = Result<R, Error>> + Send + 'static,
 ) -> Result<R, Failure> {
     let done = RUNTIME.spawn(work).await;
@@ -419,7 +411,7 @@ async fn finish<R: Send + 'static>(
 
 impl Inside {
     /// Prend la main sans attendre le réseau, quitte à couper ce qui s'en sert.
-    async fn soon(&self) -> MutexGuard<'_, Core> {
+    pub async fn soon(&self) -> MutexGuard<'_, Core> {
         let turn = self.core.lock();
         pin!(turn);
         tokio::select! {
@@ -436,7 +428,7 @@ impl Inside {
     }
 
     /// Reprend tout de suite, au lieu d'attendre une nouveauté ou le prochain essai.
-    fn hurry(&self) {
+    pub fn hurry(&self) {
         self.pause.lock().unwrap_or_else(PoisonError::into_inner).cancel();
     }
 
@@ -447,7 +439,7 @@ impl Inside {
     }
 
     /// D'abord ce qui a changé : l'écran est à jour quand la réponse arrive.
-    fn answer<R>(&self, core: &Core, done: Result<R, Error>) -> Result<R, Error> {
+    pub fn answer<R>(&self, core: &Core, done: Result<R, Error>) -> Result<R, Error> {
         self.publish(core, None, Vec::new());
         // L'attente en cours ne sait peut-être pas encore que le réseau est tombé.
         if matches!(done, Err(Error::Network)) {
@@ -479,12 +471,40 @@ impl Inside {
                 update.changes.iter().map(|(id, new)| ToldChange::new(id, new)).collect();
             news.reload = update.reload.iter().map(ToString::to_string).collect();
         }
+        if let Some(update) = update {
+            for (id, change) in &update.changes {
+                if change.what == Changed::Deleted {
+                    self.release(&id.to_string(), Some(&change.message.to_string()));
+                }
+            }
+        }
         let mut published = self.published.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(before) = published.as_ref() {
+            self.let_go(before, &news);
+        }
         if published.as_ref() == Some(&news) {
             return;
         }
         *published = Some(state);
         self.listener.news(news);
+    }
+
+    /// Efface les fichiers de ce qui vient de disparaître : un ami retiré, ou le compte.
+    fn let_go(&self, before: &News, now: &News) {
+        if before.account.is_some() && now.account.is_none() {
+            self.outbox.clear();
+            self.shelf.clear();
+            self.listener.leaving(Vec::new(), None);
+            return;
+        }
+        let left = before.conversations.iter().map(|one| &one.id);
+        let here: BTreeSet<_> = now.conversations.iter().map(|one| &one.id).collect();
+        left.filter(|id| !here.contains(id)).for_each(|id| self.release(id, None));
+    }
+
+    /// Les demandes qui se font à côté du noyau.
+    pub fn aside(&self, patience: Duration) -> Http {
+        Http { pool: self.pool.clone(), cutter: None, patience }
     }
 
     /// Rend `true` s'il en reste. `stale` reçoit les discussions à relire.
@@ -510,7 +530,9 @@ impl Inside {
                 return Err(error);
             }
         };
-        self.online.store(true, Ordering::SeqCst);
+        if !self.online.swap(true, Ordering::SeqCst) {
+            self.returned.notify_waiters();
+        }
         self.publish(&core, Some(&update), Vec::new());
         stale.extend(&update.reload);
         Ok(update.more)
@@ -549,7 +571,7 @@ impl Inside {
 
     /// Attend une nouveauté. Rend `true` si un signal attend.
     async fn wait(&self, pause: &CancellationToken) -> Result<bool, Error> {
-        let http = Http { pool: self.pool.clone(), cutter: None };
+        let http = self.aside(LONGEST_REQUEST);
         let waiter = self.core.lock().await.waiter(http);
         match waiter {
             Some(waiter) if self.active.load(Ordering::SeqCst) => tokio::select! {
@@ -629,10 +651,10 @@ fn account(core: &Core) -> Option<Account> {
 }
 
 /// Une discussion inconnue n'est celle d'aucun ami.
-fn conversation(id: &str) -> Result<ConversationId, Error> {
+pub(crate) fn conversation(id: &str) -> Result<ConversationId, Error> {
     id.parse().map_err(|_| Error::NotFriends)
 }
 
-fn message(id: &str) -> Result<MessageId, Error> {
+pub(crate) fn message(id: &str) -> Result<MessageId, Error> {
     id.parse().map_err(|_| Error::InvalidMessage)
 }

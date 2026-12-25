@@ -13,7 +13,10 @@ use std::{
 };
 
 use axum::{Router, extract::Request, middleware::Next};
-use messagerie_app::{Engine, Failure, Listener, News};
+use messagerie_app::{
+    Content, Draft, Engine, Failure, File, FileKind, Listener, Message, News, Outgoing, Post,
+    Posted, Prepared,
+};
 use messagerie_server::{Config, Https, Proxy, SystemClock, app};
 use tempfile::TempDir;
 use tokio::{net::TcpListener, task::JoinHandle, time::sleep};
@@ -137,6 +140,48 @@ impl Phone {
         tokio::task::spawn_blocking(move || screen.wait(shown)).await.unwrap()
     }
 
+    pub async fn write(&self, id: &str, text: &str) -> Message {
+        self.engine.send(id.to_owned(), draft(text)).await.unwrap()
+    }
+
+    /// Un fichier choisi, prêt à partir.
+    pub fn prepare(&self, name: &str, bytes: &[u8]) -> Prepared {
+        let storing = self.engine.store().unwrap();
+        // Pas la taille des blocs : l'app lit comme elle veut.
+        bytes.chunks(300_000).for_each(|part| storing.write(part.to_vec()).unwrap());
+        Prepared { stored: storing.finish().unwrap(), name: name.to_owned(), kind: FileKind::Other }
+    }
+
+    pub async fn post(&self, id: &str, files: Vec<Prepared>) {
+        let posts = files.into_iter().map(|file| Post { file: Some(file), ..post("") });
+        self.engine.post(id.to_owned(), posts.collect()).await.unwrap();
+    }
+
+    /// Attend que quelque chose soit vrai.
+    pub async fn eventually(&self, what: &str, is_so: impl Fn(&Screen) -> bool) {
+        let until = Instant::now() + LONGEST;
+        while !is_so(&self.screen) {
+            assert!(Instant::now() < until, "jamais arrivé : {what}");
+            sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Le dernier message de la discussion, fichier compris, relu depuis le serveur.
+    pub async fn files(&self, id: &str) -> Vec<(Message, File)> {
+        let page = self.engine.messages(id.to_owned(), None).await.unwrap();
+        let files = page.messages.into_iter().filter_map(|message| {
+            let Content::File { file } = message.content.clone() else { return None };
+            Some((message, file))
+        });
+        files.collect()
+    }
+
+    /// Tout le contenu d'un fichier déjà là.
+    pub fn read(&self, file: &File) -> Option<Vec<u8>> {
+        let contents = self.engine.contents(file.clone())?;
+        Some(contents.read(0, i32::try_from(contents.size()).unwrap()).unwrap())
+    }
+
     /// Attend ce message, de l'ami ou de nous, une fois parti.
     pub async fn receives(&self, text: &'static str) {
         let screen = self.screen.clone();
@@ -158,6 +203,9 @@ impl Phone {
 pub struct Screen {
     told: Mutex<Vec<News>>,
     more: Condvar,
+    pub leaving: Mutex<Vec<Outgoing>>,
+    pub posted: Mutex<Vec<Posted>>,
+    pub progress: Mutex<Vec<(String, f32)>>,
 }
 
 impl Screen {
@@ -183,6 +231,15 @@ impl Listener for Screen {
         self.told.lock().unwrap().push(news);
         self.more.notify_all();
     }
+
+    fn leaving(&self, leaving: Vec<Outgoing>, posted: Option<Posted>) {
+        *self.leaving.lock().unwrap() = leaving;
+        self.posted.lock().unwrap().extend(posted);
+    }
+
+    fn progress(&self, file: String, done: f32) {
+        self.progress.lock().unwrap().push((file, done));
+    }
 }
 
 pub fn code<T>(result: Result<T, Failure>) -> String {
@@ -190,4 +247,17 @@ pub fn code<T>(result: Result<T, Failure>) -> String {
         Ok(_) => "aucune erreur".to_owned(),
         Err(Failure::Refused { code }) => code,
     }
+}
+
+pub fn draft(text: &str) -> Draft {
+    Draft { text: text.to_owned(), file: None, reply_to: None, at: None }
+}
+
+pub fn post(text: &str) -> Post {
+    Post { text: text.to_owned(), file: None, reply_to: None, at: None }
+}
+
+/// De quoi reconnaître un bloc déplacé ou perdu.
+pub fn bytes(size: usize, seed: u8) -> Vec<u8> {
+    (0..size).map(|at| (at / 1_000) as u8 ^ (at as u8) ^ seed).collect()
 }
