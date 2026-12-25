@@ -5,7 +5,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -20,7 +19,8 @@ import fr.arthurp.messagerie.engine.Invited
 import fr.arthurp.messagerie.engine.Listener
 import fr.arthurp.messagerie.engine.News
 import fr.arthurp.messagerie.engine.Opened
-import fr.arthurp.messagerie.engine.Page
+import fr.arthurp.messagerie.engine.Outgoing
+import fr.arthurp.messagerie.engine.Posted
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -88,15 +88,22 @@ class Session(
     val screens = mutableStateListOf<Screen>(Screen.Welcome)
 
     /** Les messages commencés, par discussion. */
-    val drafts = mutableMapOf<String, TextFieldState>()
+    val drafts = mutableMapOf<String, Writing>()
+
+    /** Ce qui attend l'envoi d'un fichier, dans l'ordre. */
+    var leaving by mutableStateOf<List<Outgoing>>(emptyList())
+        private set
+
+    /** Les fichiers qui partent ou arrivent, de 0 à 1. */
+    val progress = mutableStateMapOf<String, Float>()
 
     private var engine: Engine? = null
     private var failed = false
     private var active = false
-    private val listeners = mutableSetOf<(News) -> Unit>()
+    private val listeners = mutableSetOf<Ear>()
 
     /** Déconnexion demandée ici : elle n'est pas une surprise. */
-    private var leaving = false
+    private var departing = false
     private var linked: String? = null
     private val told = mutableMapOf<String, Long>()
 
@@ -137,6 +144,14 @@ class Session(
             override fun news(news: News) {
                 main.post { heard(news) }
             }
+
+            override fun leaving(leaving: List<Outgoing>, posted: Posted?) {
+                main.post { moved(leaving, posted) }
+            }
+
+            override fun progress(file: String, done: Float) {
+                main.post { progress[file] = done }
+            }
         }
         val key = withContext(Dispatchers.IO) { vault.key() }
         val opened = Engine.open(dir.path, key, server, deviceName(), listener)
@@ -170,9 +185,24 @@ class Session(
         engine?.networkChanged()
     }
 
-    fun listen(listener: (News) -> Unit): () -> Unit {
-        listeners += listener
-        return { listeners -= listener }
+    /** Une discussion ouverte. */
+    interface Ear {
+        fun heard(news: News)
+
+        fun posted(posted: Posted)
+    }
+
+    fun listen(ear: Ear): () -> Unit {
+        listeners += ear
+        return { listeners -= ear }
+    }
+
+    private fun moved(now: List<Outgoing>, posted: Posted?) {
+        // Le message d'abord : il prend la place de l'envoi sans disparaître un instant.
+        posted?.let { listeners.toList().forEach { ear -> ear.posted(it) } }
+        val files = { all: List<Outgoing> -> all.mapNotNull { it.file?.id }.toSet() }
+        (files(leaving) - files(now)).forEach(progress::remove)
+        leaving = now
     }
 
     private fun heard(news: News) {
@@ -188,7 +218,7 @@ class Session(
             if (before == null && news.account != null) entered()
             if (before != null && news.account == null) left()
         }
-        listeners.toList().forEach { it(news) }
+        listeners.toList().forEach { it.heard(news) }
         if (stage == Stage.Ready) forgetGone()
     }
 
@@ -210,15 +240,17 @@ class Session(
 
     private fun left() {
         drafts.clear()
+        leaving = emptyList()
+        progress.clear()
         typing.values.forEach { it.cancel() }
         typing.clear()
         told.clear()
         home()
-        if (!leaving) {
+        if (!departing) {
             screens += Screen.Login
             notice = Notice(R.string.error_session_revoked)
         }
-        leaving = false
+        departing = false
     }
 
     /** Ferme tout, sauf le premier écran. */
@@ -255,29 +287,26 @@ class Session(
 
     /** Fait ce travail et rend le code de l'erreur, s'il y en a une. */
     suspend fun attempt(work: suspend Engine.() -> Unit): String? = try {
-        (engine ?: throw Failure.Refused("server")).work()
+        ask(work)
         null
     } catch (failure: Failure.Refused) {
         failure.code
     }
 
-    /** Une page de messages. Lance `Failure.Refused` si elle n'a pas pu être lue. */
-    suspend fun messages(id: String, before: Long?): Page =
-        (engine ?: throw Failure.Refused("server")).messages(id, before)
-
-    /** Les derniers que l'appareil a gardés. */
-    suspend fun kept(id: String): Page = (engine ?: throw Failure.Refused("server")).kept(id)
+    /** Demande quelque chose au moteur. Lance `Failure.Refused` s'il ne peut pas. */
+    suspend fun <T> ask(work: suspend Engine.() -> T): T =
+        (engine ?: throw Failure.Refused("server")).work()
 
     /**
      * Le compte va disparaître de cet appareil, et la personne l'a voulu. La réponse
      * peut passer devant la nouvelle : c'est `left` qui clôt un départ réussi.
      */
     suspend fun leaving(work: suspend () -> Unit) {
-        leaving = true
+        departing = true
         try {
             work()
         } catch (error: Throwable) {
-            leaving = false
+            departing = false
             throw error
         }
     }

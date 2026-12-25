@@ -15,6 +15,8 @@ sealed interface Screen : Serializable {
 
     data class Conversation(override val id: String) : OfFriend
 
+    data class Scheduled(override val id: String) : OfFriend
+
     data class Friend(override val id: String) : OfFriend
 
     companion object {

@@ -45,6 +45,7 @@ import fr.arthurp.messagerie.screens.MyAccount
 import fr.arthurp.messagerie.screens.Recover
 import fr.arthurp.messagerie.screens.RenewCode
 import fr.arthurp.messagerie.screens.SaveCode
+import fr.arthurp.messagerie.screens.Scheduled
 import fr.arthurp.messagerie.screens.SignUp
 import fr.arthurp.messagerie.screens.Welcome
 import fr.arthurp.messagerie.ui.Actions
@@ -186,7 +187,11 @@ private fun Screens(session: Session) = NavDisplay(
                 Screen.RenewCode -> RenewCode(session)
                 Screen.DeleteAccount -> DeleteAccount(session)
                 is Screen.OfFriend -> session.conversations.find { it.id == screen.id }?.let {
-                    if (screen is Screen.Friend) Friend(session, it) else Conversation(session, it)
+                    when (screen) {
+                        is Screen.Conversation -> Conversation(session, it)
+                        is Screen.Scheduled -> Scheduled(session, it)
+                        is Screen.Friend -> Friend(session, it)
+                    }
                 }
                 else -> {}
             }

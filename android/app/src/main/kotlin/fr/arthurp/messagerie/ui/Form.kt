@@ -116,6 +116,10 @@ fun Field(
     readOnly: Boolean = false,
     capitals: Boolean = false,
     type: ContentType? = null,
+    /** Le clavier s'ouvre dessus. */
+    focused: Boolean = false,
+    /** Au-delà, il défile. Une seule : la touche du clavier ne va pas à la ligne. */
+    lines: Int = 1,
     /** Le dernier champ : la touche du clavier envoie. */
     onDone: (() -> Unit)? = null,
 ) {
@@ -123,8 +127,8 @@ fun Field(
     var visible by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val interactions = remember { MutableInteractionSource() }
-    val focused by interactions.collectIsFocusedAsState()
-    LaunchedEffect(error) { if (error != null) focus.requestFocus() }
+    val here by interactions.collectIsFocusedAsState()
+    LaunchedEffect(error) { if (error != null || focused) focus.requestFocus() }
     val problem = error?.let { stringResource(it) }
 
     Column(Modifier.padding(vertical = 12.dp)) {
@@ -135,10 +139,10 @@ fun Field(
             Modifier.padding(top = 6.dp).fillMaxWidth()
                 .background(if (readOnly) colors.gum else Color.Transparent, RoundedCornerShape(Corner))
                 .border(
-                    if (focused) 3.dp else 2.dp,
+                    if (here) 3.dp else 2.dp,
                     when {
                         problem != null -> colors.red
-                        focused -> colors.action
+                        here -> colors.action
                         readOnly -> Color.Transparent
                         else -> colors.line
                     },
@@ -153,11 +157,19 @@ fun Field(
             }
             val style = Type.body.copy(color = colors.ink)
             val options = KeyboardOptions(
-                capitalization = if (capitals) KeyboardCapitalization.Characters else KeyboardCapitalization.Words,
-                autoCorrectEnabled = false,
+                capitalization = when {
+                    capitals -> KeyboardCapitalization.Characters
+                    lines > 1 -> KeyboardCapitalization.Sentences
+                    else -> KeyboardCapitalization.Words
+                },
+                autoCorrectEnabled = lines > 1,
                 // Le clavier ne doit apprendre ni un mot de passe, ni un code de secours.
                 keyboardType = if (secret || private) KeyboardType.Password else KeyboardType.Text,
-                imeAction = if (onDone == null) ImeAction.Next else ImeAction.Done,
+                imeAction = when {
+                    lines > 1 -> ImeAction.Default
+                    onDone == null -> ImeAction.Next
+                    else -> ImeAction.Done
+                },
             )
             val action = KeyboardActionHandler { usual ->
                 usual()
@@ -183,7 +195,9 @@ fun Field(
                     textStyle = style,
                     keyboardOptions = options,
                     onKeyboardAction = action,
-                    lineLimits = TextFieldLineLimits.SingleLine,
+                    lineLimits =
+                        if (lines > 1) TextFieldLineLimits.MultiLine(maxHeightInLines = lines)
+                        else TextFieldLineLimits.SingleLine,
                     interactionSource = interactions,
                     cursorBrush = SolidColor(colors.action),
                     decorator = decorator,

@@ -5,6 +5,7 @@ import fr.arthurp.messagerie.engine.Failure
 import fr.arthurp.messagerie.engine.Message
 import fr.arthurp.messagerie.engine.News
 import fr.arthurp.messagerie.engine.Page
+import fr.arthurp.messagerie.engine.Posted
 import fr.arthurp.messagerie.engine.State
 import fr.arthurp.messagerie.engine.Told
 import fr.arthurp.messagerie.engine.ToldChange
@@ -154,5 +155,66 @@ class DiscussionTest {
         val love = ToldChange("d", "id2", false, What.Reaction("❤️"))
         one.heard(news(changes = listOf(love)))
         assertEquals("❤️", one.messages.last().message.reactions.single().emoji)
+    }
+
+    @Test
+    fun aChangeShowsAtOnceAndComesBackIfRefused() {
+        val one = Discussion("d", scope) { Page(listOf(message(1, fromMe = true)), false) }
+        one.load()
+        val saved = CompletableDeferred<Unit>()
+        scope.launch { one.change("id1", What.Edited("mieux")) { saved.await() } }
+        assertEquals(listOf("mieux"), one.texts())
+        saved.complete(Unit)
+        assertEquals(listOf("mieux"), one.texts())
+
+        val refused = CompletableDeferred<Unit>()
+        scope.launch { val _ = runCatching { one.change("id1", What.Deleted) { refused.await() } } }
+        assertEquals(Content.Deleted, one.messages.single().message.content)
+        refused.completeExceptionally(Failure.Refused("network"))
+        assertEquals(listOf("mieux"), one.texts())
+    }
+
+    @Test
+    fun aQuoteIsFoundOrLost() {
+        val answer = { seq: Long, to: String -> message(seq).copy(replyTo = to) }
+        val asked = mutableListOf<List<String>>()
+        val found = message(1, "vieux", fromMe = true)
+        val one = Discussion("d", scope, find = { asked += it; listOf(found) }) {
+            Page(listOf(answer(60, "id1"), answer(61, "perdu"), answer(62, "id60")), true)
+        }
+        one.load()
+        assertEquals("une seule demande", listOf(listOf("id1", "perdu")), asked)
+        assertEquals("vieux", one.quoted("id1")?.text)
+        assertTrue(one.isLost("perdu") && !one.isLost("id1") && !one.isLost("inconnu"))
+        assertEquals("m60", one.quoted("id60")?.text)
+        one.heard(news(changes = listOf(ToldChange("d", "id1", true, What.Deleted))))
+        assertEquals(Content.Deleted, one.quoted("id1")?.content)
+    }
+
+    @Test
+    fun followsAQuoteThroughOlderPages() {
+        val one = Discussion("d", scope, ask = pages { 170 })
+        one.load()
+        val found = mutableListOf<Boolean>()
+        scope.launch { found += one.reach("id30") }
+        assertEquals("m21", one.texts().first())
+        scope.launch { found += one.reach("ailleurs") }
+        assertEquals("m1", one.texts().first())
+        assertEquals(listOf(true, false), found)
+    }
+
+    @Test
+    fun aSentFileKeepsItsPlace() {
+        val one = Discussion("d", scope) { Page(listOf(message(1)), false) }
+        one.load()
+        val sent = message(null, "photo", fromMe = true, id = "x")
+        one.posted(Posted("outgoing/1", "ailleurs", sent))
+        one.posted(Posted("outgoing/2", "d", sent.copy(id = "programmé", at = 9_999)))
+        assertEquals(listOf("m1"), one.texts())
+        one.posted(Posted("outgoing/1", "d", sent))
+        assertEquals("outgoing/1", one.messages.last().key)
+        one.heard(news(message(2, "photo", fromMe = true, id = "x")))
+        assertEquals("outgoing/1", one.messages.last().key)
+        assertEquals(2, one.messages.size)
     }
 }

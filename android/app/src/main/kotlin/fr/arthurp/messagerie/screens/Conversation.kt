@@ -1,10 +1,6 @@
 package fr.arthurp.messagerie.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,26 +8,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.insert
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,31 +28,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -75,34 +47,36 @@ import fr.arthurp.messagerie.R
 import fr.arthurp.messagerie.Screen
 import fr.arthurp.messagerie.Session
 import fr.arthurp.messagerie.Shown
+import fr.arthurp.messagerie.Writing
 import fr.arthurp.messagerie.dayOf
-import fr.arthurp.messagerie.engine.Content
+import fr.arthurp.messagerie.durationOf
 import fr.arthurp.messagerie.engine.Conversation
+import fr.arthurp.messagerie.engine.Engine
 import fr.arthurp.messagerie.engine.Friendship
 import fr.arthurp.messagerie.engine.Message
+import fr.arthurp.messagerie.engine.Outgoing
+import fr.arthurp.messagerie.engine.Reaction
 import fr.arthurp.messagerie.engine.State
+import fr.arthurp.messagerie.engine.What
 import fr.arthurp.messagerie.friends
 import fr.arthurp.messagerie.isAmbiguous
-import fr.arthurp.messagerie.links
 import fr.arthurp.messagerie.messageFor
+import fr.arthurp.messagerie.shown
 import fr.arthurp.messagerie.shownName
 import fr.arthurp.messagerie.summary
-import fr.arthurp.messagerie.timeOf
 import fr.arthurp.messagerie.ui.Back
-import fr.arthurp.messagerie.ui.Corner
 import fr.arthurp.messagerie.ui.Late
-import fr.arthurp.messagerie.ui.LocalInk
 import fr.arthurp.messagerie.ui.Look
 import fr.arthurp.messagerie.ui.Problem
 import fr.arthurp.messagerie.ui.PushButton
 import fr.arthurp.messagerie.ui.Soft
 import fr.arthurp.messagerie.ui.TextLink
 import fr.arthurp.messagerie.ui.Type
-import fr.arthurp.messagerie.ui.WithInk
 import fr.arthurp.messagerie.ui.Words
 import fr.arthurp.messagerie.ui.colors
 import fr.arthurp.messagerie.ui.rememberNow
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Deux messages aussi proches n'ont qu'une heure pour deux. */
@@ -111,14 +85,21 @@ private const val TOGETHER_SECONDS = 5 * 60
 /** À ce nombre de messages du haut, les plus anciens arrivent. */
 private const val AHEAD = 15
 
+/** Le temps qu'on entoure le message trouvé, en millisecondes. */
+private const val REACHED_SHOWN = 1_500L
+
 @Composable
 fun Conversation(session: Session, conversation: Conversation) {
     val id = conversation.id
     val discussion = remember(id) {
-        Discussion(id, session.scope, { session.kept(id) }) { before -> session.messages(id, before) }
+        Discussion(
+            id, session.scope,
+            kept = { session.ask { kept(id) } },
+            find = { messages -> session.ask { find(id, messages) } },
+        ) { before -> session.ask { messages(id, before) } }
     }
     DisposableEffect(discussion) {
-        val stop = session.listen(discussion::heard)
+        val stop = session.listen(discussion)
         discussion.load()
         onDispose(stop)
     }
@@ -135,21 +116,96 @@ fun Conversation(session: Session, conversation: Conversation) {
         if (visible && session.online && read && conversation.unread > 0u) session.attempt { markRead(id) }
     }
 
+    val resources = LocalResources.current
+    // Un message commencé survit à un tour ailleurs dans l'app, et à sa fermeture par Android.
+    val writing = rememberSaveable(id, saver = Writing.Saver) { session.drafts[id] ?: Writing() }
+    session.drafts[id] = writing
+    LaunchedEffect(writing.replyTo) { discussion.answers(writing.replyTo) }
+    var editing by remember { mutableStateOf<Editing?>(null) }
+    var asked by remember { mutableIntStateOf(0) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    var chosen by remember { mutableStateOf<String?>(null) }
+
+    /** Ce changement est déjà à l'écran. S'il échoue, il se défait. */
+    fun change(message: Message, what: What, save: suspend Engine.() -> Unit) {
+        failure = null
+        session.scope.launch {
+            val error = session.attempt { discussion.change(message.id, what) { save() } }
+            failure = error?.let { resources.getString(messageFor(it)) }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         Header(session, conversation)
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
-        Messages(session, conversation, discussion, Modifier.weight(1f))
+        Messages(
+            session, conversation, discussion,
+            onActions = { chosen = it.id },
+            onReact = { message, emoji -> change(message, What.Reaction(emoji)) { react(id, message.id, emoji) } },
+            onCancel = {
+                session.scope.launch { session.attempt { cancel(it.id) } }
+                writing.giveBack(it.text)
+            },
+            modifier = Modifier.weight(1f),
+        )
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
         Box(Modifier.fillMaxWidth(), Alignment.Center) {
             Box(Modifier.widthIn(max = 776.dp).fillMaxWidth().padding(16.dp, 10.dp)) {
-                when (conversation.friendship) {
-                    Friendship.FRIENDS -> Composer(session, conversation, discussion)
-                    Friendship.REMOVED -> Words(stringResource(R.string.removed))
-                    Friendship.DELETED -> Words(stringResource(R.string.deleted_account))
+                Column {
+                    failure?.let { Problem(it, Modifier.padding(bottom = 8.dp)) }
+                    val scheduled = conversation.scheduled.toInt()
+                    if (scheduled > 0) {
+                        TextLink(
+                            pluralStringResource(R.plurals.scheduled, scheduled, scheduled),
+                            { session.go(Screen.Scheduled(id)) },
+                        )
+                    }
+                    val lasts = conversation.lasts
+                    if (conversation.friends && lasts != null) {
+                        Soft(
+                            stringResource(R.string.vanishing, resources.durationOf(lasts.toInt())),
+                            Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                    when (conversation.friendship) {
+                        Friendship.FRIENDS -> Composer(
+                            session, conversation, discussion, writing, editing, asked,
+                            onStopEditing = { editing = null },
+                            onRetryEditing = { editing = it },
+                            onFailure = { failure = it },
+                        )
+                        Friendship.REMOVED -> Words(stringResource(R.string.removed))
+                        Friendship.DELETED -> Words(stringResource(R.string.deleted_account))
+                    }
                 }
             }
         }
     }
+
+    val message = discussion.messages.find { it.message.id == chosen }?.message ?: return
+    MessageActions(
+        message, conversation.shownName, conversation.friends, session.scope,
+        Deeds(
+            react = { emoji -> change(message, What.Reaction(emoji)) { react(id, message.id, emoji) } },
+            reply = {
+                editing = null
+                writing.replyTo = message.id
+                asked++
+            },
+            edit = {
+                editing = Editing(message)
+                asked++
+            },
+            deleteForAll = { change(message, What.Deleted) { deleteForAll(id, message.id) } },
+            deleteForMe = {
+                session.attempt {
+                    deleteForMe(id, message.id)
+                    discussion.forget(message.id)
+                }
+            },
+        ),
+        onClose = { chosen = null },
+    )
 }
 
 @Composable
@@ -195,15 +251,21 @@ private fun Messages(
     session: Session,
     conversation: Conversation,
     discussion: Discussion,
+    onActions: (Message) -> Unit,
+    onReact: (Message, emoji: String?) -> Unit,
+    onCancel: (Outgoing) -> Unit,
     modifier: Modifier,
 ) {
     val list = rememberLazyListState()
     val near = NearDays(stringResource(R.string.today), stringResource(R.string.yesterday_title))
     val now = rememberNow()
-    val messages = discussion.messages
+    val leaving = session.leaving
+    val settled = discussion.messages
+    val messages = remember(settled, leaving) {
+        settled + leaving.filter { it.conversation == conversation.id }.map(Outgoing::shown)
+    }
     // Du plus récent au plus ancien : la liste tient au bas de l'écran.
     val rows = remember(messages, now, near.today) { rows(messages, now, near).asReversed() }
-    val quoted = remember(messages) { messages.associate { it.message.id to it.message } }
     val read = remember(messages, conversation.friendRead) {
         val seen = conversation.friendRead ?: return@remember null
         messages.lastOrNull { (one) -> one.fromMe && one.seq.let { it != null && it <= seen } }?.key
@@ -212,7 +274,8 @@ private fun Messages(
     val away by remember { derivedStateOf { list.firstVisibleItemIndex > 1 } }
     var arrived by remember { mutableStateOf(false) }
     if (!away) arrived = false
-    val newest = messages.lastOrNull()
+    // Un message reçu passe avant ceux qui sont en train de partir.
+    val newest = if (messages.lastOrNull()?.unsaved == true) messages.last() else settled.lastOrNull() ?: messages.lastOrNull()
     var latest by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(newest?.key) {
         if (newest == null) return@LaunchedEffect
@@ -229,6 +292,16 @@ private fun Messages(
             val last = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             discussion.more && !discussion.loading && discussion.failure == null && last >= list.layoutInfo.totalItemsCount - AHEAD
         }.collect { if (it) discussion.older() }
+    }
+
+    /** Le message où mène une citation, le temps d'y aller, puis de le montrer. */
+    var target by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(target) {
+        val wanted = target ?: return@LaunchedEffect
+        val index = snapshotFlow { rows.indexOfFirst { it.shown.message.id == wanted } }.first { it >= 0 }
+        list.scrollToItem(index, -list.layoutInfo.viewportSize.height / 3)
+        delay(REACHED_SHOWN)
+        target = null
     }
 
     Box(modifier.fillMaxWidth(), Alignment.TopCenter) {
@@ -250,15 +323,28 @@ private fun Messages(
                             colors.inkSoft,
                         )
                     }
+                    val message = row.shown.message
                     Bubble(
-                        row.shown, row.last, row.shown.key == read, conversation.shownName,
-                        reply = row.shown.message.replyTo?.let { quoted[it] },
-                    ) {
-                        session.scope.launch {
-                            val gone = row.shown.message.id
-                            if (session.attempt { discard(conversation.id, gone) } == null) discussion.forget(gone)
-                        }
-                    }
+                        row.shown, discussion, conversation.shownName, now,
+                        last = row.last,
+                        read = row.shown.key == read,
+                        reached = message.id == target,
+                        online = session.online,
+                        // Le serveur ne l'a pas encore : il n'y a rien à en faire.
+                        onActions = { onActions(message) }.takeIf { message.seq != null },
+                        onFollow = { quoted ->
+                            session.scope.launch { if (discussion.reach(quoted)) target = quoted }
+                        },
+                        onReact = { emoji: String? -> onReact(message, emoji) }.takeIf { conversation.friends },
+                        onDiscard = {
+                            val outgoing = row.shown.outgoing
+                            if (outgoing != null) onCancel(outgoing)
+                            else session.scope.launch {
+                                if (session.attempt { discard(conversation.id, message.id) } == null) discussion.forget(message.id)
+                            }
+                        },
+                        onRetry = { session.scope.launch { session.attempt { retry(message.id) } } },
+                    )
                 }
             }
             val failure = discussion.failure
@@ -299,203 +385,4 @@ private fun Announced(newest: Message?, friend: String) {
             contentDescription = told
         },
     )
-}
-
-@Composable
-private fun Bubble(
-    shown: Shown,
-    last: Boolean,
-    read: Boolean,
-    friend: String,
-    reply: Message?,
-    onDiscard: () -> Unit,
-) {
-    val message = shown.message
-    val mine = message.fromMe
-    val stuck = message.state == State.REFUSED || message.state == State.LOST
-    val notice = message.content !is Content.Text && message.content !is Content.File
-    val author = stringResource(R.string.me).takeIf { mine } ?: friend
-    // Un envoi normal est trop court pour changer d'aspect deux fois.
-    var waiting by remember(shown.key) { mutableStateOf(false) }
-    if (message.state == State.PENDING) Late { LaunchedEffect(Unit) { waiting = true } } else waiting = false
-
-    val colors = colors
-    val filled = !stuck && !notice && !waiting
-    val shape = RoundedCornerShape(Corner)
-    val look = when {
-        stuck -> Modifier.border(2.dp, colors.red, shape)
-        waiting -> Modifier.dashed(colors.action)
-        notice -> Modifier.border(2.dp, colors.line, shape)
-        else -> Modifier.background(if (mine) colors.lining else colors.gum, shape)
-    }
-    val ink = when {
-        notice -> colors.inkSoft
-        filled && mine -> colors.onLining
-        else -> colors.ink
-    }
-    Column(
-        Modifier.fillMaxWidth().padding(bottom = if (last || stuck) 14.dp else 3.dp),
-        horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
-    ) {
-        Box(Modifier.fillMaxWidth(0.85f), if (mine) Alignment.TopEnd else Alignment.TopStart) {
-            WithInk(ink) {
-                Column(look.padding(13.dp, 7.dp)) {
-                    if (message.replyTo != null) Quote(reply, friend)
-                    val said = LocalResources.current.summary(message)
-                    val text = remember(said) { linked(said) }
-                    // Lu à voix haute avec son auteur, que seule la place montre à l'écran.
-                    val aloud = stringResource(R.string.mine, author, said)
-                    SelectionContainer { Words(text, Modifier.semantics { contentDescription = aloud }) }
-                }
-            }
-        }
-        if (message.reactions.isNotEmpty()) {
-            Words(message.reactions.joinToString(" ") { it.emoji }, Modifier.padding(top = 2.dp))
-        }
-        Under(shown, last, read, stuck, onDiscard)
-    }
-}
-
-/** Ce qui est écrit sous un message. */
-@Composable
-private fun Under(shown: Shown, last: Boolean, read: Boolean, stuck: Boolean, onDiscard: () -> Unit) {
-    val message = shown.message
-    val at = message.at
-    if (stuck) {
-        Problem(
-            stringResource(if (message.state == State.LOST) R.string.lost_file else R.string.refused),
-            Modifier.padding(top = 2.dp),
-        )
-        TextLink(stringResource(R.string.discard), onDiscard)
-    } else if (last && at == null) {
-        Late {
-            val told = if (shown.unsaved) R.string.saving else R.string.waiting
-            Words(stringResource(told), style = Type.small, color = colors.inkSoft)
-        }
-    } else {
-        val told = listOfNotNull(
-            if (last && at != null) timeOf(at) else null,
-            if (message.edited) stringResource(R.string.message_edited) else null,
-            if (last && message.lasts != null) stringResource(R.string.message_vanishing) else null,
-        )
-        if (told.isEmpty() && !read) return
-        Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(6.dp)) {
-            if (told.isNotEmpty()) Words(told.joinToString(", "), style = Type.small, color = colors.inkSoft)
-            if (read) {
-                val style = Type.small.copy(fontWeight = Type.Strong)
-                Words(stringResource(R.string.read), style = style, color = colors.inkSoft)
-            }
-        }
-    }
-}
-
-/** Le message auquel celui-ci répond, en deux lignes. */
-@Composable
-private fun Quote(message: Message?, friend: String) {
-    val ink = LocalInk.current
-    val lost = stringResource(R.string.message_lost)
-    val author = if (message?.fromMe == true) stringResource(R.string.me) else friend
-    val said = message?.let { LocalResources.current.summary(it) }
-    val aloud = said?.let { stringResource(R.string.message_in_reply_to, author, it) } ?: lost
-    Column(
-        Modifier.padding(top = 3.dp, bottom = 6.dp).clearAndSetSemantics { contentDescription = aloud }
-            .drawBehind { drawRect(ink, size = size.copy(width = 3.dp.toPx())) }
-            .padding(start = 10.dp),
-    ) {
-        if (said == null) {
-            Words(lost, style = Type.small)
-        } else {
-            Words(author, style = Type.small.copy(fontWeight = Type.Strong))
-            Words(said, style = Type.small, maxLines = 2)
-        }
-    }
-}
-
-private fun linked(text: String): AnnotatedString = buildAnnotatedString {
-    val style = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
-    var done = 0
-    for (range in links(text)) {
-        append(text, done, range.first)
-        val url = text.substring(range)
-        withLink(LinkAnnotation.Url(url, style)) { append(url) }
-        done = range.last + 1
-    }
-    append(text, done, text.length)
-}
-
-private fun Modifier.dashed(color: Color) = drawBehind {
-    val width = 2.dp.toPx()
-    val dash = PathEffect.dashPathEffect(floatArrayOf(3 * width, 2 * width))
-    drawRoundRect(
-        color,
-        topLeft = Offset(width / 2, width / 2),
-        size = Size(size.width - width, size.height - width),
-        cornerRadius = CornerRadius(Corner.toPx()),
-        style = Stroke(width, pathEffect = dash),
-    )
-}
-
-@Composable
-private fun Composer(session: Session, conversation: Conversation, discussion: Discussion) {
-    val id = conversation.id
-    // Un message commencé survit à un tour ailleurs dans l'app, et à sa fermeture par Android.
-    val text = rememberSaveable(id, saver = TextFieldState.Saver) { session.drafts[id] ?: TextFieldState() }
-    session.drafts[id] = text
-    var failure by remember { mutableStateOf<String?>(null) }
-    val interactions = remember { MutableInteractionSource() }
-    val focused by interactions.collectIsFocusedAsState()
-    val label = stringResource(R.string.write)
-    val colors = colors
-    // L'ami le voit seulement si chacun montre à l'autre quand il lit et écrit.
-    val tells = conversation.friendRead != null
-    LaunchedEffect(text, tells) {
-        snapshotFlow { text.text.toString() }.drop(1).collect { if (tells && it.isNotBlank()) session.wrote(id) }
-    }
-
-    fun send() {
-        val written = text.text.toString()
-        if (written.isBlank()) return
-        failure = null
-        text.clearText()
-        session.sent(id)
-        session.scope.launch {
-            failure = session.attempt { discussion.send(written) { send(id, written, null) } }
-            // Refusé : ce qui était écrit revient, devant la suite.
-            if (failure != null) {
-                val draft = session.drafts.getOrPut(id) { TextFieldState() }
-                draft.edit { insert(0, if (length == 0) written else "$written\n") }
-            }
-        }
-    }
-
-    Column {
-        failure?.let { Problem(stringResource(messageFor(it)), Modifier.padding(bottom = 8.dp)) }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
-            BasicTextField(
-                text,
-                Modifier.weight(1f).semantics { contentDescription = label },
-                textStyle = Type.body.copy(color = colors.ink),
-                cursorBrush = SolidColor(colors.action),
-                interactionSource = interactions,
-                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                decorator = { field ->
-                    Box(
-                        Modifier.heightIn(min = 48.dp)
-                            .border(
-                                if (focused) 3.dp else 2.dp,
-                                if (focused) colors.action else colors.line,
-                                RoundedCornerShape(Corner),
-                            )
-                            .padding(13.dp, 10.dp),
-                        Alignment.CenterStart,
-                    ) {
-                        if (text.text.isEmpty()) Words(label, Modifier.clearAndSetSemantics {}, color = colors.inkSoft)
-                        field()
-                    }
-                },
-            )
-            PushButton(stringResource(R.string.send), ::send, look = Look.Primary, small = true, enabled = text.text.isNotBlank())
-        }
-    }
 }

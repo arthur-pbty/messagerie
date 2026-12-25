@@ -11,14 +11,7 @@ class FriendsTest {
     @get:Rule
     val rule = phone.rule
 
-    private fun addedBy(name: String): Friend {
-        phone.tap("Ajouter un ami")
-        phone.sees("Envoie ce lien à une seule personne.")
-        val friend = Friend(name)
-        friend.accept(phone.value("Ton lien"))
-        phone.sees("Vous êtes amis. Écris le premier message.")
-        return friend
-    }
+    private fun addedBy(name: String) = phone.addedBy(name)
 
     @Test
     fun addsAFriendAndTalks() {

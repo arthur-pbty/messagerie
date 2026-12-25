@@ -47,8 +47,11 @@ import fr.arthurp.messagerie.shownName
 import fr.arthurp.messagerie.ui.Actions
 import fr.arthurp.messagerie.ui.Confirm
 import fr.arthurp.messagerie.ui.CopyButton
+import fr.arthurp.messagerie.ui.DAY
+import fr.arthurp.messagerie.ui.Duration
 import fr.arthurp.messagerie.ui.Entry
 import fr.arthurp.messagerie.ui.Field
+import fr.arthurp.messagerie.ui.HOUR
 import fr.arthurp.messagerie.ui.Look
 import fr.arthurp.messagerie.ui.Page
 import fr.arthurp.messagerie.ui.Problem
@@ -224,6 +227,7 @@ fun Friend(session: Session, conversation: Conversation) = Page(conversation.sho
     Submit(session, form, save, save, Look.Plain, small = true, onClick = rename)
 
     if (conversation.friends) {
+        Section(R.string.timer) { Timer(session, conversation) }
         Section(R.string.friend_code) {
             FlowRow(
                 Modifier.padding(vertical = 12.dp),
@@ -263,5 +267,21 @@ fun Friend(session: Session, conversation: Conversation) = Page(conversation.sho
                 onConfirm = remove,
             )
         }
+    }
+}
+
+/** Le temps que durent les prochains messages. */
+@Composable
+private fun Timer(session: Session, conversation: Conversation) {
+    var chosen by remember(conversation.lasts) { mutableStateOf(conversation.lasts) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    val name = conversation.shownName
+    Soft(stringResource(R.string.timer_hint, name, name))
+    Duration(stringResource(R.string.no_timer), listOf(HOUR, DAY, 7u * DAY, 30u * DAY), chosen) { chosen = it }
+    failure?.let { Problem(stringResource(messageFor(it))) }
+    if (chosen != conversation.lasts) {
+        PushButton(stringResource(R.string.apply), {
+            session.scope.launch { failure = session.attempt { val _ = setTimer(conversation.id, chosen) } }
+        }, small = true)
     }
 }

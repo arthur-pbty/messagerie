@@ -55,7 +55,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import fr.arthurp.messagerie.R
 import fr.arthurp.messagerie.messageFor
 import kotlinx.coroutines.CoroutineScope
@@ -211,7 +210,7 @@ fun CopyButton(content: String, text: String = stringResource(R.string.copy), se
 }
 
 /** Un secret copié n'apparaît pas dans l'aperçu que montre Android. */
-private fun clip(content: String, secret: Boolean) = ClipData.newPlainText("", content).apply {
+fun clip(content: String, secret: Boolean) = ClipData.newPlainText("", content).apply {
     if (secret && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         description.extras = PersistableBundle().apply {
             putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
@@ -230,37 +229,30 @@ fun Confirm(
     cancel: String,
     action: String,
     look: Look = Look.Plain,
+    small: Boolean = false,
     onConfirm: suspend () -> String?,
 ) {
     var asked by remember { mutableStateOf(false) }
-    PushButton(button, { asked = true }, look = look)
+    PushButton(button, { asked = true }, look = look, small = small)
     if (!asked) return
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
-    Dialog({ if (!busy) asked = false }) {
-        val shape = RoundedCornerShape(Corner)
-        Column(
-            Modifier.widthIn(max = 400.dp).background(colors.paper, shape)
-                .border(2.dp, colors.action, shape)
-                .verticalScroll(rememberScrollState()).padding(24.dp),
-        ) {
-            Words(title, Modifier.semantics { heading() }, Type.section)
-            Words(text, Modifier.padding(top = 12.dp))
-            failure?.let { Problem(stringResource(messageFor(it)), Modifier.padding(top = 12.dp)) }
-            Actions {
-                PushButton(cancel, { if (!busy) asked = false }, look = Look.Primary)
-                PushButton(action, {
-                    if (!busy) {
-                        busy = true
-                        failure = null
-                        scope.launch {
-                            failure = onConfirm()
-                            busy = false
-                            if (failure == null) asked = false
-                        }
+    Window(title, { if (!busy) asked = false }) {
+        Words(text, Modifier.padding(top = 12.dp))
+        failure?.let { Problem(stringResource(messageFor(it)), Modifier.padding(top = 12.dp)) }
+        Actions {
+            PushButton(cancel, { if (!busy) asked = false }, look = Look.Primary)
+            PushButton(action, {
+                if (!busy) {
+                    busy = true
+                    failure = null
+                    scope.launch {
+                        failure = onConfirm()
+                        busy = false
+                        if (failure == null) asked = false
                     }
-                }, look = look)
-            }
+                }
+            }, look = look)
         }
     }
 }

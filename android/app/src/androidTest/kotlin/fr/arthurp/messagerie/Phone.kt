@@ -31,11 +31,17 @@ import androidx.compose.ui.test.swipeDown
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import fr.arthurp.messagerie.engine.Draft
 import fr.arthurp.messagerie.engine.Engine
 import fr.arthurp.messagerie.engine.Listener
+import fr.arthurp.messagerie.engine.Message
 import fr.arthurp.messagerie.engine.News
 import fr.arthurp.messagerie.engine.Opened
+import fr.arthurp.messagerie.engine.Outgoing
+import fr.arthurp.messagerie.engine.Posted
+import fr.arthurp.messagerie.engine.What
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.rules.ExternalResource
@@ -159,6 +165,20 @@ class Phone : ExternalResource() {
         button.performClick()
     }
 
+    /** La fin du nom dépend de l'heure. */
+    fun tapStarting(name: String) {
+        val starts = SemanticsMatcher("« $name… », à toucher") {
+            it.config.contains(SemanticsActions.OnClick) &&
+                it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text.startsWith(name) } == true
+        }
+        find(starts).performScrollTo().performClick()
+    }
+
+    fun string(id: Int): String = app.getString(id)
+
+    /** Demande quelque chose au moteur de l'app. */
+    fun <T> does(work: suspend Engine.() -> T): T = runBlocking { session.ask(work) }
+
     /** Dans une fenêtre de confirmation, dont le bouton porte le même nom que celui d'avant. */
     fun tapInDialog(name: String) {
         find(hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick) and hasAnyAncestor(isDialog()))
@@ -257,6 +277,30 @@ class Phone : ExternalResource() {
         !find(hasText(button) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
             .fetchSemanticsNode().config.contains(SemanticsProperties.Disabled)
 
+    /** Ouvre le menu de ce message. `author` est « Toi » pour les nôtres. */
+    fun open(author: String, message: String) = tap("$author\u00A0: $message")
+
+    /** Un compte, et un ami dont la discussion est ouverte. */
+    fun with(name: String): Friend {
+        signUp("Léa")
+        return addedBy(name)
+    }
+
+    fun addedBy(name: String): Friend {
+        tap("Ajouter un ami")
+        sees("Envoie ce lien à une seule personne.")
+        val friend = Friend(name)
+        friend.accept(value("Ton lien"))
+        sees("Vous êtes amis. Écris le premier message.")
+        return friend
+    }
+
+    fun says(text: String) {
+        write("Ton message", text)
+        tap("Envoyer")
+        until("« $text » parti") { session.conversations.single().last.let { it?.text == text && it.seq != null } }
+    }
+
     /** Crée un compte et rend son ID. */
     fun signUp(name: String): String {
         tap("Créer un compte")
@@ -282,8 +326,30 @@ class Friend(name: String, password: String = PASSWORD) : Listener {
 
     override fun news(news: News) {
         last = news
+        news.changes.forEach { changes += it.what }
         Log.d("essai", "$news")
     }
+
+    override fun leaving(leaving: List<Outgoing>, posted: Posted?) {
+        this.leaving = leaving.size
+    }
+
+    override fun progress(file: String, done: Float) = Unit
+
+    /** Ce qui a changé depuis le début. */
+    val changes = CopyOnWriteArrayList<What>()
+
+    @Volatile
+    private var leaving = 0
+
+    val conversation get() = last!!.conversations.first().id
+
+    /** Fait quelque chose avec son app. */
+    fun <T> does(work: suspend Engine.(conversation: String) -> T): T = runBlocking { engine.work(conversation) }
+
+    fun messages(): List<Message> = does { messages(it, null).messages }
+
+    fun message(text: String): Message = messages().single { it.text == text }
 
     fun link(): String = runBlocking { "https://messagerie.arthurp.fr/#ami/${engine.invite().secret}" }
 
@@ -293,7 +359,15 @@ class Friend(name: String, password: String = PASSWORD) : Listener {
         engine.acceptInvitation()
     }
 
-    fun send(text: String) = runBlocking { engine.send(last!!.conversations.first().id, text, null) }
+    fun send(text: String, replyTo: String? = null) = does { send(it, Draft(text, null, replyTo, null)) }
+
+    fun sees(what: What) {
+        val end = System.currentTimeMillis() + LONGEST
+        while (what !in changes) {
+            check(System.currentTimeMillis() < end) { "l'ami ne voit pas $what : $changes" }
+            Thread.sleep(50)
+        }
+    }
 
     fun until(seen: (News) -> Boolean) {
         val end = System.currentTimeMillis() + LONGEST

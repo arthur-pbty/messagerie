@@ -15,18 +15,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import fr.arthurp.messagerie.R
 import fr.arthurp.messagerie.Screen
 import fr.arthurp.messagerie.Session
+import fr.arthurp.messagerie.durationOf
 import fr.arthurp.messagerie.engine.Account
 import fr.arthurp.messagerie.engine.Device
+import fr.arthurp.messagerie.engine.Settings
+import fr.arthurp.messagerie.engine.StorageUse
 import fr.arthurp.messagerie.lastSeen
 import fr.arthurp.messagerie.messageFor
+import fr.arthurp.messagerie.sizeOf
 import fr.arthurp.messagerie.ui.Actions
+import fr.arthurp.messagerie.ui.Check
 import fr.arthurp.messagerie.ui.Confirm
 import fr.arthurp.messagerie.ui.CopyButton
+import fr.arthurp.messagerie.ui.DAY
+import fr.arthurp.messagerie.ui.Duration
 import fr.arthurp.messagerie.ui.Look
 import fr.arthurp.messagerie.ui.Page
 import fr.arthurp.messagerie.ui.Problem
@@ -52,6 +62,7 @@ fun MyAccount(session: Session, account: Account) = Page(account.name, session::
         Soft(stringResource(R.string.id_use))
     }
     Section(R.string.account_devices) { Devices(session) }
+    Section(R.string.privacy) { Privacy(session) }
     Section(R.string.account_secrets) {
         TextLink(stringResource(R.string.recover_title_change), { session.go(Screen.Recover) })
         TextLink(stringResource(R.string.account_renew_code), { session.go(Screen.RenewCode) })
@@ -115,5 +126,90 @@ private fun Devices(session: Session) {
     failure?.let {
         Problem(stringResource(messageFor(it)), Modifier.padding(top = 12.dp))
         PushButton(stringResource(R.string.retry), { val _ = refresh() }, small = true)
+    }
+}
+
+@Composable
+private fun Privacy(session: Session) {
+    // Comme sur le serveur. Absents tant qu'il n'a pas répondu.
+    var settings by remember { mutableStateOf<Settings?>(null) }
+    var storage by remember { mutableStateOf<StorageUse?>(null) }
+    var keep by remember { mutableStateOf<UInt?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    var saved by remember { mutableStateOf(false) }
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+
+    suspend fun read() {
+        val error = session.attempt {
+            val found = settings()
+            // Un choix en cours reste.
+            if (keep == settings?.keep) keep = found.keep
+            settings = found
+        }
+        // Relus en revenant sur l'écran : les anciens restent.
+        failure = error.takeIf { settings == null }
+        // Sans importance si elle manque : la liste des appareils dit déjà la panne.
+        session.attempt { storage = storageUse() }
+    }
+    LifecycleStartEffect(Unit) {
+        val reading = scope.launch { read() }
+        onStopOrDispose { reading.cancel() }
+    }
+
+    suspend fun saveKeep(): String? {
+        val chosen = keep
+        val error = session.attempt {
+            keepMessages(chosen)
+            settings = settings?.copy(keep = chosen)
+            saved = true
+        }
+        if (error == null) session.attempt { storage = storageUse() }
+        return error
+    }
+
+    settings?.let { known ->
+        Check(stringResource(R.string.presence), known.presence) { shown ->
+            // Coche tout de suite, et se défait si le serveur refuse.
+            settings = known.copy(presence = shown)
+            session.scope.launch {
+                failure = session.attempt { showPresence(shown) }
+                if (failure != null) settings = settings?.copy(presence = !shown)
+            }
+        }
+        Soft(stringResource(R.string.presence_hint))
+        Words(stringResource(R.string.keep_messages), Modifier.padding(top = 20.dp), Type.strong)
+        Soft(stringResource(R.string.keep_hint))
+        Duration(stringResource(R.string.keep_forever), listOf(30u * DAY, 7u * DAY, DAY), keep) {
+            keep = it
+            saved = false
+        }
+        val chosen = keep
+        if (chosen != null && known.keep.let { it == null || chosen < it }) {
+            Confirm(
+                session.scope,
+                button = stringResource(R.string.apply),
+                title = stringResource(R.string.shorten_title, resources.durationOf(chosen.toInt())),
+                text = stringResource(R.string.shorten_text),
+                cancel = stringResource(R.string.cancel),
+                action = stringResource(R.string.shorten_action),
+                look = Look.Danger,
+                small = true,
+                onConfirm = ::saveKeep,
+            )
+        } else if (chosen != known.keep) {
+            PushButton(stringResource(R.string.apply), {
+                session.scope.launch { failure = saveKeep() }
+            }, small = true)
+        }
+        if (saved) Soft(stringResource(R.string.done), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    failure?.let {
+        Problem(stringResource(messageFor(it)), Modifier.padding(top = 12.dp))
+        if (settings == null) PushButton(stringResource(R.string.retry), { scope.launch { read() } }, small = true)
+    }
+    storage?.let {
+        val told = stringResource(R.string.storage_use, resources.sizeOf(it.used), resources.sizeOf(it.limit))
+        Words(told, Modifier.padding(top = 20.dp))
     }
 }

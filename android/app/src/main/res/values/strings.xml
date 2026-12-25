@@ -107,7 +107,6 @@
     <string name="message_image">Photo</string>
     <string name="message_video">Vidéo</string>
     <string name="message_voice">Message vocal</string>
-    <string name="message_file">Fichier</string>
     <string name="message_file_told">%1$s\u00A0: %2$s</string>
     <string name="message_edited">modifié</string>
     <string name="message_vanishing">éphémère</string>
@@ -232,4 +231,96 @@
         <item quantity="many">%d\u00A0secondes</item>
         <item quantity="other">%d\u00A0secondes</item>
     </plurals>
+
+    <string name="actions">Actions</string>
+    <string name="other_emoji">Autre emoji</string>
+    <string name="emoji">Un emoji de ton clavier</string>
+    <string name="not_emoji">Il faut un emoji, et un seul.</string>
+    <string name="reply">Répondre</string>
+    <string name="edit">Modifier</string>
+    <string name="delete">Supprimer</string>
+    <string name="delete_message_title">Supprimer ce message\u00A0?</string>
+    <string name="for_me">Pour moi</string>
+    <string name="for_me_use">Pour moi\u00A0: il disparaît de tous tes appareils. %1$s garde le sien.</string>
+    <string name="for_all">Pour tous</string>
+    <string name="for_all_use">Pour tous\u00A0: il disparaît aussi chez %1$s, qui a pu le lire avant.</string>
+    <string name="you">toi</string>
+    <string name="and">" et "</string>
+
+    <string name="replying">Réponse à %1$s</string>
+    <string name="replying_to_me">Réponse à ton message</string>
+    <string name="stop_replying">Ne plus répondre</string>
+    <string name="editing">Modifier ton message</string>
+    <string name="stop_editing">Ne plus modifier</string>
+    <string name="attach">Joindre</string>
+    <string name="vanishing">Messages effacés %1$s après lecture</string>
+    <string name="will_leave">Partira %1$s</string>
+
+    <string name="schedule">Programmer</string>
+    <string name="schedule_message">Message</string>
+    <string name="schedule_when">Date et heure</string>
+    <string name="schedule_for">Programmer pour %1$s</string>
+    <string name="schedule_no_message">Écris d\'abord ton message.</string>
+    <string name="past">Choisis une heure à venir.</string>
+    <string name="too_far">Un an à l\'avance, c\'est le maximum.</string>
+    <string name="schedule_too_many">Tu peux programmer 100 messages à la fois, pas plus.</string>
+    <string name="scheduled">Messages programmés</string>
+    <string name="scheduled_to">Pour %1$s</string>
+    <string name="scheduled_empty">Aucun message programmé.</string>
+    <string name="send_now">Envoyer maintenant</string>
+    <string name="unschedule_title">Supprimer ce message programmé\u00A0?</string>
+    <string name="unschedule_text">Il ne partira pas.</string>
+    <string name="keep">Garder</string>
+    <string name="schedule_pending">Sera programmé au retour du réseau.</string>
+    <string name="schedule_missed">N\'est pas parti\u00A0: vous n\'étiez plus amis.</string>
+    <string name="schedule_refused">N\'est pas programmé\u00A0: tu en as déjà 100, c\'est le maximum.</string>
+    <string name="sent">Envoyé.</string>
+    <string name="message_removed">Supprimé.</string>
+    <string name="leaves_at">Partira %1$s.</string>
+    <string name="too_late">Il vient de partir.</string>
+    <string name="removed_elsewhere">Il a été supprimé depuis un autre appareil.</string>
+    <plurals name="scheduled">
+        <item quantity="one">%1$d message programmé</item>
+        <item quantity="many">%1$d messages programmés</item>
+        <item quantity="other">%1$d messages programmés</item>
+    </plurals>
+    <string name="this_morning">Ce matin à 8:00</string>
+    <string name="tonight">Ce soir à 20:00</string>
+    <string name="tomorrow">Demain à 8:00</string>
+    <string name="monday">Lundi à 8:00</string>
+    <string name="next_monday">Lundi prochain à 8:00</string>
+    <string name="moment">%1$s à\u00A0%2$s</string>
+    <string name="moment_today">aujourd\'hui</string>
+    <string name="moment_tomorrow">demain</string>
+    <string name="moment_day">le %1$s</string>
+
+    <string name="timer">Messages éphémères</string>
+    <string name="no_timer">Désactivés</string>
+    <string name="timer_hint">Les prochains messages disparaîtront pour vous deux\u00A0: les tiens après ce temps, ceux de %1$s quand tu les auras lus depuis ce temps. %2$s peut aussi changer ce réglage.</string>
+    <string name="apply">Appliquer</string>
+    <string name="done">C\'est fait.</string>
+
+    <string name="privacy">Confidentialité</string>
+    <string name="presence">Montrer quand je lis et quand j\'écris</string>
+    <string name="presence_hint">Si tu le désactives, tu ne verras plus non plus quand tes amis lisent et écrivent.</string>
+    <string name="keep_messages">Garder mes messages</string>
+    <string name="keep_forever">Toujours</string>
+    <string name="keep_hint">Compté depuis que tu les as lus ou envoyés. Tes amis gardent les leurs. Un message pas encore lu ne disparaît jamais.</string>
+    <string name="shorten_title">Garder tes messages %1$s seulement\u00A0?</string>
+    <string name="shorten_text">Ceux que tu as lus ou envoyés depuis plus longtemps disparaissent maintenant de tous tes appareils, avec leurs photos. Tu ne pourras pas les retrouver.</string>
+    <string name="shorten_action">Effacer les anciens</string>
+    <string name="storage_use">Tes photos et fichiers prennent %1$s sur %2$s.</string>
+    <string name="size_gib">%1$s\u00A0Go</string>
+    <string name="size_mib">%1$s\u00A0Mo</string>
+    <string name="size_kib">%1$s\u00A0Ko</string>
+    <plurals name="size_bytes">
+        <item quantity="one">%1$d\u00A0octet</item>
+        <item quantity="many">%1$d\u00A0octets</item>
+        <item quantity="other">%1$d\u00A0octets</item>
+    </plurals>
+
+    <string name="error_message_gone">Ce message n\'existe plus.</string>
+    <string name="error_file_too_large">Ce fichier est trop lourd. Le maximum est de 100 Mo.</string>
+    <string name="error_invalid_file">Ce fichier a changé pendant l\'envoi. Choisis-le de nouveau.</string>
+    <string name="error_storage_full">Tu n\'as plus de place. Supprime des photos ou des fichiers pour tous, puis réessaie.</string>
 </resources>

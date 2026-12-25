@@ -11,7 +11,11 @@ data=$(mktemp -d)
 servers=()
 stop() {
 	kill "${servers[@]}" 2>/dev/null || true
-	[[ -z ${emulator:-} ]] || kill "$emulator" 2>/dev/null || true
+	if [[ -n ${emulator:-} ]]; then
+		kill "$emulator" 2>/dev/null || true
+		# Encore à moitié là, il ferait échouer le lancement suivant.
+		wait "$emulator" || true
+	fi
 	rm -rf "$data"
 }
 

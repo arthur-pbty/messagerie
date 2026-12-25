@@ -2,9 +2,12 @@ package fr.arthurp.messagerie
 
 import android.content.res.Resources
 import fr.arthurp.messagerie.engine.Content
-import fr.arthurp.messagerie.engine.File
+import fr.arthurp.messagerie.engine.FileKind
 import fr.arthurp.messagerie.engine.Message
 import fr.arthurp.messagerie.engine.Outcome
+import java.text.BreakIterator
+import java.text.NumberFormat
+import java.util.Locale
 
 /** Ce que veut dire « mauvais mot de passe » dépend de ce qu'on demandait. */
 enum class Asked { Login, Recovery, Password, Other }
@@ -19,6 +22,11 @@ fun messageFor(code: String, asked: Asked = Asked.Other): Int = when (code) {
     "invalid_account_id" -> R.string.error_invalid_account_id
     "invalid_recovery_code" -> R.string.error_invalid_recovery_code
     "invalid_message" -> R.string.error_invalid_message
+    "message_gone" -> R.string.error_message_gone
+    "file_too_large" -> R.string.error_file_too_large
+    "invalid_file" -> R.string.error_invalid_file
+    "file_gone" -> R.string.lost_file
+    "storage_full" -> R.string.error_storage_full
     "expired_invitation" -> R.string.error_expired_invitation
     "own_invitation" -> R.string.error_own_invitation
     "already_friends" -> R.string.error_already_friends
@@ -41,14 +49,12 @@ fun messageFor(code: String, asked: Asked = Asked.Other): Int = when (code) {
 fun Resources.summary(message: Message): String = when (val content = message.content) {
     is Content.Text -> message.text
     is Content.File -> {
-        val told = getString(
-            when (content.file) {
-                File.IMAGE -> R.string.message_image
-                File.VIDEO -> R.string.message_video
-                File.VOICE -> R.string.message_voice
-                File.OTHER -> R.string.message_file
-            },
-        )
+        val told = when (content.file.kind) {
+            is FileKind.Image -> getString(R.string.message_image)
+            is FileKind.Video -> getString(R.string.message_video)
+            is FileKind.Voice -> getString(R.string.message_voice)
+            is FileKind.Other -> content.file.name
+        }
         if (message.text.isEmpty()) told else getString(R.string.message_file_told, told, message.text)
     }
     is Content.Call -> call(content, message.fromMe)
@@ -95,6 +101,30 @@ fun Resources.durationOf(seconds: Int): String {
         1 to R.plurals.lasts_seconds,
     ).first { (unit) -> seconds % unit == 0 }
     return getQuantityString(words, seconds / unit, seconds / unit)
+}
+
+private const val KIB = 1_024.0
+
+/** « 1,2 Mo » */
+fun Resources.sizeOf(bytes: Long): String {
+    val sizes = listOf(R.string.size_gib to KIB * KIB * KIB, R.string.size_mib to KIB * KIB, R.string.size_kib to KIB)
+    // Juste en dessous, on lirait « 1 024 Ko ».
+    val (unit, size) = sizes.find { (_, size) -> bytes >= size * 0.9995 }
+        // Un téléphone réglé en anglais dirait « 0 octets ».
+        ?: return getQuantityString(R.plurals.size_bytes, if (bytes < 2) 1 else 2, bytes.toInt())
+    val value = bytes / size
+    val digits = NumberFormat.getInstance(Locale.FRENCH).apply { maximumFractionDigits = if (value < 10) 1 else 0 }
+    return getString(unit, digits.format(value))
+}
+
+/** Un emoji, et un seul. Le moteur vérifie aussi, à sa façon. */
+fun isEmoji(text: String): Boolean {
+    val letters = BreakIterator.getCharacterInstance().apply { setText(text) }
+    letters.first()
+    if (letters.next() != text.length) return false
+    val drawn = setOf(Character.OTHER_SYMBOL, Character.MODIFIER_SYMBOL).map(Byte::toInt)
+    // Un chiffre dans son carré, lui, n'est pas un symbole.
+    return text.codePoints().anyMatch { Character.getType(it) in drawn || it == 0x20E3 }
 }
 
 /** Depuis quand un appareil n'a pas servi. Les deux dates sont en secondes depuis 1970. */

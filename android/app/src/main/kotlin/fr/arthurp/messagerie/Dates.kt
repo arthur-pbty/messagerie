@@ -1,7 +1,10 @@
 package fr.arthurp.messagerie
 
+import android.content.res.Resources
 import java.time.Instant
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -13,6 +16,7 @@ private fun format(pattern: String) = DateTimeFormatter.ofPattern(pattern, Local
 private val time = format("HH:mm")
 private val weekday = format("EEEE")
 private val thisYear = format("EEEE d MMMM")
+private val anotherYear = format("EEEE d MMMM yyyy")
 private val longAgo = format("d MMMM yyyy")
 private val thisYearShort = format("d MMM")
 private val longAgoShort = format("dd/MM/yyyy")
@@ -54,4 +58,41 @@ fun shortDate(at: Long, now: Long, yesterday: String): String {
     }
 }
 
-private fun String.capitalized() = replaceFirstChar { it.uppercase(Locale.FRENCH) }
+/** « demain à 8:00 », « le lundi 28 décembre à 8:00 » */
+fun Resources.momentOf(at: Long, now: Long): String {
+    val (then, today) = at.here() to now.here()
+    val day = when (days(today.toLocalDate(), then.toLocalDate())) {
+        -1L -> getString(R.string.yesterday)
+        0L -> getString(R.string.moment_today)
+        1L -> getString(R.string.moment_tomorrow)
+        else -> getString(R.string.moment_day, (if (then.year == today.year) thisYear else anotherYear).format(then))
+    }
+    // L'heure ne va jamais seule à la ligne.
+    return getString(R.string.moment, day, "${then.hour}:${then.minute.toString().padStart(2, '0')}")
+}
+
+/** En heures. Avant, la nuit d'hier n'est pas finie. */
+private const val DAWN = 5
+
+/** Après, « ce soir » serait trop proche. */
+private val LATEST_FOR_TONIGHT = LocalTime.of(19, 30)
+
+/** Les heures à proposer pour un message programmé, de la plus proche à la plus lointaine. */
+fun suggestions(now: ZonedDateTime): List<Pair<Int, ZonedDateTime>> {
+    val on = { days: Long, hour: Int -> now.toLocalDate().plusDays(days).atTime(hour, 0).atZone(now.zone) }
+    // De 1 à 7 jours. Le dimanche, lundi est déjà « demain ».
+    val toMonday = 8L - now.dayOfWeek.value
+    val night = now.hour < DAWN
+    return listOfNotNull(
+        (R.string.this_morning to on(0, 8)).takeIf { night },
+        (R.string.tonight to on(0, 20)).takeIf { now.toLocalTime().truncatedTo(ChronoUnit.MINUTES) <= LATEST_FOR_TONIGHT },
+        (R.string.tomorrow to on(1, 8)).takeIf { !night },
+        when (now.dayOfWeek) {
+            DayOfWeek.SUNDAY -> null
+            DayOfWeek.MONDAY -> R.string.next_monday to on(toMonday, 8)
+            else -> R.string.monday to on(toMonday, 8)
+        },
+    )
+}
+
+fun String.capitalized() = replaceFirstChar { it.uppercase(Locale.FRENCH) }
