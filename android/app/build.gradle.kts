@@ -22,6 +22,8 @@ android {
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SERVER", "\"https://messagerie.arthurp.fr\"")
+        // Le moteur n'existe que pour ces téléphones-là ; les autres sont des simulateurs d'avant.
+        ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         manifestPlaceholders["host"] = "messagerie.arthurp.fr"
     }
 

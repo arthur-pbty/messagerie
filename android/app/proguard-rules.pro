@@ -6,4 +6,5 @@
 
 # La bibliothèque d'appels, elle aussi, appelle ces classes par leur nom.
 -keep class org.webrtc.** { *; }
+-keep class org.jni_zero.** { *; }
 -dontwarn org.webrtc.**
