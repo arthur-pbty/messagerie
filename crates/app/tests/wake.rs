@@ -75,3 +75,25 @@ async fn only_a_known_service_may_wake_the_app() {
     assert_eq!(code(tom.engine.subscribe("https://10.0.0.1/abc".into()).await), "server");
     tom.engine.unsubscribe().await.unwrap();
 }
+
+#[tokio::test]
+async fn two_wakes_at_once_do_not_hinder_each_other() {
+    let server = Server::start().await;
+    let (lea, tom, id, _dirs) = server.friends().await;
+    tom.engine.set_active(false);
+    let second = async {
+        // Juste avant que le premier se rendorme.
+        sleep(Duration::from_millis(2_300)).await;
+        tom.engine.wake(PATIENCE).await
+    };
+    let late = async {
+        // Le premier est fini, le second veille encore.
+        sleep(Duration::from_millis(3_500)).await;
+        lea.write(&id, "Encore moi").await;
+        let began = Instant::now();
+        tom.receives("Encore moi").await;
+        assert!(began.elapsed() < Duration::from_millis(700));
+    };
+    let (first, second, ()) = tokio::join!(tom.engine.wake(PATIENCE), second, late);
+    assert!(first && second);
+}

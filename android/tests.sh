@@ -25,7 +25,8 @@ trap stop EXIT
 # Un serveur par part : chacun n'accepte que vingt inscriptions de la même adresse.
 for ((part = 0; part < parts; part++)); do
 	mkdir "$data/$part"
-	MESSAGERIE_DATA=$data/$part MESSAGERIE_LISTEN=127.0.0.1:$((port + part)) \
+	# Google n'accepte de réveiller un téléphone que pour un site qui a une adresse.
+	MESSAGERIE_SITE=https://messagerie.arthurp.fr MESSAGERIE_DATA=$data/$part MESSAGERIE_LISTEN=127.0.0.1:$((port + part)) \
 		target/debug/messagerie-server >"target/android/server-$part.log" 2>&1 &
 	servers+=($!)
 done

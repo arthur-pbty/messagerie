@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import fr.arthurp.messagerie.Alerts
 import fr.arthurp.messagerie.R
 import fr.arthurp.messagerie.Screen
 import fr.arthurp.messagerie.Session
@@ -66,6 +67,11 @@ fun Conversations(session: Session) {
                     )
                     TextLink(stringResource(R.string.account), { session.go(Screen.Account) })
                     if (!session.online) Late { Soft(stringResource(R.string.offline)) }
+                }
+            }
+            if (all.isNotEmpty() && !session.alerts.answered && session.alerts.state == Alerts.State.Off) {
+                item("alerts") {
+                    Column(Modifier.padding(bottom = 20.dp)) { AlertsChoice(session.alerts, offer = true) }
                 }
             }
             if (all.isEmpty()) {

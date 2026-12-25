@@ -84,6 +84,8 @@ class Phone : ExternalResource() {
     override fun after() = close()
 
     fun close() {
+        // Hors de l'écran, Android met trois quarts de minute à la fermer.
+        if (activity?.state == Lifecycle.State.CREATED) comeBack()
         activity?.close()
         activity = null
         onMain { app.session.close() }
@@ -146,6 +148,15 @@ class Phone : ExternalResource() {
         val roots = compose.onAllNodes(isRoot())
         val shown = roots.fetchSemanticsNodes().indices.map { roots[it].printToString(Int.MAX_VALUE) }
         throw AssertionError("jamais vu : $what. À l'écran :\n${shown.joinToString("\n")}")
+    }
+
+    /** Comme `until`, quand l'app n'est pas à l'écran. */
+    fun away(what: String, seen: () -> Boolean) {
+        val end = System.currentTimeMillis() + LONGEST
+        while (!seen()) {
+            check(System.currentTimeMillis() < end) { "jamais vu : $what" }
+            Thread.sleep(50)
+        }
     }
 
     private fun find(matcher: SemanticsMatcher): SemanticsNodeInteraction {

@@ -72,9 +72,9 @@ impl Courier for Https {
             .post(&push.endpoint)
             .header("Authorization", &push.authorization)
             .header("TTL", KEPT_SECONDS)
-            .header("Urgency", "high")
-            // Pour un appareil éteint, le dernier remplace les autres.
-            .header("Topic", "news");
+            // Sans `Topic` : Google n'en laisse passer que vingt d'affilée par appareil, puis
+            // un toutes les trois minutes. Un appel arriverait trop tard.
+            .header("Urgency", "high");
         // Certaines erreurs contiennent l'adresse, qui n'a rien à faire dans le journal.
         let sent = request.send_empty().map_err(|error| match error {
             ureq::Error::Timeout(_) => "délai dépassé".to_owned(),

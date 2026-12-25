@@ -129,13 +129,14 @@ private fun time(call: CallNow): String {
 
 /** Un appel, de « Appeler » jusqu'à la fin, au-dessus de tout le reste. */
 @Composable
-fun CallScreen(session: Session, call: CallNow, conversation: Conversation) {
+fun CallScreen(session: Session, call: CallNow, conversation: Conversation, onFold: (() -> Unit)? = null) {
     val calls = session.calls
     val over = call.stage == Stage.OVER
     fun fold() {
         if (over) return calls.dismiss()
         calls.folded = true
         if (session.screens.last() != Screen.Conversation(conversation.id)) session.openConversation(conversation.id)
+        onFold?.invoke()
     }
     val whole = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false)
     // « Retour » ne raccroche pas.

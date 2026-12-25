@@ -92,8 +92,8 @@ pub(crate) struct Inside {
     online: AtomicBool,
     /// L'app est à l'écran.
     pub active: AtomicBool,
-    /// Réveillée app fermée, elle guette un court instant.
-    pub awake: AtomicBool,
+    /// Combien de réveils en cours : app fermée, elle guette un court instant.
+    pub awake: AtomicU64,
     /// Le numéro du dernier échange commencé avec le serveur.
     pub begun: AtomicU64,
     /// Et du dernier qui est allé au bout.
@@ -148,7 +148,7 @@ impl Engine {
                 listener,
                 online: AtomicBool::new(true),
                 active: AtomicBool::new(false),
-                awake: AtomicBool::new(false),
+                awake: AtomicU64::new(0),
                 begun: AtomicU64::new(0),
                 ended: watch::Sender::default(),
                 pause: Mutex::default(),
@@ -643,7 +643,9 @@ impl Inside {
 
     /// Il faut guetter les nouveautés : l'app est à l'écran, en appel, ou réveillée.
     fn follows(&self) -> bool {
-        self.active.load(Ordering::SeqCst) || self.awake.load(Ordering::SeqCst) || self.line.busy()
+        self.active.load(Ordering::SeqCst)
+            || self.awake.load(Ordering::SeqCst) > 0
+            || self.line.busy()
     }
 
     /// Attend une nouveauté. Rend `true` si un signal attend.

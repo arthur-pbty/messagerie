@@ -39,6 +39,7 @@ fun messageFor(code: String, asked: Asked = Asked.Other): Int = when (code) {
     }
     "session_revoked" -> R.string.error_session_revoked
     "expired" -> R.string.error_expired
+    "google" -> R.string.notify_failed
     "rate_limited" -> R.string.error_rate_limited
     "network" -> R.string.error_network
     "server" -> R.string.error_server

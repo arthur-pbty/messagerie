@@ -65,7 +65,7 @@ impl Inside {
     async fn wake(&self, patience: Duration) -> bool {
         let end = Instant::now() + patience;
         let mut ended = self.ended.subscribe();
-        self.awake.store(true, Ordering::SeqCst);
+        self.awake.fetch_add(1, Ordering::SeqCst);
         if !self.active.load(Ordering::SeqCst) {
             // Elles ont dormi avec le téléphone.
             self.pool.renew();
@@ -79,7 +79,7 @@ impl Inside {
         while done && !self.line.busy() && Instant::now() < ring {
             sleep(GLANCE).await;
         }
-        self.awake.store(false, Ordering::SeqCst);
+        self.awake.fetch_sub(1, Ordering::SeqCst);
         // L'attente en cours n'a plus lieu d'être.
         self.hurry();
         done

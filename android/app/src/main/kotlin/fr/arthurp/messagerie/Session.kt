@@ -10,9 +10,9 @@ import android.util.LruCache
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.error
@@ -24,7 +24,6 @@ import fr.arthurp.messagerie.engine.Contents
 import fr.arthurp.messagerie.engine.Conversation
 import fr.arthurp.messagerie.engine.Engine
 import fr.arthurp.messagerie.engine.Failure
-import java.io.File
 import fr.arthurp.messagerie.engine.Friendship
 import fr.arthurp.messagerie.engine.Invited
 import fr.arthurp.messagerie.engine.Listener
@@ -32,6 +31,7 @@ import fr.arthurp.messagerie.engine.News
 import fr.arthurp.messagerie.engine.Opened
 import fr.arthurp.messagerie.engine.Outgoing
 import fr.arthurp.messagerie.engine.Posted
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +42,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Un lien d'ami reçu. */
 sealed interface Invitation {
@@ -121,6 +122,8 @@ class Session(
     private var engine: Engine? = null
 
     val calls = Calls(context, this) { engine }
+    val alerts = Alerts(context, this, dir)
+    private val notices = Notices(context)
     private var failed = false
     private var active = false
     private val listeners = mutableSetOf<Ear>()
@@ -128,6 +131,9 @@ class Session(
     /** Déconnexion demandée ici : elle n'est pas une surprise. */
     private var departing = false
     private var linked: String? = null
+
+    /** Une discussion demandée avant l'ouverture. */
+    var wanted: String? = null
     private val told = mutableMapOf<String, Long>()
 
     fun open() {
@@ -199,8 +205,11 @@ class Session(
         val secret = linked
         invitation = kept?.let { Invitation.Open(it) }
         if ((account == null) != (screens.first() == Screen.Welcome)) home()
+        wanted?.let { if (account != null) openConversation(it) }
+        wanted = null
         stage = Stage.Ready
         forgetGone()
+        if (account != null) scope.launch { alerts.open() }
         if (secret != null) openLink(secret) else if (kept != null) reopen(kept)
     }
 
@@ -244,7 +253,22 @@ class Session(
     fun setActive(active: Boolean) {
         this.active = active
         calls.visible = active
+        if (active) {
+            notices.seen()
+            alerts.look()
+        }
         engine?.setActive(active)
+    }
+
+    /** Google nous a réveillés. `patience` : le temps qu'Android laisse, en millisecondes. */
+    suspend fun woken(patience: Long) {
+        if (active) return
+        val done = withTimeoutOrNull(patience) {
+            // L'app vient peut-être de démarrer pour cela.
+            while (stage == Stage.Opening) delay(GLANCE)
+            account == null || engine?.wake((patience - OPENING).toULong()) == true
+        }
+        if (done != true && account != null && alerts.wanted && !active) notices.vague()
     }
 
     fun networkChanged() {
@@ -289,6 +313,8 @@ class Session(
             if (before != null && news.account == null) left()
         }
         listeners.toList().forEach { it.heard(news) }
+        // Ce que le moteur dit en s'ouvrant n'est pas nouveau.
+        notices.heard(news, telling = stage == Stage.Ready && !active && alerts.wanted)
         if (stage == Stage.Ready) forgetGone()
     }
 
@@ -300,6 +326,7 @@ class Session(
     }
 
     private fun entered() {
+        scope.launch { alerts.open() }
         val open = invitation is Invitation.Open
         home()
         if (open) {
@@ -309,6 +336,8 @@ class Session(
     }
 
     private fun left() {
+        scope.launch { alerts.forget() }
+        notices.seen()
         silence()
         pictures.evictAll()
         drafts.clear()
@@ -504,6 +533,10 @@ class Session(
 
         /** Moins que ce temps : tant qu'on écrit, l'ami le voit sans interruption. */
         const val TOLD_EVERY = 4_000L
+        const val GLANCE = 50L
+
+        /** Le temps de démarrer, gardé sur celui du réveil. */
+        const val OPENING = 1_500L
     }
 }
 

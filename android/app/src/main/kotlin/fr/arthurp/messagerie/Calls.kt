@@ -65,6 +65,18 @@ class Calls(private val context: Context, private val session: Session, private 
     /** Un appel occupe la ligne, même s'il ne fait que sonner. */
     val busy: Boolean get() = now?.let { it.stage != Stage.OVER } ?: false
 
+    /** À montrer à côté de l'heure : hors de l'app, ça sonne. */
+    val rings: Boolean get() = now?.stage == Stage.RINGING && !visible && session.alerts.allowed
+
+    /** La personne ne veut plus entendre la sonnerie de cet appel. */
+    fun hush() {
+        if (now?.stage != Stage.RINGING) return
+        hushed = now?.id
+        tune()
+    }
+
+    private var hushed: String? = null
+
     /** Nous parlons, ou nous attendons que l'ami réponde. */
     val running: Boolean get() = busy && now?.stage != Stage.RINGING && allowed(Manifest.permission.RECORD_AUDIO)
 
@@ -102,24 +114,25 @@ class Calls(private val context: Context, private val session: Session, private 
             if (call != null) session.silence()
         }
         val stage = call?.stage
-        tune()
         if (call != null && busy && stage != Stage.RINGING) {
             sound.follow(filmed = call.video || call.camera, images = call.camera || call.friendCamera)
         } else sound.stop()
         serve()
+        tune()
     }
 
     /** L'app est à l'écran, ou non. */
     var visible = false
         set(value) {
             field = value
+            serve()
             tune()
         }
 
     private fun tune() = ring(
         when (now?.stage) {
-            // Hors de l'app, rien ne permettrait de la faire taire.
-            Stage.RINGING -> Tune.Incoming.takeIf { visible }
+            // Sans rien à l'écran, on ne pourrait pas la faire taire.
+            Stage.RINGING -> Tune.Incoming.takeIf { (visible || served != null) && hushed != now?.id }
             Stage.CALLING -> Tune.Outgoing
             else -> null
         },
@@ -133,15 +146,18 @@ class Calls(private val context: Context, private val session: Session, private 
 
     private fun serve() {
         val call = now
-        if (call == null || !running) {
+        // Dans l'app, un panneau suffit. Ailleurs, il faut une notification qui sonne.
+        if (call == null || !(running || rings)) {
             if (served != null) CallService.hide(context)
             served = null
             return
         }
         val shown = served
         served = call
-        if (shown == null || shown.camera != call.camera) CallService.show(context)
-        else if (shown.since != call.since) CallService.update(context, call, name)
+        val other = shown == null || shown.camera != call.camera || (shown.stage == Stage.RINGING) != rings
+        if (other) {
+            if (!CallService.show(context, call, name)) served = null
+        } else if (shown.since != call.since) CallService.update(context, call, name)
     }
 
     private fun allowed(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED

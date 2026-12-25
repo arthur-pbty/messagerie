@@ -88,6 +88,12 @@ class MainActivity : ComponentActivity() {
     private fun follow(intent: Intent) {
         if (intent.action == CALL) session.calls.folded = false
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (intent.action == OPEN) {
+            val id = intent.data?.schemeSpecificPart
+            if (id != null && session.account != null) session.openConversation(id)
+            else if (id != null) session.wanted = id
+            return
+        }
         if (intent.action != Intent.ACTION_VIEW) return
         invitationSecret(intent.dataString)?.let(session::openLink)
     }
@@ -122,6 +128,9 @@ class MainActivity : ComponentActivity() {
 
         /** Montrer l'appel en cours. */
         const val CALL = "fr.arthurp.messagerie.CALL"
+
+        /** Ouvrir une discussion, depuis sa notification. */
+        const val OPEN = "fr.arthurp.messagerie.OPEN"
     }
 }
 
@@ -182,7 +191,7 @@ fun Whole(session: Session) {
 
 /** L'appel en cours, s'il y en a un : sa ligne ici, ou son écran par-dessus tout. */
 @Composable
-private fun Calling(session: Session) {
+fun Calling(session: Session, onFold: (() -> Unit)? = null) {
     val calls = session.calls
     val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { calls.answered() }
     val asking = calls.asking
@@ -191,8 +200,8 @@ private fun Calling(session: Session) {
     val conversation = session.conversations.find { it.id == call.conversation } ?: return
     when {
         call.stage == Stage.RINGING -> Ringing(calls, call, conversation)
-        calls.folded -> CallBar(calls, call, conversation)
-        else -> CallScreen(session, call, conversation)
+        calls.folded && onFold == null -> CallBar(calls, call, conversation)
+        else -> CallScreen(session, call, conversation, onFold)
     }
 }
 

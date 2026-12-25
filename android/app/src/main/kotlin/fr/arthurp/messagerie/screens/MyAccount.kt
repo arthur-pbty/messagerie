@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
+import fr.arthurp.messagerie.Alerts
 import fr.arthurp.messagerie.R
 import fr.arthurp.messagerie.Screen
 import fr.arthurp.messagerie.Session
@@ -62,6 +63,9 @@ fun MyAccount(session: Session, account: Account) = Page(account.name, session::
         Soft(stringResource(R.string.id_use))
     }
     Section(R.string.account_devices) { Devices(session) }
+    if (session.alerts.state != Alerts.State.Silent) {
+        Section(R.string.notify_title) { AlertsChoice(session.alerts, offer = false) }
+    }
     Section(R.string.privacy) { Privacy(session) }
     Section(R.string.account_secrets) {
         TextLink(stringResource(R.string.recover_title_change), { session.go(Screen.Recover) })
