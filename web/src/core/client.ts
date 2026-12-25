@@ -83,7 +83,7 @@ function client(connection: Connection): Client {
     keepCall: (kept) => connection.call('keepCall', kept),
     storageUse: () => connection.call('storageUse'),
     pushKey: () => connection.call('pushKey'),
-    subscribe: (endpoint) => connection.call('subscribe', endpoint),
+    subscribe: (endpoint, auth) => connection.call('subscribe', endpoint, auth),
     unsubscribe: () => connection.call('unsubscribe'),
     onNews: (callback) => connection.onNews(callback),
     onStopped: (callback) => connection.onStopped(callback),

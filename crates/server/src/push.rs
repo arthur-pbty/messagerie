@@ -4,7 +4,10 @@
 use std::{sync::Arc, time::Duration};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use messagerie_proto::{AccountId, ConversationId, DeviceId, api::ErrorCode};
+use messagerie_proto::{
+    AccountId, ConversationId, DeviceId,
+    api::{ErrorCode, Subscription},
+};
 use p256::ecdsa::{Signature, SigningKey, signature::Signer};
 use rand::rngs::OsRng;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -22,6 +25,7 @@ use crate::{
 const SERVICES: [&str; 2] = ["fcm.googleapis.com", "updates.push.services.mozilla.com"];
 const SERVICE_FAMILIES: [&str; 2] = [".push.apple.com", ".notify.windows.com"];
 const LONGEST_ENDPOINT: usize = 2_048;
+const LONGEST_AUTH: usize = 64;
 
 /// Comme la sonnerie des apps.
 const RING_SECONDS: i64 = 45;
@@ -196,14 +200,21 @@ fn host(endpoint: &str) -> Option<&str> {
 
 /// À la place du précédent de cet appareil, ou du compte qui se servait avant de ce
 /// navigateur.
-pub fn subscribe(db: &Connection, device: &DeviceId, endpoint: &str) -> Result<(), ApiError> {
-    host(endpoint).ok_or(ErrorCode::InvalidRequest)?;
-    let sql = "SELECT EXISTS (SELECT 1 FROM subscriptions WHERE device_id = ?1 AND endpoint = ?2)";
-    if db.query_row(sql, params![device.as_bytes(), endpoint], |row| row.get(0))? {
+pub fn subscribe(
+    db: &Connection,
+    device: &DeviceId,
+    Subscription { endpoint, auth }: &Subscription,
+) -> Result<(), ApiError> {
+    if host(endpoint).is_none() || auth.is_empty() || auth.len() > LONGEST_AUTH {
+        return Err(ErrorCode::InvalidRequest.into());
+    }
+    let sql = "SELECT EXISTS (SELECT 1 FROM subscriptions WHERE device_id = ?1 AND endpoint = ?2 AND auth = ?3)";
+    if db.query_row(sql, params![device.as_bytes(), endpoint, auth], |row| row.get(0))? {
         return Ok(());
     }
-    let sql = "INSERT OR REPLACE INTO subscriptions (device_id, endpoint) VALUES (?1, ?2)";
-    db.execute(sql, params![device.as_bytes(), endpoint])?;
+    let sql =
+        "INSERT OR REPLACE INTO subscriptions (device_id, endpoint, auth) VALUES (?1, ?2, ?3)";
+    db.execute(sql, params![device.as_bytes(), endpoint, auth])?;
     Ok(())
 }
 
@@ -213,9 +224,13 @@ pub fn unsubscribe(db: &Connection, device: &DeviceId) -> rusqlite::Result<()> {
 }
 
 /// `true` si l'appareil a été réveillé pour un appel qui sonne encore.
-pub fn is_call(db: &Connection, endpoint: &str, now: i64) -> Result<bool, ApiError> {
-    let sql = "SELECT call_until > ?2 FROM subscriptions WHERE endpoint = ?1";
-    let call = db.query_row(sql, params![endpoint, now], |row| row.get(0));
+pub fn is_call(
+    db: &Connection,
+    Subscription { endpoint, auth }: &Subscription,
+    now: i64,
+) -> Result<bool, ApiError> {
+    let sql = "SELECT call_until > ?3 FROM subscriptions WHERE endpoint = ?1 AND auth = ?2";
+    let call = db.query_row(sql, params![endpoint, auth, now], |row| row.get(0));
     Ok(call.optional()?.ok_or(ErrorCode::NotFound)?)
 }
 

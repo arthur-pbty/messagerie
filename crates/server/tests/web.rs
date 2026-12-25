@@ -9,7 +9,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{HeaderMap, Method, Request, StatusCode, header},
 };
-use messagerie_server::{Config, Https, SystemClock, app};
+use messagerie_server::{Config, Https, Proxy, SystemClock, app};
 use support::{Journal, TestServer, code};
 use tower::ServiceExt;
 
@@ -59,6 +59,7 @@ async fn every_response_has_the_security_headers() {
              form-action 'none'; frame-ancestors 'none'",
         ),
         ("referrer-policy", "no-referrer"),
+        ("strict-transport-security", "max-age=31536000"),
         ("x-content-type-options", "nosniff"),
         ("cross-origin-opener-policy", "same-origin"),
         ("cross-origin-embedder-policy", "require-corp"),
@@ -196,8 +197,9 @@ fn a_folder_without_the_site_is_refused_at_startup() {
         data_dir: data.path().to_owned(),
         listen: "127.0.0.1:0".parse().unwrap(),
         web_dir: Some(data.path().join("oubli")),
-        trust_proxy: false,
+        proxy: Proxy::None,
         account_bytes: 0,
+        reserve_bytes: 0,
         relay: None,
         site: None,
     };

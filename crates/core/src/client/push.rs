@@ -17,9 +17,10 @@ impl<T: Transport, S: Storage> Client<T, S> {
     }
 
     /// Réveille cet appareil à cette adresse, à la place de la précédente.
-    pub async fn subscribe(&mut self, endpoint: String) -> Result<(), Error> {
+    pub async fn subscribe(&mut self, endpoint: String, auth: String) -> Result<(), Error> {
         let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
-        let done = session(&self.transport, state).post(PATH, &Subscription { endpoint }).await;
+        let done =
+            session(&self.transport, state).post(PATH, &Subscription { endpoint, auth }).await;
         self.forget_if_revoked(done.map_err(Error::from)).await
     }
 

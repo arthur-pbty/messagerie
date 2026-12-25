@@ -91,8 +91,8 @@ export class Notify {
       subscription = null;
     }
     subscription ??= await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
-    const { endpoint } = subscription;
-    await this.#ask((client) => client.subscribe(endpoint));
+    const { endpoint, keys } = subscription.toJSON();
+    await this.#ask((client) => client.subscribe(endpoint!, keys!.auth!));
   }
 
   async #drop(): Promise<void> {

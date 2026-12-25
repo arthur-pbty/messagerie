@@ -201,20 +201,46 @@ async fn numbers_do_not_come_back_after_a_restart() {
 }
 
 #[tokio::test]
-async fn relay_access_lasts_a_day_and_names_nobody() {
+async fn relay_access_is_the_same_all_day_and_names_nobody() {
     let urls = ["turn:relais.example:3478", "turns:relais.example:5349?transport=tcp"];
     let server = TestServer::with_relay(&urls, "secret");
-    let lea = Device::new_account(&server).await;
+    let (lea, zoe, _) = friends(&server).await;
     let first = lea.get("/v1/relay").await.unwrap();
     assert_eq!(first["urls"], json!(urls));
     let username = first["username"].as_str().unwrap();
     let (until, name) = username.split_once(':').unwrap();
-    assert_eq!(until, (1_800_000_000 + 24 * 3_600).to_string());
+    let left = until.parse::<i64>().unwrap() - 1_800_000_000;
+    assert!((24 * 3_600..=48 * 3_600).contains(&left), "{left}");
     assert_eq!(name.len(), 32);
     assert!(!first.to_string().contains("\"secret\""));
-    let second = lea.get("/v1/relay").await.unwrap();
-    assert_ne!(first["username"], second["username"]);
-    assert_ne!(first["credential"], second["credential"]);
+    // Le relais compte par nom : en redemander un ne donne pas plus de place.
+    assert_eq!(lea.get("/v1/relay").await.unwrap(), first);
+    assert_eq!(lea.second(&server).await.get("/v1/relay").await.unwrap(), first);
+    let hers = zoe.get("/v1/relay").await.unwrap();
+    assert_ne!(hers["username"], first["username"]);
+    server.clock.advance(24 * 3_600);
+    let tomorrow = lea.get("/v1/relay").await.unwrap();
+    assert_ne!(tomorrow["username"].as_str().unwrap().split_once(':').unwrap().1, name);
+}
+
+#[tokio::test]
+async fn a_stranger_without_friends_gets_no_relay() {
+    let server = TestServer::with_relay(&["turn:relais.example:3478"], "secret");
+    let stranger = Device::new_account(&server).await;
+    assert_eq!(stranger.get("/v1/relay").await.unwrap()["urls"], json!([]));
+}
+
+#[tokio::test]
+async fn a_device_cannot_pile_up_waits() {
+    let server = TestServer::start();
+    let lea = Device::new_account(&server).await;
+    let version = lea.get("/v1/changes?since=0").await.unwrap()["version"].clone();
+    let path = format!("/v1/wait?since={version}");
+    let wait =
+        || async { tokio::time::timeout(Duration::from_secs(2), lea.get(&path)).await.is_ok() };
+    let (a, b, c, d, e) = tokio::join!(wait(), wait(), wait(), wait(), wait());
+    let left = [a, b, c, d, e].into_iter().filter(|left| *left).count();
+    assert_eq!(left, 1, "la plus ancienne laisse sa place, les autres attendent");
 }
 
 #[tokio::test]

@@ -43,7 +43,7 @@ pub async fn list(
 }
 
 /// Répond dès que la version n'est plus `since`, qu'un signal d'appel suit `heard`,
-/// ou au bout de `LONGEST_WAIT`.
+/// au bout de `LONGEST_WAIT`, ou quand trop d'autres attendent pour cet appareil.
 pub async fn wait(
     session: Session,
     State(app): State<AppState>,
@@ -51,6 +51,8 @@ pub async fn wait(
 ) -> Result<Json<Latest>, ApiError> {
     let (mut writes, mut arrivals) = (app.db.writes(), app.signals.arrivals());
     let device_id = session.device_id;
+    let mut replaced = app.waits.enter(device_id);
+    let mut leaving = false;
     // Une app d'avant les appels ne les attend pas.
     let heard = heard.unwrap_or(u64::MAX);
     let mut too_long = pin!(sleep(LONGEST_WAIT));
@@ -61,13 +63,14 @@ pub async fn wait(
         });
         let version = app.shown_version(version.await?);
         let signal = app.signals.latest(&session, heard, app.now());
-        if version != since || signal != heard || too_long.is_elapsed() {
+        if version != since || signal != heard || leaving || too_long.is_elapsed() {
             return Ok(Json(Latest { version, signal }));
         }
         tokio::select! {
             Ok(()) = writes.changed() => {}
             Ok(()) = arrivals.changed() => {}
             () = &mut too_long => {}
+            _ = &mut replaced => leaving = true,
         }
     }
 }

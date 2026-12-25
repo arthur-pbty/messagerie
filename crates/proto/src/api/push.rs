@@ -9,11 +9,14 @@ pub struct PushKey {
     pub key: Option<String>,
 }
 
-/// L'adresse où réveiller cet appareil, chez Google, Mozilla, Apple ou Microsoft. Qui la
-/// connaît peut le réveiller, et rien d'autre.
+/// Un appareil à réveiller.
 #[derive(Serialize, Deserialize)]
 pub struct Subscription {
+    /// Une adresse chez Google, Mozilla, Apple ou Microsoft.
     pub endpoint: String,
+    /// Le secret `auth` de l'abonnement, en base64url. Le navigateur ne le donne pas au
+    /// service de notification, qui ne peut donc pas demander pourquoi il réveille.
+    pub auth: String,
 }
 
 /// Pourquoi l'appareil a été réveillé. Le service de notification ne le sait pas.

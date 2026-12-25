@@ -3,6 +3,7 @@
 CREATE TABLE subscriptions (
     device_id  BLOB PRIMARY KEY REFERENCES devices (id) ON DELETE CASCADE,
     endpoint   TEXT NOT NULL UNIQUE,
+    auth       TEXT NOT NULL,
     call_until INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 

@@ -37,10 +37,11 @@ async function warn() {
 /** Sans réponse, ce sera « Nouveau message ». */
 async function isCall() {
   const subscription = await worker.registration.pushManager.getSubscription();
+  const { endpoint, keys } = subscription?.toJSON() ?? {};
   const response = await fetch('/v1/push/why', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ endpoint: subscription?.endpoint }),
+    body: JSON.stringify({ endpoint, auth: keys?.auth }),
     signal: AbortSignal.timeout(5_000),
   });
   return response.ok && (await response.json()).call === true;

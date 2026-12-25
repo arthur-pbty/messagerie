@@ -266,7 +266,7 @@ export interface Client {
   /** De quoi s'abonner aux notifications. `null` si ce serveur ne prévient pas. */
   pushKey(): Promise<string | null>;
   /** Réveille cet appareil à cette adresse, à la place de la précédente. */
-  subscribe(endpoint: string): Promise<void>;
+  subscribe(endpoint: string, auth: string): Promise<void>;
   unsubscribe(): Promise<void>;
   /**
    * Nos messages programmés, par heure. À redemander quand leur nombre change, ou que

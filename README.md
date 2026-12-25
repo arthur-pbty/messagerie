@@ -15,7 +15,11 @@ Fait, dans le navigateur :
 - discussion : photos, vidéos, fichiers et vocaux, réactions, réponses,
   modification, suppression pour soi ou pour tous ;
 - messages programmés : ils partent à l'heure, même app fermée ;
-- appels audio et visio à deux, quand l'app est ouverte.
+- appels audio et visio à deux ;
+- « lu » et « écrit… », à activer si on veut ; messages éphémères ; durée pendant
+  laquelle le serveur garde les messages ;
+- notifications, même app fermée : elles disent s'il y a un message ou un appel, jamais
+  de qui.
 
 La suite est dans
 [la conception](docs/superpowers/specs/2026-12-22-messagerie-design.md), et ce qui
@@ -44,7 +48,9 @@ pour les tests.
 | `MESSAGERIE_ACCOUNT_BYTES` | place permise aux fichiers de chaque compte, en octets, 5 Gio par défaut |
 | `MESSAGERIE_RELAY` | adresses du relais d'appels, séparées par des virgules, comme `turn:relais.exemple.fr:3478` |
 | `MESSAGERIE_RELAY_SECRET` | le secret partagé avec le relais (`static-auth-secret` de coturn) |
-| `MESSAGERIE_TRUST_PROXY` | `oui` seulement derrière un proxy, qui donne alors l'adresse des visiteurs |
+| `MESSAGERIE_RESERVE_BYTES` | place que les fichiers laissent toujours libre sur le disque, en octets, 2 Gio par défaut |
+| `MESSAGERIE_SITE` | l'adresse du site, comme `https://messagerie.exemple.fr` ; sans elle, pas de notification |
+| `MESSAGERIE_TRUST_PROXY` | l'adresse IP du proxy, qui donne alors celle des visiteurs ; `oui` les croit tous |
 
 ```bash
 MESSAGERIE_DATA=data MESSAGERIE_WEB_DIR=web/dist target/release/messagerie-server
@@ -70,15 +76,19 @@ mobiles surtout, ne se joignent pas. Il ne transporte que du chiffré.
 
 Hors de `localhost`, le site ne marche qu'en HTTPS, avec un proxy devant.
 
-**Avec un proxy, il faut `MESSAGERIE_TRUST_PROXY=oui`.** Le serveur limite les
+**Avec un proxy, il faut son adresse dans `MESSAGERIE_TRUST_PROXY`.** Le serveur limite les
 essais de mot de passe par adresse. Sans ce réglage, tous les visiteurs ont
 l'adresse du proxy : quelques essais ratés de l'un bloqueraient tous les autres.
 Si le réglage semble oublié, le serveur l'écrit une fois dans son journal.
 
-Sans proxy, il ne faut pas l'activer : n'importe qui pourrait alors s'inventer une
-adresse à chaque essai. Le proxy doit écrire l'adresse du visiteur à la fin de
+Sans proxy, il ne faut pas ce réglage. Et `oui` ne va que si personne d'autre que le
+proxy ne peut joindre le serveur : n'importe qui pourrait sinon s'inventer une adresse à
+chaque essai. Le proxy doit écrire l'adresse du visiteur à la fin de
 `X-Forwarded-For`, comme le fait Caddy, et laisser 25 secondes au serveur pour
 répondre : les apps attendent ainsi les nouveaux messages.
+
+Les fichiers d'une vraie installation sont dans [`deploy`](deploy) : le service, ses
+réglages et ceux du relais d'appels.
 
 ## Où est quoi
 

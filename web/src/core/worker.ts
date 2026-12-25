@@ -196,7 +196,7 @@ const methods = {
   discard: (id: string, message: string): Promise<void> => core.discard(id, message),
   storageUse: async (): Answered<'storageUse'> => JSON.parse(await core.storageUse()),
   pushKey: async (): Promise<string | null> => (await core.pushKey()) ?? null,
-  subscribe: (endpoint: string): Promise<void> => core.subscribe(endpoint),
+  subscribe: (endpoint: string, auth: string): Promise<void> => core.subscribe(endpoint, auth),
   unsubscribe: (): Promise<void> => core.unsubscribe(),
 };
 

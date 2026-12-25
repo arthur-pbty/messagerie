@@ -12,7 +12,7 @@ use tower_http::services::{ServeDir, ServeFile};
 
 /// Même si quelqu'un réussissait à glisser du code dans une page, le navigateur
 /// refuserait de l'exécuter, ou d'envoyer quoi que ce soit ailleurs qu'ici.
-const SECURITY: [(HeaderName, HeaderValue); 7] = [
+const SECURITY: [(HeaderName, HeaderValue); 8] = [
     (
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
@@ -22,6 +22,8 @@ const SECURITY: [(HeaderName, HeaderValue); 7] = [
              form-action 'none'; frame-ancestors 'none'",
         ),
     ),
+    // Une fois venu, le navigateur ne repasse plus jamais par une adresse sans HTTPS.
+    (header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000")),
     (header::REFERRER_POLICY, HeaderValue::from_static("no-referrer")),
     (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
     (

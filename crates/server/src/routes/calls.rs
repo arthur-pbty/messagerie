@@ -52,6 +52,15 @@ pub async fn signals(
     Json(app.signals.after(&session, after, app.now()))
 }
 
-pub async fn relay(_: Session, State(app): State<AppState>) -> Json<Relay> {
-    Json(relay::access(app.relay.as_ref(), app.now()))
+/// Rien pour un compte sans ami : il n'a personne à appeler, et la connexion est celle
+/// d'une maison.
+pub async fn relay(session: Session, State(app): State<AppState>) -> Result<Json<Relay>, ApiError> {
+    let account = session.account_id;
+    let sql = "SELECT EXISTS (SELECT 1 FROM participants
+        WHERE account_id = ?1 AND status = 'friends')";
+    let friends = app
+        .db
+        .call(move |db| Ok(db.query_row(sql, [account.to_string()], |row| row.get::<_, bool>(0))?));
+    let settings = if friends.await? { app.relay.as_ref() } else { None };
+    Ok(Json(relay::access(settings, &account, app.now())))
 }

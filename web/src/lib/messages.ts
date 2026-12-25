@@ -61,7 +61,7 @@ export const text = {
   recover: {
     titleForgotten: 'Choisir un nouveau mot de passe',
     titleChange: 'Changer de mot de passe',
-    intro: 'Il te faut le code de secours noté à la création du compte. Il restera valable après.',
+    intro: 'Il te faut le code de secours noté à la création du compte. Il restera valable après. Tes autres appareils seront déconnectés.',
     id: 'Ton ID',
     code: 'Ton code de secours',
     codeHint: '24 caractères, par groupes de 4.',
@@ -69,7 +69,7 @@ export const text = {
     passwordHint: '10 caractères au moins. Quelques mots à la suite suffisent.',
     submit: 'Changer mon mot de passe',
     busy: 'Changement en cours…',
-    done: 'Ton mot de passe est changé.',
+    done: 'Ton mot de passe est changé, et tes autres appareils sont déconnectés.',
   },
 
   account: {

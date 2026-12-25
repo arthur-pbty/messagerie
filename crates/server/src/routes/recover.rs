@@ -92,6 +92,9 @@ pub async fn finish(
             |row| row.get(0),
         );
         let identity_key = identity_key.optional()?.ok_or(ErrorCode::Expired)?;
+        // Changer de mot de passe, c'est d'abord mettre quelqu'un dehors.
+        transaction
+            .execute("DELETE FROM devices WHERE account_id = ?1", [account_id.to_string()])?;
         let added = add_device(&transaction, &account_id, &identity_key, &device, now)?;
         transaction.commit()?;
         Ok(added)

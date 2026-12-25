@@ -54,7 +54,7 @@ async function canSubscribe(context: BrowserContext, endpoint: string): Promise<
       if (key === null) return null;
       const applicationServerKey = Uint8Array.from(JSON.parse(key)).buffer;
       return {
-        endpoint,
+        toJSON: () => ({ endpoint, keys: { auth: 'secret' } }),
         options: { applicationServerKey },
         unsubscribe: async () => (localStorage.removeItem(NAME), true),
       } as unknown as PushSubscription;
@@ -155,7 +155,8 @@ test("app fermée : dit si c'est un message ou un appel, et rien d'autre", async
   await expect(button(page, TURN_OFF)).toBeVisible();
   const [worker] = page.context().serviceWorkers();
   await worker!.evaluate((endpoint) => {
-    PushManager.prototype.getSubscription = async () => ({ endpoint }) as PushSubscription;
+    PushManager.prototype.getSubscription = async () => 
+      ({ toJSON: () => ({ endpoint, keys: { auth: 'secret' } }) }) as unknown as PushSubscription;
   }, endpoint);
 
   expect(await wake(page, worker!), "l'app est sous les yeux").toEqual([]);
@@ -164,7 +165,7 @@ test("app fermée : dit si c'est un message ou un appel, et rien d'autre", async
   expect(await wake(page, worker!)).toEqual([{ title: 'Nouveau message', tag: 'message' }]);
   let call = true;
   await page.context().route('**/v1/push/why', (route) => {
-    expect(route.request().postDataJSON()).toEqual({ endpoint });
+    expect(route.request().postDataJSON()).toEqual({ endpoint, auth: 'secret' });
     return route.fulfill({ json: { call } });
   });
   expect(await wake(page, worker!)).toContainEqual({ title: 'Appel entrant', tag: 'call' });

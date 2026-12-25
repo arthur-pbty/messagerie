@@ -17,6 +17,7 @@ use support::{
 const ZOE: &str = "https://fcm.googleapis.com/fcm/send/zoe";
 const LEA: &str = "https://updates.push.services.mozilla.com/wpush/v2/lea";
 const TABLET: &str = "https://web.push.apple.com/tablette";
+const AUTH: &str = "secret";
 const NOBODY: [&str; 0] = [];
 
 /// Les adresses où le serveur vient d'envoyer.
@@ -29,11 +30,15 @@ async fn woken(server: &TestServer) -> Vec<String> {
 
 /// Ce qu'apprend l'appareil en se réveillant.
 async fn why(server: &TestServer, endpoint: &str) -> (u16, Value) {
+    ask_why(server, endpoint, AUTH).await
+}
+
+async fn ask_why(server: &TestServer, endpoint: &str, auth: &str) -> (u16, Value) {
     let request = Request {
         method: Method::Post,
         path: "/v1/push/why".to_owned(),
         token: None,
-        body: json!({ "endpoint": endpoint }).to_string().into_bytes(),
+        body: json!({ "endpoint": endpoint, "auth": auth }).to_string().into_bytes(),
         binary: false,
     };
     let response = server.visitor("203.0.113.1").send(request).await.unwrap();
@@ -45,9 +50,9 @@ async fn a_message_wakes_every_device_of_the_friend_only() {
     let server = TestServer::with_push();
     let (mut lea, mut zoe, id) = friends(&server).await;
     let mut tablet = zoe.second(&server).await;
-    lea.app.subscribe(LEA.to_owned()).await.unwrap();
-    zoe.app.subscribe(ZOE.to_owned()).await.unwrap();
-    tablet.app.subscribe(TABLET.to_owned()).await.unwrap();
+    lea.app.subscribe(LEA.to_owned(), AUTH.to_owned()).await.unwrap();
+    zoe.app.subscribe(ZOE.to_owned(), AUTH.to_owned()).await.unwrap();
+    tablet.app.subscribe(TABLET.to_owned(), AUTH.to_owned()).await.unwrap();
     assert_eq!(woken(&server).await, NOBODY);
 
     lea.send(&id, "coucou").await;
@@ -76,7 +81,7 @@ async fn a_message_wakes_every_device_of_the_friend_only() {
 async fn a_scheduled_message_wakes_when_it_leaves() {
     let server = TestServer::with_push();
     let (mut lea, mut zoe, id) = friends(&server).await;
-    zoe.app.subscribe(ZOE.to_owned()).await.unwrap();
+    zoe.app.subscribe(ZOE.to_owned(), AUTH.to_owned()).await.unwrap();
     let draft = Draft { at: Some(1_800_000_060), .."plus tard".into() };
     lea.app.compose(&id, draft).await.unwrap();
     lea.sync().await.unwrap();
@@ -90,12 +95,14 @@ async fn a_scheduled_message_wakes_when_it_leaves() {
 async fn a_call_says_so_only_to_the_device_and_while_it_rings() {
     let server = TestServer::with_push();
     let (mut lea, mut zoe, id) = friends(&server).await;
-    zoe.app.subscribe(ZOE.to_owned()).await.unwrap();
+    zoe.app.subscribe(ZOE.to_owned(), AUTH.to_owned()).await.unwrap();
     let call = MessageId::random();
     let ring = CallSignal::Ring { video: false, sdp: "sdp".to_owned(), at: 5 };
     lea.app.signal(&id, &call, ring.clone()).await.unwrap();
     assert_eq!(woken(&server).await, [ZOE]);
     assert_eq!(why(&server, ZOE).await, (200, json!({ "call": true })));
+    // Le service de notification connaît l'adresse, mais pas le secret.
+    assert_eq!(ask_why(&server, ZOE, "autre").await.0, 404);
     server.clock.advance(45);
     assert_eq!(why(&server, ZOE).await, (200, json!({ "call": false })));
 
@@ -115,7 +122,7 @@ async fn every_push_proves_where_it_comes_from() {
     let mut server = TestServer::with_push();
     let (mut lea, mut zoe, id) = friends(&server).await;
     let key = zoe.app.push_key().await.unwrap().unwrap();
-    zoe.app.subscribe(ZOE.to_owned()).await.unwrap();
+    zoe.app.subscribe(ZOE.to_owned(), AUTH.to_owned()).await.unwrap();
     server.restart();
     for phone in [&lea, &zoe] {
         phone.link.connect(server.visitor("203.0.113.1"));
@@ -148,7 +155,7 @@ async fn every_push_proves_where_it_comes_from() {
 async fn a_dead_subscription_is_forgotten_and_a_failure_is_not() {
     let server = TestServer::with_push();
     let (mut lea, mut zoe, id) = friends(&server).await;
-    zoe.app.subscribe(ZOE.to_owned()).await.unwrap();
+    zoe.app.subscribe(ZOE.to_owned(), AUTH.to_owned()).await.unwrap();
     for (status, still) in [(500, true), (0, true), (410, false)] {
         server.courier.answer(status);
         lea.send(&id, "coucou").await;
@@ -163,20 +170,20 @@ async fn a_dead_subscription_is_forgotten_and_a_failure_is_not() {
 async fn leaving_stops_the_notifications() {
     let server = TestServer::with_push();
     let (mut lea, mut zoe, id) = friends(&server).await;
-    zoe.app.subscribe(ZOE.to_owned()).await.unwrap();
+    zoe.app.subscribe(ZOE.to_owned(), AUTH.to_owned()).await.unwrap();
     zoe.app.unsubscribe().await.unwrap();
     lea.send(&id, "un").await;
     assert_eq!(woken(&server).await, NOBODY);
 
     let mut tablet = zoe.second(&server).await;
-    tablet.app.subscribe(TABLET.to_owned()).await.unwrap();
+    tablet.app.subscribe(TABLET.to_owned(), AUTH.to_owned()).await.unwrap();
     tablet.app.logout().await.unwrap();
     lea.send(&id, "deux").await;
     assert_eq!(woken(&server).await, NOBODY);
 
     // Le même navigateur change de compte.
-    zoe.app.subscribe(ZOE.to_owned()).await.unwrap();
-    lea.app.subscribe(ZOE.to_owned()).await.unwrap();
+    zoe.app.subscribe(ZOE.to_owned(), AUTH.to_owned()).await.unwrap();
+    lea.app.subscribe(ZOE.to_owned(), AUTH.to_owned()).await.unwrap();
     lea.send(&id, "trois").await;
     assert_eq!(woken(&server).await, NOBODY, "Zoé n'y est plus");
     zoe.send(&id, "quatre").await;
@@ -188,7 +195,12 @@ async fn a_strange_address_is_refused_and_a_silent_server_says_so() {
     let server = TestServer::with_push();
     let mut zoe = Phone::new_account(&server, "Zoé").await;
     let strange = "https://10.0.0.1/".to_owned();
-    assert!(zoe.app.subscribe(strange).await.is_err_and(|error| error != Error::SessionRevoked));
+    assert!(
+        zoe.app
+            .subscribe(strange, AUTH.to_owned())
+            .await
+            .is_err_and(|error| error != Error::SessionRevoked)
+    );
     assert_eq!(why(&server, ZOE).await.0, 404);
 
     let silent = TestServer::start();

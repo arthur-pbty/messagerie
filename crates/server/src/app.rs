@@ -4,6 +4,7 @@ use std::{
     net::{IpAddr, SocketAddr},
     num::NonZeroU32,
     ops::Deref,
+    path::PathBuf,
     sync::{Arc, Once},
 };
 
@@ -27,7 +28,7 @@ use serde::Serialize;
 
 use crate::{
     Clock, Config, cleanup,
-    config::RelaySettings,
+    config::{Proxy, RelaySettings},
     db::Db,
     error::{ApiError, StartError},
     expire,
@@ -43,6 +44,7 @@ use crate::{
     },
     scheduled,
     signals::Mailboxes,
+    waits::Waits,
     web,
 };
 
@@ -174,12 +176,15 @@ pub struct Shared {
     pub(crate) signals: Mailboxes,
     pub(crate) relay: Option<RelaySettings>,
     pub(crate) pushes: Pushes,
+    pub(crate) waits: Waits,
     clock: Arc<dyn Clock>,
     /// Tiré au hasard à chaque démarrage. Voir `shown_version`.
     run: NonZeroU32,
-    trust_proxy: bool,
+    proxy: Proxy,
     /// La place que les fichiers d'un compte peuvent prendre.
     pub(crate) account_bytes: u64,
+    pub(crate) data_dir: PathBuf,
+    reserve_bytes: u64,
     /// Le réglage semble oublié, et le journal l'a déjà dit.
     proxy_reported: Once,
 }
@@ -204,10 +209,13 @@ impl AppState {
             signals: Mailboxes::new(clock.now()),
             relay: config.relay.clone(),
             pushes,
+            waits: Waits::default(),
             clock,
             run: OsRng.r#gen(),
-            trust_proxy: config.trust_proxy,
+            proxy: config.proxy,
             account_bytes: config.account_bytes,
+            data_dir: config.data_dir.clone(),
+            reserve_bytes: config.reserve_bytes,
             proxy_reported: Once::new(),
         })))
     }
@@ -224,6 +232,20 @@ impl Deref for AppState {
 impl Shared {
     pub(crate) fn now(&self) -> i64 {
         self.clock.now()
+    }
+
+    /// Refuse un fichier de cette taille si le disque du serveur est presque plein.
+    pub(crate) fn has_room_for(&self, size: u64) -> Result<(), ApiError> {
+        let disk = rustix::fs::statvfs(&self.data_dir).map_err(|error| {
+            tracing::error!(%error, "place libre inconnue");
+            ErrorCode::Internal
+        })?;
+        let free = disk.f_bavail.saturating_mul(disk.f_frsize);
+        if free < self.reserve_bytes.saturating_add(size) {
+            tracing::error!(free, "le disque est presque plein : fichier refusé");
+            return Err(ErrorCode::StorageFull.into());
+        }
+        Ok(())
     }
 
     /// Les versions telles que les apps les connaissent ne valent que jusqu'au
@@ -281,10 +303,15 @@ impl FromRequestParts<AppState> for ClientIp {
             .await
             .map_err(|_| ErrorCode::Internal)?;
         let forwarded = last_forwarded(&parts.headers);
-        if app.trust_proxy {
+        let believed = match app.proxy {
+            Proxy::None => false,
+            Proxy::Anyone => true,
+            Proxy::At(proxy) => peer.ip().to_canonical() == proxy.to_canonical(),
+        };
+        if believed {
             return Ok(Self(forwarded.unwrap_or(peer.ip())));
         }
-        if forwarded.is_some() {
+        if forwarded.is_some() && app.proxy == Proxy::None {
             app.proxy_reported.call_once(|| {
                 tracing::warn!(
                     "un proxy semble placé devant le serveur : sans MESSAGERIE_TRUST_PROXY=oui, \
