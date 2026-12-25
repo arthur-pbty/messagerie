@@ -6,6 +6,7 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsActions
@@ -360,6 +361,12 @@ class Phone : ExternalResource() {
         } finally {
             shell("settings put system font_scale 1.0")
         }
+    }
+
+    /** Ce que répond le téléphone. */
+    fun told(command: String): String {
+        val answer = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(answer).bufferedReader().use { it.readText() }
     }
 
     fun shell(command: String) {

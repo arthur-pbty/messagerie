@@ -27,15 +27,12 @@ class WakeReceiver : BroadcastReceiver() {
         awake.acquire(LONGEST)
         val answers = isOrderedBroadcast
         val pending = goAsync()
-        session.scope.launch {
-            try {
-                session.woken(patience, urgent)
-            } finally {
-                // Google attend cette réponse pour savoir le réveil reçu.
-                if (answers) pending.resultCode = Activity.RESULT_OK
-                pending.finish()
-                if (awake.isHeld) awake.release()
-            }
+        val _ = session.scope.launch { session.woken(patience, urgent) }.invokeOnCompletion {
+            // Même si l'app se ferme à cet instant : sans réponse, Android dit qu'elle est bloquée.
+            // Google aussi l'attend, pour savoir le réveil reçu.
+            if (answers) pending.resultCode = Activity.RESULT_OK
+            pending.finish()
+            if (awake.isHeld) awake.release()
         }
     }
 }

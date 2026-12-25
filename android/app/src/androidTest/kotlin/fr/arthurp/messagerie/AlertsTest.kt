@@ -86,6 +86,20 @@ class AlertsTest {
         phone.away("les siens seulement", { texts() }) { texts() == listOf("Tu viens ?", "Super") }
     }
 
+    /** Sans réponse au bout de dix secondes, Android dit que l'app ne répond plus. */
+    @Test
+    fun a_wake_is_answered_even_while_the_app_closes() {
+        val tom = warned()
+        val before = stuck()
+        phone.reborn {
+            tom.send("Tu es là ?")
+            Thread.sleep(16_000)
+        }
+        assertEquals(before, stuck())
+    }
+
+    private fun stuck(): Int = phone.told("dumpsys dropbox data_app_anr").lines().count { "data_app_anr (" in it }
+
     @Test
     fun a_vanishing_message_rings_only_once() {
         val tom = warned()

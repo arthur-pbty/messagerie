@@ -5,7 +5,7 @@
 **But :** l'app Android prévient d'un message et sonne pour un appel, même fermée ou
 téléphone verrouillé.
 
-**Comment :** le serveur ne change pas. L'app s'abonne chez Google comme un navigateur,
+**Comment :** L'app s'abonne chez Google comme un navigateur,
 avec la clé de notre serveur : ni compte Firebase, ni bibliothèque de Google. Le réveil est
 vide. L'app ouvre alors son moteur quelques secondes, reçoit et déchiffre elle-même, puis
 prévient.
@@ -27,11 +27,11 @@ prévient.
 - Google absent du téléphone : le dire, ne rien casser.
 
 ## Tâches
-- [ ] 1. Moteur : `wake(patience)`, `push_key()`, `subscribe(endpoint)`, `unsubscribe()`,
+- [x] 1. Moteur : `wake(patience)`, `push_key()`, `subscribe(endpoint)`, `unsubscribe()`,
   essayés contre le vrai serveur (message, appel, sans réseau).
-- [ ] 2. L'abonnement (`Push.kt`), le réveil, l'accord de la personne : offre sur l'accueil,
+- [x] 2. L'abonnement (`Push.kt`), le réveil, l'accord de la personne : offre sur l'accueil,
   réglage dans « Mon compte ».
-- [ ] 3. Les notifications de messages (`Notices.kt`).
-- [ ] 4. L'appel entrant : service, sonnerie, écran au-dessus du verrou (`CallActivity`).
-- [ ] 5. Un vrai aller-retour par Google sur l'émulateur ; relecture ; essais ; décisions ;
+- [x] 3. Les notifications de messages (`Notices.kt`).
+- [x] 4. L'appel entrant : service, sonnerie, écran au-dessus du verrou (`CallActivity`).
+- [x] 5. Un vrai aller-retour par Google sur l'émulateur ; relecture ; essais ; décisions ;
   fusion locale.
