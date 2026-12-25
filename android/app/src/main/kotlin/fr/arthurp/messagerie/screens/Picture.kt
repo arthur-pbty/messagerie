@@ -68,7 +68,7 @@ import fr.arthurp.messagerie.ui.colors
 import kotlinx.coroutines.cancel
 
 /** Au-delà, la personne décide. */
-private const val LARGEST_UNASKED = 10L * 1024 * 1024
+const val LARGEST_UNASKED = 10L * 1024 * 1024
 private val Widest = 300.dp
 private val Tallest = 340.dp
 private val Narrowest = 112.dp

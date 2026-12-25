@@ -119,7 +119,6 @@ fun Composer(
     }
     var menu by remember { mutableStateOf(false) }
     var scheduling by remember { mutableStateOf(false) }
-    var preparing by remember { mutableStateOf(false) }
     val resolver = LocalContext.current.contentResolver
 
     fun choose(files: List<Uri>, asIs: Boolean) {
@@ -152,30 +151,40 @@ fun Composer(
      * pourquoi c'est impossible, ou rien.
      */
     suspend fun sendFiles(at: Long?): String? {
-        if (preparing) return null
-        val written = writing.text.text.trim().toString()
-        if (written.codePointCount(0, written.length) > LONGEST) return told("invalid_message")
+        if (writing.leaving) return resources.getString(R.string.files_preparing)
         val files = writing.chosen
         val warned = files.filter { it.ready?.unreadable == true }
-        preparing = true
+        writing.leaving = true
         val ready = try {
             files.map { it.wait() }
         } finally {
-            preparing = false
+            writing.leaving = false
         }
-        // Entre-temps, un fichier refusé ou retiré : la personne décide à nouveau.
-        if (writing.chosen != files || ready.any { it == null }) return null
-        // Elle n'a pas pu lire l'avertissement avant de toucher « Envoyer ».
-        if (files.any { it.ready?.unreadable == true && it !in warned }) return null
-        val alone = ready.size == 1
-        val posts = ready.mapIndexed { place, one ->
-            Post(if (alone) written else "", one!!.file, writing.replyTo.takeIf { place == 0 }, at)
-        } + listOfNotNull(Post(written, null, null, at).takeIf { !alone && written.isNotEmpty() })
-        val error = session.attempt { post(id, posts) }
-        if (error != null) return told(error)
+        // Entre-temps, un fichier refusé ou retiré : la personne décide à nouveau. Ou elle
+        // n'a pas pu lire l'avertissement avant de toucher « Envoyer ».
+        val changed = writing.chosen != files || ready.any { it == null }
+        if (changed || files.any { it.ready?.unreadable == true && it !in warned }) {
+            return files.firstNotNullOfOrNull { told(it.failure) } ?: resources.getString(R.string.files_changed)
+        }
+        // Lu seulement maintenant : elle a pu écrire pendant la préparation.
+        val written = writing.text.text.trim().toString()
+        if (written.codePointCount(0, written.length) > LONGEST) return told("invalid_message")
+        val replyTo = writing.replyTo
         writing.chosen = emptyList()
         writing.text.clearText()
         writing.replyTo = null
+        val alone = ready.size == 1
+        val posts = ready.mapIndexed { place, one ->
+            Post(if (alone) written else "", one!!.file, replyTo.takeIf { place == 0 }, at)
+        } + listOfNotNull(Post(written, null, null, at).takeIf { !alone && written.isNotEmpty() })
+        val error = session.attempt { post(id, posts) }
+        if (error != null) {
+            // Rien n'est parti : tout revient, devant la suite.
+            writing.chosen = files + writing.chosen
+            writing.giveBack(written)
+            writing.replyTo = writing.replyTo ?: replyTo
+            return told(error)
+        }
         session.sent(id)
         return null
     }
@@ -296,7 +305,7 @@ fun Composer(
                 { if (editing == null) send() else save(editing) },
                 look = Look.Primary,
                 small = true,
-                enabled = if (editing == null) !writing.isEmpty && !preparing else text.text.isNotBlank(),
+                enabled = if (editing == null) !writing.isEmpty && !writing.leaving else text.text.isNotBlank(),
             )
         }
     }

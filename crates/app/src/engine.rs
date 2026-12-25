@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use messagerie_core::{CallSignal, Changed, Client, Error, RecoveryCode, Update};
+use messagerie_core::{Body, CallSignal, Changed, Client, Error, RecoveryCode, Update};
 use messagerie_proto::{ConversationId, MessageId};
 use tokio::{
     pin,
@@ -372,7 +372,9 @@ impl Engine {
         let inside = self.0.clone();
         finish(async move {
             let (id, refused) = (conversation(&id)?, message(&refused)?);
-            soon!(&inside, core => core.discard(&id, &refused))
+            soon!(&inside, core => core.discard(&id, &refused))?;
+            inside.release(&id.to_string(), Some(&refused.to_string()));
+            Ok(())
         })
         .await
     }
@@ -497,9 +499,17 @@ impl Inside {
             self.listener.leaving(Vec::new(), None);
             return;
         }
-        let left = before.conversations.iter().map(|one| &one.id);
         let here: BTreeSet<_> = now.conversations.iter().map(|one| &one.id).collect();
-        left.filter(|id| !here.contains(id)).for_each(|id| self.release(id, None));
+        let gone: BTreeSet<_> = before
+            .conversations
+            .iter()
+            .filter(|one| !here.contains(&one.id))
+            .map(|one| one.id.clone())
+            .collect();
+        if !gone.is_empty() {
+            gone.iter().for_each(|id| self.release(id, None));
+            self.abandon(&gone);
+        }
     }
 
     /// Les demandes qui se font à côté du noyau.
@@ -544,7 +554,7 @@ impl Inside {
         while let Some(id) = stale.first().copied() {
             let mut core = self.core.lock().await;
             self.cutter.allow();
-            let done = core.messages(&id, None).await;
+            let done = self.reread(&mut core, &id).await;
             let cut = self.cutter.forbid();
             match done {
                 Err(Error::Network) if cut => continue,
@@ -553,6 +563,25 @@ impl Inside {
                 _ => stale.remove(&id),
             };
             self.publish(&core, None, Vec::new());
+        }
+        Ok(())
+    }
+
+    /// Et oublie les fichiers des messages effacés sans qu'on l'ait appris un par un.
+    async fn reread(&self, core: &mut Core, id: &ConversationId) -> Result<(), Error> {
+        core.messages(id, None).await?;
+        let conversation = id.to_string();
+        let held = self.held(&conversation);
+        if held.is_empty() {
+            return Ok(());
+        }
+        let found = core.find(id, &held).await?;
+        let alive = |held: &MessageId| {
+            let found = found.iter().find(|found| found.id == *held);
+            found.is_some_and(|found| found.body != Body::Deleted)
+        };
+        for gone in held.iter().filter(|held| !alive(held)) {
+            self.release(&conversation, Some(&gone.to_string()));
         }
         Ok(())
     }

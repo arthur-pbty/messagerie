@@ -35,3 +35,24 @@ c'est une erreur.
 
 Un vrai téléphone, un vrai micro, Android 8 à 14, TalkBack à l'oreille, une photo HEIC,
 les écrans d'Android qui servent à choisir une photo ou un fichier.
+
+## Trouvé par la relecture et corrigé
+
+- Deux envois de fichiers à la suite fermaient l'app.
+- Toucher « Envoyer » deux fois pouvait envoyer deux fois. Ce qui était écrit pendant la
+  préparation des fichiers se perdait.
+- L'écran s'éteignait pendant un vocal, et l'arrêtait.
+- Une vidéo ouverte après un vocal restait noire.
+- Une erreur d'Android en enregistrant un fichier, ou en le lisant, fermait l'app.
+- Un fichier restait, chiffré, quand son message était effacé depuis un autre appareil, ou
+  avant d'être reçu en entier. Pareil pour ce qui partait vers un ami retiré.
+- Annuler un envoi déjà parti rendait quand même son texte.
+- Dix grandes photos se préparaient ensemble et pouvaient remplir la mémoire : deux à la
+  fois. Un GIF de plus de 2 millions de pixels ne bouge plus. *Coût : un grand GIF est
+  immobile.*
+
+## Petits défauts connus
+
+- Se déconnecter pendant qu'un fichier se prépare peut laisser ce fichier, chiffré,
+  jusqu'à la prochaine ouverture de l'app.
+- Annuler à l'instant exact où le message part peut arriver trop tard.

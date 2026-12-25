@@ -123,7 +123,9 @@ impl Engine {
         let inside = self.0.clone();
         finish(async move {
             let (id, to) = (conversation(&id)?, message(&to)?);
-            once!(&inside, core => core.unschedule(&id, &to))
+            once!(&inside, core => core.unschedule(&id, &to))?;
+            inside.release(&id.to_string(), Some(&to.to_string()));
+            Ok(())
         })
         .await
     }

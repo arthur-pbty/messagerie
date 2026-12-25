@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -164,7 +165,14 @@ private fun Film(session: Session, shelved: Shelved, onBroken: () -> Unit) {
     DisposableEffect(shelved) { onDispose(session::silence) }
     // Cachée, une vidéo n'a pas à continuer.
     LifecycleStartEffect(shelved) { onStopOrDispose { session.sound?.pause() } }
-    val sound = session.sound ?: return
+    // Un vocal écouté juste avant est peut-être encore là.
+    val sound = session.sound?.takeIf { it.id == shelved.file.id } ?: return
+    key(sound) { Screened(sound, kind) }
+}
+
+/** L'image d'une vidéo et ses commandes. */
+@Composable
+private fun Screened(sound: Sound, kind: FileKind.Video) {
     Ticking(sound)
     val shown = LocalView.current
     DisposableEffect(sound.playing) {

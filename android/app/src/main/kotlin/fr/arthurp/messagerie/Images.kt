@@ -33,6 +33,9 @@ import kotlin.math.roundToInt
 /** Nos photos font 2 560 pixels de côté au plus : au-delà, une app trafiquée veut remplir la mémoire. */
 const val MOST_PIXELS = 24_000_000L
 
+/** Une image animée garde plusieurs images entières en mémoire. Au-delà, elle ne bouge pas. */
+private const val MOST_MOVING_PIXELS = 2_100_000L
+
 /** Le côté le plus long d'une photo envoyée. */
 const val LARGEST_SIDE = 2_560
 private const val QUALITY = 85
@@ -105,7 +108,7 @@ private fun decodeOld(source: ImageSource, side: Int, most: Long): Bitmap? {
 fun decodeMoving(source: ImageSource): Drawable? = safely {
     if (Build.VERSION.SDK_INT < 28) return@safely null
     ImageDecoder.decodeDrawable(source.forDecoder()) { _, info, _ ->
-        if (info.size.width.toLong() * info.size.height > MOST_PIXELS) throw TooLarge()
+        if (info.size.width.toLong() * info.size.height > MOST_MOVING_PIXELS) throw TooLarge()
     } as? AnimatedImageDrawable
 }
 

@@ -53,8 +53,8 @@ import fr.arthurp.messagerie.Shown
 import fr.arthurp.messagerie.Writing
 import fr.arthurp.messagerie.dayOf
 import fr.arthurp.messagerie.durationOf
-import fr.arthurp.messagerie.engine.Conversation
 import fr.arthurp.messagerie.engine.Content
+import fr.arthurp.messagerie.engine.Conversation
 import fr.arthurp.messagerie.engine.Engine
 import fr.arthurp.messagerie.engine.Friendship
 import fr.arthurp.messagerie.engine.Message
@@ -131,7 +131,7 @@ fun Conversation(session: Session, conversation: Conversation) {
     var asked by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf<String?>(null) }
     var chosen by remember { mutableStateOf<String?>(null) }
-    /** La photo ou la vidéo en grand. */
+    /** La clé de la photo ou de la vidéo en grand : elle reste la même quand l'envoi aboutit. */
     var viewed by rememberSaveable { mutableStateOf<String?>(null) }
 
     /** Ce changement est déjà à l'écran. S'il échoue, il se défait. */
@@ -149,12 +149,16 @@ fun Conversation(session: Session, conversation: Conversation) {
         Messages(
             session, conversation, discussion,
             viewed = viewed,
-            onView = { viewed = it.id },
+            onView = { viewed = it.key },
             onActions = { chosen = it.id },
             onReact = { message, emoji -> change(message, What.Reaction(emoji)) { react(id, message.id, emoji) } },
             onCancel = {
-                session.scope.launch { session.attempt { cancel(it.id) } }
-                writing.giveBack(it.text)
+                session.scope.launch {
+                    var stopped = false
+                    session.attempt { stopped = cancel(it.id) }
+                    // Trop tard, il est parti : le rendre le ferait envoyer deux fois.
+                    if (stopped) writing.giveBack(it.text)
+                }
             },
             modifier = Modifier.weight(1f),
         )
@@ -193,7 +197,7 @@ fun Conversation(session: Session, conversation: Conversation) {
     }
 
     val leaving = session.leaving.filter { it.conversation == id }.map(Outgoing::shown)
-    (discussion.messages + leaving).find { it.message.id == viewed }?.message?.let { message ->
+    (discussion.messages + leaving).find { it.key == viewed }?.message?.let { message ->
         // Supprimée entre-temps, elle se ferme.
         (message.content as? Content.File)?.let { Viewer(session, id, message, it.file) { viewed = null } }
     }
@@ -268,7 +272,7 @@ private fun Messages(
     conversation: Conversation,
     discussion: Discussion,
     viewed: String?,
-    onView: (Message) -> Unit,
+    onView: (Shown) -> Unit,
     onActions: (Message) -> Unit,
     onReact: (Message, emoji: String?) -> Unit,
     onCancel: (Outgoing) -> Unit,
@@ -347,8 +351,8 @@ private fun Messages(
                         last = row.last,
                         read = row.shown.key == read,
                         reached = message.id == target,
-                        viewing = message.id == viewed,
-                        onView = { onView(message) },
+                        viewing = row.shown.key == viewed,
+                        onView = { onView(row.shown) },
                         // Le serveur ne l'a pas encore : il n'y a rien à en faire.
                         onActions = { onActions(message) }.takeIf { message.seq != null },
                         onFollow = { quoted ->

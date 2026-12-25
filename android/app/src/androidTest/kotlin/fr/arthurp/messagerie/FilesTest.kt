@@ -5,12 +5,14 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
+import androidx.test.platform.app.InstrumentationRegistry
 import fr.arthurp.messagerie.engine.FileKind
 import fr.arthurp.messagerie.engine.ImageFormat
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.zip.CRC32
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -86,6 +88,55 @@ class FilesTest {
         assertEquals(0L, tom.file(2).first.size)
         assertEquals(listOf("", "", "", "Voilà"), tom.messages().map { it.text })
         phone.seesNamed("note.txt")
+    }
+
+    @Test
+    fun aSlowFileLeavesOnceWithAllThatWasWritten() {
+        val tom = phone.with("Tom")
+        val ready = CompletableDeferred<Unit>()
+        phone.onMain {
+            val session = phone.session
+            session.drafts.values.single().chosen += Chosen("lent.txt", session) {
+                ready.await()
+                Ready(keep("lent.txt", FileKind.Other) { "lent".byteInputStream() })
+            }
+        }
+        phone.write("Ton message", "Avant")
+        phone.tap("Envoyer")
+        phone.until("rien à toucher") { !phone.isEnabled("Envoyer") }
+        phone.write("Ton message", "Avant et après")
+        phone.tap("Retour")
+        phone.tapText("Tom")
+        phone.sees("lent.txt")
+        assertFalse(phone.isEnabled("Envoyer"))
+        val _ = ready.complete(Unit)
+        tom.receives("Avant et après")
+        assertEquals("lent.txt", tom.file(0).first.name)
+        phone.until("plus rien d'écrit") { phone.session.drafts.values.single().isEmpty }
+
+        // Un second envoi, une fois le premier parti, à côté de lui.
+        phone.choose(phone.fileOf("suite.txt", ByteArray(3)), asIs = true)
+        phone.tap("Envoyer")
+        assertEquals("suite.txt", tom.file(1).first.name)
+        phone.seesNamed("lent.txt")
+        phone.seesNamed("suite.txt")
+        assertEquals(2, tom.messages().size)
+    }
+
+    @Test
+    fun aVideoIsVisibleAfterAVoice() {
+        val tom = phone.with("Tom")
+        val film = phone.asset("film.mp4")
+        tom.sendFile("vocal.m4a", FileKind.Voice(3u, emptyList()), film)
+        phone.tap("Écouter")
+        phone.until("la voix") { phone.session.sound?.playing == true }
+        val voice = phone.session.sound!!.id
+        tom.sendFile("film.mp4", FileKind.Video(320u, 240u, ""), film)
+        phone.tap("Tom\u00A0: Vidéo")
+        phone.until("le film") { phone.session.sound.let { it != null && it.id != voice && it.position > 0.5f } }
+        val seen = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        val middle = (1..9).map { seen.getPixel(seen.width * it / 10, seen.height * 45 / 100) }.toSet()
+        assertTrue("$middle", middle.size > 3)
     }
 
     @Test

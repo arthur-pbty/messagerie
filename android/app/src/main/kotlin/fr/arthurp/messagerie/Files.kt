@@ -20,17 +20,21 @@ import fr.arthurp.messagerie.engine.FileKind
 import fr.arthurp.messagerie.engine.ImageFormat
 import fr.arthurp.messagerie.engine.Prepared
 import java.io.FileNotFoundException
-import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 const val MOST_AT_ONCE = 10
 private const val PIECE = 256 * 1024
 private const val THUMBNAIL_SIDE = 256
+
+/** Une grande photo prend beaucoup de mémoire, le temps de l'alléger. */
+private val atOnce = Semaphore(2)
 
 /** Un fichier prêt à partir. Le moteur le garde déjà, chiffré. */
 class Ready(
@@ -83,23 +87,27 @@ private fun nameOf(resolver: ContentResolver, uri: Uri): String {
 
 private suspend fun Engine.prepare(resolver: ContentResolver, uri: Uri, name: String, asIs: Boolean): Ready =
     withContext(Dispatchers.IO) {
-        try {
-            val type = resolver.getType(uri) ?: typeOf(name)
-            val ready = when {
-                asIs -> null
-                type.startsWith("image/") && !type.startsWith("image/svg") -> photo(resolver, uri, name)
-                type.startsWith("video/") -> film(resolver, uri, name)
-                else -> null
+        atOnce.withPermit {
+            try {
+                val type = resolver.getType(uri) ?: typeOf(name)
+                val picture = !asIs && type.startsWith("image/") && !type.startsWith("image/svg")
+                val ready = when {
+                    picture -> photo(resolver, uri, name)
+                    !asIs && type.startsWith("video/") -> film(resolver, uri, name)
+                    else -> null
+                }
+                ready ?: Ready(
+                    keep(name, FileKind.Other) { resolver.openInputStream(uri) ?: throw FileNotFoundException() },
+                    unreadable = picture,
+                )
+            } catch (known: Failure) {
+                throw known
+            } catch (_: Exception) {
+                // L'app qui l'avait prêté peut le reprendre, ou se tromper de mille façons.
+                throw Failure.Refused("invalid_file")
+            } catch (_: OutOfMemoryError) {
+                throw Failure.Refused("invalid_file")
             }
-            ready ?: Ready(
-                keep(name, FileKind.Other) { resolver.openInputStream(uri) ?: throw FileNotFoundException() },
-                unreadable = !asIs && type.startsWith("image/") && !type.startsWith("image/svg"),
-            )
-        } catch (_: IOException) {
-            throw Failure.Refused("invalid_file")
-        } catch (_: SecurityException) {
-            // L'app qui l'avait prêté le reprend.
-            throw Failure.Refused("invalid_file")
         }
     }
 

@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 use crate::{
     Disk, Engine, Failure, File, FileKind, Message, Outgoing, Post, Posted,
     engine::{Inside, RUNTIME, conversation, finish, message},
-    files::{checked, lock},
+    files::{LARGEST_SHELF, checked, lock},
     shelf::Place,
     shown::place,
 };
@@ -106,6 +106,21 @@ impl Outbox {
         self.moved.notify_waiters();
     }
 
+    /// Oublie ce qui partait vers ces discussions, et rend ce qui était gardé pour ça.
+    fn abandon(&self, disk: &Disk, gone: &BTreeSet<String>) -> Vec<Item> {
+        let mut items = lock(&self.items);
+        let (left, kept) = items
+            .drain(..)
+            .partition(|item: &Item| gone.contains(&item.saved.conversation.to_string()));
+        *items = kept;
+        drop(items);
+        for item in &left {
+            item.cancelled.cancel();
+            let _ = disk.put(item.key.clone(), None);
+        }
+        left
+    }
+
     fn shown(&self) -> Vec<Outgoing> {
         lock(&self.items).iter().map(Item::shown).collect()
     }
@@ -150,6 +165,19 @@ impl Inside {
         items.into_iter().filter(|item| item.saved.failure.is_none()).for_each(|item| {
             self.start(item);
         });
+    }
+
+    /// Ces amis ne sont plus là : rien ne part plus vers eux.
+    pub fn abandon(&self, gone: &BTreeSet<String>) {
+        let left = self.outbox.abandon(&self.disk, gone);
+        if left.is_empty() {
+            return;
+        }
+        for file in left.into_iter().filter_map(|item| item.saved.file) {
+            self.shelf.forget_at(&file.stored, Place::Leaving);
+        }
+        self.outbox.moved.notify_waiters();
+        self.tell_leaving(None);
     }
 
     fn tell_leaving(&self, posted: Option<Posted>) {
@@ -206,6 +234,7 @@ impl Inside {
                 // Sans lui, il se téléchargera comme les autres.
                 let id = uploaded.id.to_string();
                 let _ = inside.shelf.adopt(&file.stored, file.size, &id, Place::Received);
+                inside.shelf.shrink(LARGEST_SHELF);
             }
             let mut core = inside.soon().await;
             if inside.outbox.change(&key, |_| ()).is_none() {
@@ -267,12 +296,14 @@ impl Engine {
             let added = {
                 let mut items = lock(&inside.outbox.items);
                 let last = items.last().and_then(|item| item.key.strip_prefix(OUTGOING));
-                let next =
-                    last.and_then(|last| last.parse::<u64>().ok()).map_or(0, |last| last + 1);
+                let last = last.and_then(|last| last.split('-').next()?.parse::<u64>().ok());
+                let next = last.map_or(0, |last| last + 1);
                 let added: Vec<_> = (next..)
                     .zip(added)
                     .map(|(number, saved)| Item {
-                        key: format!("{OUTGOING}{number:020}"),
+                        // La file vide, les nombres repartent de zéro : la suite les
+                        // distingue de ceux d'avant.
+                        key: format!("{OUTGOING}{number:020}-{}", MessageId::random()),
                         saved,
                         cancelled: CancellationToken::new(),
                     })
@@ -308,9 +339,9 @@ impl Engine {
         }
     }
 
-    /// Ne l'envoie plus. Sans effet s'il vient de partir.
-    pub fn cancel(&self, outgoing: String) {
-        let Some(item) = self.0.outbox.remove(&outgoing) else { return };
+    /// Ne l'envoie plus. Rend `false` s'il vient de partir.
+    pub fn cancel(&self, outgoing: String) -> bool {
+        let Some(item) = self.0.outbox.remove(&outgoing) else { return false };
         item.cancelled.cancel();
         let _ = self.0.disk.put(item.key, None);
         if let Some(file) = item.saved.file {
@@ -318,5 +349,6 @@ impl Engine {
         }
         self.0.outbox.moved.notify_waiters();
         self.0.tell_leaving(None);
+        true
     }
 }

@@ -329,6 +329,8 @@
     <string name="chosen_files">À envoyer</string>
     <string name="preparing">Préparation…</string>
     <string name="remove_file">Retirer %1$s</string>
+    <string name="files_preparing">Tes fichiers se préparent encore. Attends un instant.</string>
+    <string name="files_changed">Rien n\'est parti. Vérifie tes fichiers, puis recommence.</string>
     <string name="too_many_files">10 fichiers à la fois, pas plus.</string>
     <string name="unreadable_photo">Ton téléphone ne sait pas lire la photo %1$s. Si tu l\'envoies, elle partira telle quelle, avec le lieu où elle a été prise.</string>
     <string name="file_progress">Transfert</string>

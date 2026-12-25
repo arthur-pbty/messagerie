@@ -1,7 +1,7 @@
 package fr.arthurp.messagerie.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.getOrNull
@@ -83,7 +85,9 @@ fun Voice(
     val sound = session.sound?.takeIf { it.id == file.id }
     val position = sound?.position ?: 0f
     val scope = rememberCoroutineScope()
-    if (outgoing == null) LaunchedEffect(file.id, session.online) { shelved.load() }
+    if (outgoing == null && file.size <= LARGEST_UNASKED) {
+        LaunchedEffect(file.id, session.online) { shelved.load() }
+    }
     if (sound != null) Ticking(sound)
 
     fun play(from: Float) {
@@ -141,6 +145,12 @@ fun Recording(recorder: Recorder, onSend: () -> Unit, onCancel: () -> Unit, onLe
     // La personne change d'écran ou d'app sans rien décider : Android couperait le micro.
     LifecycleStartEffect(recorder) { onStopOrDispose { if (!recorder.decided) leave() } }
     BackHandler(onBack = onCancel)
+    // L'écran éteint, Android couperait le micro.
+    val shown = LocalView.current
+    DisposableEffect(recorder.full) {
+        shown.keepScreenOn = !recorder.full
+        onDispose { shown.keepScreenOn = false }
+    }
     val said = stringResource(R.string.voice_recording)
     Column {
         if (recorder.full) Problem(stringResource(R.string.voice_stopped), Modifier.padding(bottom = 8.dp))

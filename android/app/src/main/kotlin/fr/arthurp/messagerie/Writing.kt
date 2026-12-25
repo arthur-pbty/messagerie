@@ -14,6 +14,9 @@ class Writing(val text: TextFieldState = TextFieldState()) {
     /** Les fichiers à envoyer. Fermée, l'app les oublie. */
     var chosen by mutableStateOf<List<Chosen>>(emptyList())
 
+    /** Ses fichiers se préparent, puis partent : pas deux fois, même en changeant d'écran. */
+    var leaving by mutableStateOf(false)
+
     /** Rien d'écrit ni de choisi. */
     val isEmpty: Boolean get() = text.text.isBlank() && chosen.isEmpty()
 

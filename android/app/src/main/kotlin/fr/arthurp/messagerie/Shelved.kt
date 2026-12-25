@@ -116,7 +116,13 @@ fun export(resolver: ContentResolver, contents: Contents, file: File): Kept {
         put(MediaStore.MediaColumns.RELATIVE_PATH, if (gallery) "$folder/Messagerie" else folder)
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
-    val uri = resolver.insert(place, told) ?: throw IOException()
+    val uri = try {
+        resolver.insert(place, told)
+    } catch (_: IllegalStateException) {
+        // Android renonce après trop de fichiers du même nom.
+        told.put(MediaStore.MediaColumns.DISPLAY_NAME, "${System.currentTimeMillis()}-${file.name}")
+        resolver.insert(place, told)
+    } ?: throw IOException()
     try {
         write(resolver, contents, uri)
         told.clear()

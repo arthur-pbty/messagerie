@@ -22,7 +22,7 @@ const LONGEST_CHUNK: Duration = Duration::from_secs(60);
 /// Le serveur redémarre peut-être. Ensuite, il est vraiment en panne.
 const SERVER_RETRIES: usize = 4;
 /// Ce que les fichiers reçus prennent au plus sur l'appareil.
-const LARGEST_SHELF: u64 = 500 * 1024 * 1024;
+pub(crate) const LARGEST_SHELF: u64 = 500 * 1024 * 1024;
 const LARGEST_FILE: u64 = 100 * 1024 * 1024;
 /// Quel fichier porte ce message.
 const HOLDS: &str = "holds/";
@@ -127,6 +127,18 @@ impl Inside {
         let _ = self.disk.put(format!("{HOLDS}{conversation}/{message}"), Some(value));
     }
 
+    fn holds(&self, conversation: &str, message: &str) -> bool {
+        let held = self.disk.list(&format!("{HOLDS}{conversation}/{message}"));
+        held.is_ok_and(|held| !held.is_empty())
+    }
+
+    /// Les messages de cette discussion dont le fichier est ici.
+    pub fn held(&self, conversation: &str) -> Vec<MessageId> {
+        let prefix = format!("{HOLDS}{conversation}/");
+        let held = self.disk.list(&prefix).unwrap_or_default();
+        held.iter().filter_map(|(key, _)| key.strip_prefix(&prefix)?.parse().ok()).collect()
+    }
+
     /// Oublie le fichier de ce message, ou tous ceux de la discussion.
     pub fn release(&self, conversation: &str, message: Option<&str>) {
         let prefix = format!("{HOLDS}{conversation}/{}", message.unwrap_or_default());
@@ -168,8 +180,13 @@ impl Engine {
             };
             let _alone = turn.lock().await;
             let place = if message.lasts.is_some() { Place::Brief } else { Place::Received };
-            inside.fetch(&file, place).await?;
+            // Avant : à moitié reçu, il doit aussi disparaître avec son message.
             inside.hold(&id, &message.id, &name);
+            inside.fetch(&file, place).await?;
+            if !inside.holds(&id, &message.id) {
+                inside.shelf.forget(&name);
+                return Err(Error::MessageGone);
+            }
             Ok(())
         };
         let done = Aborted(RUNTIME.spawn(work)).finish().await;

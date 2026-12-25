@@ -73,6 +73,9 @@ class Sound(
             player.seekTo(0)
         }
         player.setOnErrorListener { _, _, _ ->
+            // Dans cet état, il refuserait « pause ».
+            wanted = false
+            if (playing) quiet()
             if (!closed) onBroken()
             true
         }
@@ -97,9 +100,14 @@ class Sound(
     fun pause() {
         wanted = false
         if (!playing) return
-        playing = false
         player.pause()
         position = player.currentPosition / 1_000f
+        quiet()
+    }
+
+    /** Rend le son aux autres apps. */
+    private fun quiet() {
+        playing = false
         context.unregisterReceiver(unplugged)
         val _ = manager.abandonAudioFocusRequest(focus)
     }

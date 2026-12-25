@@ -178,8 +178,8 @@ async fn a_refused_file_waits_for_the_person() {
     let files = vec![lea.prepare("a.bin", &bytes(3 * MIB, 1)), lea.prepare("b.bin", b"b")];
     lea.post(&id, files).await;
     let first = lea.screen.leaving.lock().unwrap()[0].id.clone();
-    lea.engine.cancel(first.clone());
-    lea.engine.cancel(first);
+    assert!(lea.engine.cancel(first.clone()));
+    assert!(!lea.engine.cancel(first));
     lea.eventually("le second part", |screen| screen.posted.lock().unwrap().len() == 1).await;
     server.slowness.store(0, Ordering::SeqCst);
     assert_eq!(lea.files(&id).await.len(), 1);
@@ -210,6 +210,84 @@ async fn a_refused_file_waits_for_the_person() {
     assert_eq!(left_in(dirs[0].path()).len(), 1);
     lea.engine.logout().await.unwrap();
     assert!(left_in(dirs[0].path()).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_posts_never_share_a_number() {
+    let server = Server::start().await;
+    let (lea, _tom, id, _dirs) = server.friends().await;
+    for count in 1..=2 {
+        lea.post(&id, vec![lea.prepare("a.bin", b"a")]).await;
+        lea.eventually("parti", |screen| screen.posted.lock().unwrap().len() == count).await;
+    }
+    let posted = lea.screen.posted.lock().unwrap();
+    assert_ne!(posted[0].outgoing, posted[1].outgoing, "l'écran les prendrait pour le même");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_leaves_with_its_message() {
+    let server = Server::start().await;
+    let (lea, tom, id, dirs) = server.friends().await;
+    let big = bytes(6 * MIB, 4);
+    lea.post(&id, vec![lea.prepare("a.bin", b"a"), lea.prepare("gros.bin", &big)]).await;
+    lea.eventually("partis", |screen| screen.posted.lock().unwrap().len() == 2).await;
+    lea.write(&id, "reçus ?").await;
+    tom.receives("reçus ?").await;
+    let files = tom.files(&id).await;
+    tom.engine.download(id.clone(), files[0].0.clone()).await.unwrap();
+
+    // Même arrivé à moitié.
+    server.slowness.store(80, Ordering::SeqCst);
+    let asked = tom.engine.download(id.clone(), files[1].0.clone());
+    assert!(timeout(Duration::from_millis(300), asked).await.is_err());
+    server.slowness.store(0, Ordering::SeqCst);
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(left_in(dirs[1].path()).len(), 2);
+    lea.engine.delete_for_all(id.clone(), files[1].0.id.clone()).await.unwrap();
+    let gone =
+        |news: &messagerie_app::News| news.changes.iter().any(|one| one.what == What::Deleted);
+    tom.until(gone).await;
+    assert_eq!(left_in(dirs[1].path()).len(), 1);
+
+    // Effacé pour nous seuls, depuis un autre appareil.
+    let account = tom.engine.account().await.unwrap().id;
+    let elsewhere = tempfile::tempdir().unwrap();
+    let other = server.open(elsewhere.path()).await;
+    other.engine.set_active(true);
+    other.engine.login(account, PASSWORD.into()).await.unwrap();
+    other.engine.delete_for_me(id.clone(), files[0].0.id.clone()).await.unwrap();
+    for _ in 0..100 {
+        if left_in(dirs[1].path()).is_empty() {
+            return;
+        }
+        sleep(Duration::from_millis(50)).await;
+    }
+    panic!("le fichier est resté");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_friend_takes_what_was_leaving() {
+    let server = Server::start().await;
+    let (lea, _tom, id, dirs) = server.friends().await;
+    server.slowness.store(200, Ordering::SeqCst);
+    lea.post(&id, vec![lea.prepare("gros.bin", &bytes(6 * MIB, 4))]).await;
+    lea.engine.remove_friend(id).await.unwrap();
+    lea.eventually("oublié", |screen| screen.leaving.lock().unwrap().is_empty()).await;
+    assert!(left_in(dirs[0].path()).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_tells_whether_it_was_in_time() {
+    let server = Server::start().await;
+    let (lea, _tom, id, _dirs) = server.friends().await;
+    lea.post(&id, vec![lea.prepare("a.bin", b"a")]).await;
+    lea.eventually("parti", |screen| screen.posted.lock().unwrap().len() == 1).await;
+    let posted = lea.screen.posted.lock().unwrap()[0].outgoing.clone();
+    assert!(!lea.engine.cancel(posted));
+    server.slowness.store(200, Ordering::SeqCst);
+    lea.post(&id, vec![lea.prepare("gros.bin", &bytes(3 * MIB, 4))]).await;
+    let leaving = lea.screen.leaving.lock().unwrap()[0].id.clone();
+    assert!(lea.engine.cancel(leaving));
 }
 
 #[tokio::test(flavor = "multi_thread")]

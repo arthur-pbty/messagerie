@@ -45,7 +45,7 @@ import fr.arthurp.messagerie.ui.TextLink
 import fr.arthurp.messagerie.ui.Type
 import fr.arthurp.messagerie.ui.Words
 import fr.arthurp.messagerie.write
-import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,7 +71,9 @@ class Saving(private val scope: CoroutineScope, private val shelved: Shelved, pr
             }
             val kept = try {
                 shelved.open()?.use { write(it) }
-            } catch (_: IOException) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
                 told = resources.getString(R.string.save_failed) to true
                 return@launch
             }
