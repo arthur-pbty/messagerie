@@ -1,6 +1,17 @@
 package fr.arthurp.messagerie.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
+import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +20,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,6 +32,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,34 +42,49 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import fr.arthurp.messagerie.Chosen
 import fr.arthurp.messagerie.Discussion
+import fr.arthurp.messagerie.MOST_AT_ONCE
 import fr.arthurp.messagerie.R
+import fr.arthurp.messagerie.Recorder
+import fr.arthurp.messagerie.SHORTEST_VOICE
 import fr.arthurp.messagerie.Session
 import fr.arthurp.messagerie.Writing
+import fr.arthurp.messagerie.choose
 import fr.arthurp.messagerie.engine.Conversation
 import fr.arthurp.messagerie.engine.Draft
 import fr.arthurp.messagerie.engine.Message
+import fr.arthurp.messagerie.engine.Post
 import fr.arthurp.messagerie.engine.What
 import fr.arthurp.messagerie.messageFor
 import fr.arthurp.messagerie.shownName
+import fr.arthurp.messagerie.sizeOf
 import fr.arthurp.messagerie.summary
 import fr.arthurp.messagerie.ui.Choice
 import fr.arthurp.messagerie.ui.Corner
 import fr.arthurp.messagerie.ui.Icon
 import fr.arthurp.messagerie.ui.IconButton
 import fr.arthurp.messagerie.ui.Look
+import fr.arthurp.messagerie.ui.Problem
 import fr.arthurp.messagerie.ui.PushButton
 import fr.arthurp.messagerie.ui.Sheet
 import fr.arthurp.messagerie.ui.Type
 import fr.arthurp.messagerie.ui.Words
 import fr.arthurp.messagerie.ui.colors
+import fr.arthurp.messagerie.write
+import kotlin.math.max
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
@@ -89,6 +119,17 @@ fun Composer(
     }
     var menu by remember { mutableStateOf(false) }
     var scheduling by remember { mutableStateOf(false) }
+    var preparing by remember { mutableStateOf(false) }
+    val resolver = LocalContext.current.contentResolver
+
+    fun choose(files: List<Uri>, asIs: Boolean) {
+        if (files.isEmpty()) return
+        onStopEditing()
+        val all = writing.choose(session, resolver, files, asIs)
+        onFailure(if (all) null else resources.getString(R.string.too_many_files))
+    }
+    val pictures = rememberLauncherForActivityResult(PickMultipleVisualMedia(MOST_AT_ONCE)) { choose(it, asIs = false) }
+    val anything = rememberLauncherForActivityResult(OpenMultipleDocuments()) { choose(it, asIs = true) }
     val told = { code: String? -> code?.let { resources.getString(messageFor(it)) } }
 
     fun save(editing: Editing) {
@@ -106,7 +147,44 @@ fun Composer(
         }
     }
 
+    /**
+     * Un seul fichier part avec le texte. Plusieurs partent un par un, puis le texte. Rend
+     * pourquoi c'est impossible, ou rien.
+     */
+    suspend fun sendFiles(at: Long?): String? {
+        if (preparing) return null
+        val written = writing.text.text.trim().toString()
+        if (written.codePointCount(0, written.length) > LONGEST) return told("invalid_message")
+        val files = writing.chosen
+        val warned = files.filter { it.ready?.unreadable == true }
+        preparing = true
+        val ready = try {
+            files.map { it.wait() }
+        } finally {
+            preparing = false
+        }
+        // Entre-temps, un fichier refusé ou retiré : la personne décide à nouveau.
+        if (writing.chosen != files || ready.any { it == null }) return null
+        // Elle n'a pas pu lire l'avertissement avant de toucher « Envoyer ».
+        if (files.any { it.ready?.unreadable == true && it !in warned }) return null
+        val alone = ready.size == 1
+        val posts = ready.mapIndexed { place, one ->
+            Post(if (alone) written else "", one!!.file, writing.replyTo.takeIf { place == 0 }, at)
+        } + listOfNotNull(Post(written, null, null, at).takeIf { !alone && written.isNotEmpty() })
+        val error = session.attempt { post(id, posts) }
+        if (error != null) return told(error)
+        writing.chosen = emptyList()
+        writing.text.clearText()
+        writing.replyTo = null
+        session.sent(id)
+        return null
+    }
+
     fun send() {
+        if (writing.chosen.isNotEmpty()) {
+            session.scope.launch { onFailure(sendFiles(null)) }
+            return
+        }
         val written = writing.text.text.toString()
         val replyTo = writing.replyTo
         if (written.isBlank()) return
@@ -130,15 +208,59 @@ fun Composer(
 
     /** Rend pourquoi c'est impossible, ou rien. */
     suspend fun schedule(at: Long): String? {
-        if (session.conversations.sumOf { it.scheduled.toInt() } + 1 > MOST_SCHEDULED) {
+        val files = writing.chosen.size
+        val count = max(1, files) + if (files > 1 && writing.text.text.isNotBlank()) 1 else 0
+        if (session.conversations.sumOf { it.scheduled.toInt() } + count > MOST_SCHEDULED) {
             return resources.getString(R.string.schedule_too_many)
         }
+        if (files > 0) return sendFiles(at)
         val written = writing.text.text.toString()
         val error = session.attempt { send(id, Draft(written, null, writing.replyTo, at)) }
         if (error != null) return told(error)
         writing.text.clearText()
         writing.replyTo = null
         return null
+    }
+
+    var recorder by remember { mutableStateOf<Recorder?>(null) }
+    val context = LocalContext.current
+
+    fun record() {
+        val allowed = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!allowed) return onFailure(resources.getString(R.string.microphone_refused))
+        val made = session.recorder()
+        if (made.start()) recorder = made
+        onFailure(if (recorder == null) told(Recorder.BUSY) else null)
+    }
+    val permission = rememberLauncherForActivityResult(RequestPermission()) { record() }
+
+    recorder?.let { recording ->
+        Recording(
+            recording,
+            onSend = {
+                val answered = writing.replyTo
+                recording.decide()
+                recorder = null
+                writing.replyTo = null
+                session.scope.launch {
+                    onFailure(told(session.attempt { post(id, listOf(Post("", recording.finish(this).file, answered, null))) }))
+                }
+            },
+            onCancel = {
+                recording.cancel()
+                recorder = null
+            },
+            onLeave = {
+                if (recording.seconds < SHORTEST_VOICE) recording.cancel()
+                else {
+                    recording.decide()
+                    val name = resources.getString(R.string.message_voice)
+                    writing.chosen += Chosen(name, session) { recording.finish(this) }
+                }
+                recorder = null
+            },
+        )
+        return
     }
 
     val replyTo = writing.replyTo
@@ -153,24 +275,44 @@ fun Composer(
                 writing.replyTo = null
             }
         }
+        if (editing == null && writing.chosen.isNotEmpty()) {
+            Selection(writing.chosen) { one, code ->
+                writing.chosen -= one
+                one.forget()
+                onFailure(told(code))
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
             if (editing == null) IconButton(Icon.Plus, stringResource(R.string.attach), { menu = true })
             val text = editing?.text ?: writing.text
             Written(text, Modifier.weight(1f).focusRequester(focus))
-            PushButton(
+            // Rien d'écrit ni de choisi : autant parler.
+            if (editing == null && writing.isEmpty) {
+                IconButton(Icon.Micro, stringResource(R.string.voice_record), {
+                    permission.launch(Manifest.permission.RECORD_AUDIO)
+                })
+            } else PushButton(
                 stringResource(if (editing == null) R.string.send else R.string.friend_save),
                 { if (editing == null) send() else save(editing) },
                 look = Look.Primary,
                 small = true,
-                enabled = text.text.isNotBlank(),
+                enabled = if (editing == null) !writing.isEmpty && !preparing else text.text.isNotBlank(),
             )
         }
     }
     if (menu) {
         Sheet({ menu = false }) {
+            Choice(stringResource(R.string.attach_pictures), {
+                menu = false
+                pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo))
+            })
+            Choice(stringResource(R.string.attach_files), {
+                menu = false
+                anything.launch(arrayOf("*/*"))
+            })
             Choice(stringResource(R.string.schedule), {
                 menu = false
-                scheduling = writing.text.text.isNotBlank()
+                scheduling = !writing.isEmpty
                 onFailure(if (scheduling) null else resources.getString(R.string.schedule_no_message))
             })
         }
@@ -179,6 +321,51 @@ fun Composer(
 }
 
 private const val MOST_SCHEDULED = 100
+
+/** Ce que le moteur accepte dans un message. */
+private const val LONGEST = 4_000
+
+/** Les fichiers choisis, l'un à côté de l'autre. */
+@Composable
+private fun Selection(chosen: List<Chosen>, onRemove: (Chosen, code: String?) -> Unit) {
+    chosen.find { it.ready?.unreadable == true }?.let {
+        Problem(stringResource(R.string.unreadable_photo, it.name), Modifier.padding(bottom = 8.dp))
+    }
+    val title = stringResource(R.string.chosen_files)
+    Row(
+        Modifier.semantics { contentDescription = title }.horizontalScroll(rememberScrollState()).padding(bottom = 10.dp),
+        Arrangement.spacedBy(12.dp),
+    ) {
+        for (one in chosen) key(one) {
+            // Trop lourd, ou repris par l'app qui l'avait prêté.
+            LaunchedEffect(one.failure) { one.failure?.let { onRemove(one, it) } }
+            Row(
+                Modifier.border(1.dp, colors.line, RoundedCornerShape(Corner)).padding(start = 8.dp),
+                Arrangement.spacedBy(6.dp),
+                Alignment.CenterVertically,
+            ) {
+                val ready = one.ready
+                val thumbnail = ready?.thumbnail
+                if (thumbnail != null) {
+                    Image(
+                        thumbnail.asImageBitmap(), one.name,
+                        Modifier.padding(vertical = 8.dp).size(56.dp), contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Column(Modifier.widthIn(max = 180.dp).padding(vertical = 8.dp)) {
+                        Words(one.name, style = Type.strong, maxLines = 1)
+                        val size = ready?.file?.stored?.size
+                        Words(
+                            if (size == null) stringResource(R.string.preparing) else LocalResources.current.sizeOf(size),
+                            style = Type.small, color = colors.inkSoft,
+                        )
+                    }
+                }
+                IconButton(Icon.Cross, stringResource(R.string.remove_file, one.name), { onRemove(one, null) })
+            }
+        }
+    }
+}
 
 /** Ce que le message en cours a de particulier, au-dessus du champ. */
 @Composable

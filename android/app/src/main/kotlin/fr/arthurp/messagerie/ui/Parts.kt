@@ -139,12 +139,12 @@ fun PushButton(
 }
 
 @Composable
-fun TextLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun TextLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = colors.action) {
     Box(
         modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Words(text, style = Type.body.copy(textDecoration = TextDecoration.Underline), color = colors.action)
+        Words(text, style = Type.body.copy(textDecoration = TextDecoration.Underline), color = color)
     }
 }
 

@@ -1,19 +1,28 @@
 package fr.arthurp.messagerie
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.LruCache
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.error
 import fr.arthurp.messagerie.engine.Account
+import fr.arthurp.messagerie.engine.Content
+import fr.arthurp.messagerie.engine.Contents
 import fr.arthurp.messagerie.engine.Conversation
 import fr.arthurp.messagerie.engine.Engine
 import fr.arthurp.messagerie.engine.Failure
+import java.io.File
 import fr.arthurp.messagerie.engine.Friendship
 import fr.arthurp.messagerie.engine.Invited
 import fr.arthurp.messagerie.engine.Listener
@@ -21,7 +30,6 @@ import fr.arthurp.messagerie.engine.News
 import fr.arthurp.messagerie.engine.Opened
 import fr.arthurp.messagerie.engine.Outgoing
 import fr.arthurp.messagerie.engine.Posted
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +37,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -97,6 +106,15 @@ class Session(
     /** Les fichiers qui partent ou arrivent, de 0 à 1. */
     val progress = mutableStateMapOf<String, Float>()
 
+    /** Les images déjà dessinées, pour les revoir sans attendre. */
+    val pictures = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
+
+    /** Un seul son à la fois dans toute l'app. */
+    var sound by mutableStateOf<Sound?>(null)
+        private set
+
     private var engine: Engine? = null
     private var failed = false
     private var active = false
@@ -153,7 +171,11 @@ class Session(
                 main.post { progress[file] = done }
             }
         }
-        val key = withContext(Dispatchers.IO) { vault.key() }
+        val key = withContext(Dispatchers.IO) {
+            // L'app s'est fermée pendant un enregistrement.
+            dir.listFiles { file -> file.name.startsWith(VOICE) }?.forEach { it.delete() }
+            vault.key()
+        }
         val opened = Engine.open(dir.path, key, server, deviceName(), listener)
         key.fill(0)
         engine = opened
@@ -171,9 +193,38 @@ class Session(
 
     /** Pour les essais : une app qu'on ferme ne garde rien en marche. */
     fun close() {
+        silence()
         scope.cancel()
         engine?.destroy()
         engine = null
+    }
+
+    fun play(id: String, contents: Contents, speech: Boolean, onBroken: () -> Unit) {
+        silence()
+        sound = Sound(context, id, contents, speech, onBroken).also {
+            if (speech) it.hurry(speed)
+            it.play()
+        }
+    }
+
+    /** La même pour tous les messages vocaux. */
+    var speed by mutableFloatStateOf(1f)
+        private set
+
+    fun hurry(speed: Float) {
+        this.speed = speed
+        sound?.hurry(speed)
+    }
+
+    /** Un micro prêt à enregistrer un vocal. */
+    fun recorder(): Recorder {
+        silence()
+        return Recorder(context, File(dir, "$VOICE${System.nanoTime()}.m4a"))
+    }
+
+    fun silence() {
+        sound?.close()
+        sound = null
     }
 
     fun setActive(active: Boolean) {
@@ -199,6 +250,10 @@ class Session(
 
     private fun moved(now: List<Outgoing>, posted: Posted?) {
         // Le message d'abord : il prend la place de l'envoi sans disparaître un instant.
+        // Son fichier change de nom, pas d'image.
+        val before = leaving.find { it.id == posted?.outgoing }?.file
+        val sent = (posted?.message?.content as? Content.File)?.file
+        if (before != null && sent != null) pictures[before.id]?.let { pictures.put(sent.id, it) }
         posted?.let { listeners.toList().forEach { ear -> ear.posted(it) } }
         val files = { all: List<Outgoing> -> all.mapNotNull { it.file?.id }.toSet() }
         (files(leaving) - files(now)).forEach(progress::remove)
@@ -239,6 +294,8 @@ class Session(
     }
 
     private fun left() {
+        silence()
+        pictures.evictAll()
         drafts.clear()
         leaving = emptyList()
         progress.clear()
@@ -423,6 +480,9 @@ class Session(
     private companion object {
         /** Le nom de la base du moteur, et de ses fichiers voisins. */
         const val DATA = "messagerie.db"
+
+        /** Le début du nom d'un vocal en cours d'enregistrement. */
+        const val VOICE = "vocal-"
 
         /** Le temps qu'on montre « Écrit… » sans nouveau signe de l'ami, en millisecondes. */
         const val TYPING_SHOWN = 6_000L

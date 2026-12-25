@@ -26,6 +26,7 @@ fun messageFor(code: String, asked: Asked = Asked.Other): Int = when (code) {
     "file_too_large" -> R.string.error_file_too_large
     "invalid_file" -> R.string.error_invalid_file
     "file_gone" -> R.string.lost_file
+    Recorder.BUSY -> R.string.microphone_busy
     "storage_full" -> R.string.error_storage_full
     "expired_invitation" -> R.string.error_expired_invitation
     "own_invitation" -> R.string.error_own_invitation

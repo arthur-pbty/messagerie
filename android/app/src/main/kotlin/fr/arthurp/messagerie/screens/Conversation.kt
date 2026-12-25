@@ -19,6 +19,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -51,12 +54,11 @@ import fr.arthurp.messagerie.Writing
 import fr.arthurp.messagerie.dayOf
 import fr.arthurp.messagerie.durationOf
 import fr.arthurp.messagerie.engine.Conversation
+import fr.arthurp.messagerie.engine.Content
 import fr.arthurp.messagerie.engine.Engine
 import fr.arthurp.messagerie.engine.Friendship
 import fr.arthurp.messagerie.engine.Message
 import fr.arthurp.messagerie.engine.Outgoing
-import fr.arthurp.messagerie.engine.Reaction
-import fr.arthurp.messagerie.engine.State
 import fr.arthurp.messagerie.engine.What
 import fr.arthurp.messagerie.friends
 import fr.arthurp.messagerie.isAmbiguous
@@ -75,6 +77,7 @@ import fr.arthurp.messagerie.ui.Type
 import fr.arthurp.messagerie.ui.Words
 import fr.arthurp.messagerie.ui.colors
 import fr.arthurp.messagerie.ui.rememberNow
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -101,7 +104,10 @@ fun Conversation(session: Session, conversation: Conversation) {
     DisposableEffect(discussion) {
         val stop = session.listen(discussion)
         discussion.load()
-        onDispose(stop)
+        onDispose {
+            stop()
+            session.silence()
+        }
     }
     // Une lecture ratée faute de réseau reprend avec lui.
     LaunchedEffect(session.online) {
@@ -118,13 +124,15 @@ fun Conversation(session: Session, conversation: Conversation) {
 
     val resources = LocalResources.current
     // Un message commencé survit à un tour ailleurs dans l'app, et à sa fermeture par Android.
-    val writing = rememberSaveable(id, saver = Writing.Saver) { session.drafts[id] ?: Writing() }
+    val writing = rememberSaveable(id, saver = Writing.saver(session.drafts[id])) { session.drafts[id] ?: Writing() }
     session.drafts[id] = writing
     LaunchedEffect(writing.replyTo) { discussion.answers(writing.replyTo) }
     var editing by remember { mutableStateOf<Editing?>(null) }
     var asked by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf<String?>(null) }
     var chosen by remember { mutableStateOf<String?>(null) }
+    /** La photo ou la vidéo en grand. */
+    var viewed by rememberSaveable { mutableStateOf<String?>(null) }
 
     /** Ce changement est déjà à l'écran. S'il échoue, il se défait. */
     fun change(message: Message, what: What, save: suspend Engine.() -> Unit) {
@@ -140,6 +148,8 @@ fun Conversation(session: Session, conversation: Conversation) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
         Messages(
             session, conversation, discussion,
+            viewed = viewed,
+            onView = { viewed = it.id },
             onActions = { chosen = it.id },
             onReact = { message, emoji -> change(message, What.Reaction(emoji)) { react(id, message.id, emoji) } },
             onCancel = {
@@ -180,6 +190,12 @@ fun Conversation(session: Session, conversation: Conversation) {
                 }
             }
         }
+    }
+
+    val leaving = session.leaving.filter { it.conversation == id }.map(Outgoing::shown)
+    (discussion.messages + leaving).find { it.message.id == viewed }?.message?.let { message ->
+        // Supprimée entre-temps, elle se ferme.
+        (message.content as? Content.File)?.let { Viewer(session, id, message, it.file) { viewed = null } }
     }
 
     val message = discussion.messages.find { it.message.id == chosen }?.message ?: return
@@ -251,6 +267,8 @@ private fun Messages(
     session: Session,
     conversation: Conversation,
     discussion: Discussion,
+    viewed: String?,
+    onView: (Message) -> Unit,
     onActions: (Message) -> Unit,
     onReact: (Message, emoji: String?) -> Unit,
     onCancel: (Outgoing) -> Unit,
@@ -325,11 +343,12 @@ private fun Messages(
                     }
                     val message = row.shown.message
                     Bubble(
-                        row.shown, discussion, conversation.shownName, now,
+                        session, conversation.id, row.shown, discussion, conversation.shownName, now,
                         last = row.last,
                         read = row.shown.key == read,
                         reached = message.id == target,
-                        online = session.online,
+                        viewing = message.id == viewed,
+                        onView = { onView(message) },
                         // Le serveur ne l'a pas encore : il n'y a rien à en faire.
                         onActions = { onActions(message) }.takeIf { message.seq != null },
                         onFollow = { quoted ->

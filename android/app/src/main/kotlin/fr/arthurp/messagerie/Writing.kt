@@ -11,6 +11,12 @@ import androidx.compose.runtime.setValue
 class Writing(val text: TextFieldState = TextFieldState()) {
     var replyTo by mutableStateOf<String?>(null)
 
+    /** Les fichiers à envoyer. Fermée, l'app les oublie. */
+    var chosen by mutableStateOf<List<Chosen>>(emptyList())
+
+    /** Rien d'écrit ni de choisi. */
+    val isEmpty: Boolean get() = text.text.isBlank() && chosen.isEmpty()
+
     /** Un message qui ne partira pas rend son texte, devant la suite. */
     fun giveBack(written: String) {
         if (written.isEmpty()) return
@@ -18,11 +24,14 @@ class Writing(val text: TextFieldState = TextFieldState()) {
     }
 
     companion object {
-        /** Pour survivre à Android, qui ferme l'app quand il manque de place. */
-        val Saver = listSaver(
+        /**
+         * Pour survivre à Android, qui ferme l'app quand il manque de place. `here` : celui
+         * que l'app a encore, s'il y en a un.
+         */
+        fun saver(here: Writing?) = listSaver(
             save = { listOf(with(TextFieldState.Saver) { save(it.text) }, it.replyTo) },
             restore = { (text, replyTo) ->
-                Writing(TextFieldState.Saver.restore(text!!)!!).apply { this.replyTo = replyTo as String? }
+                here ?: Writing(TextFieldState.Saver.restore(text!!)!!).apply { this.replyTo = replyTo as String? }
             },
         )
     }

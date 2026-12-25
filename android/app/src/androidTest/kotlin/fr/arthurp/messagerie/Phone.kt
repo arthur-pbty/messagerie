@@ -24,6 +24,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
@@ -31,15 +32,20 @@ import androidx.compose.ui.test.swipeDown
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import fr.arthurp.messagerie.engine.Content
 import fr.arthurp.messagerie.engine.Draft
 import fr.arthurp.messagerie.engine.Engine
+import fr.arthurp.messagerie.engine.File as FileOf
+import fr.arthurp.messagerie.engine.FileKind
 import fr.arthurp.messagerie.engine.Listener
 import fr.arthurp.messagerie.engine.Message
 import fr.arthurp.messagerie.engine.News
 import fr.arthurp.messagerie.engine.Opened
 import fr.arthurp.messagerie.engine.Outgoing
+import fr.arthurp.messagerie.engine.Post
 import fr.arthurp.messagerie.engine.Posted
 import fr.arthurp.messagerie.engine.What
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -53,7 +59,7 @@ private const val LONGEST = 20_000L
 private val folders = AtomicInteger()
 
 private val arguments get() = InstrumentationRegistry.getArguments()
-private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as App
+val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as App
 
 /** L'adresse du serveur d'essai, sur l'ordinateur. */
 private val server get() = arguments.getString("server") ?: "http://10.0.2.2:8499"
@@ -162,7 +168,54 @@ class Phone : ExternalResource() {
         }
         val button = find(clicks)
         val _ = runCatching { button.performScrollTo() }
+        settled(clicks)
         button.performClick()
+    }
+
+    /** Attend qu'il ne bouge plus : le clavier s'ouvre peut-être, et le doigt tomberait à côté. */
+    private fun settled(matcher: SemanticsMatcher) {
+        var before: Any? = null
+        until("${matcher.description} immobile") {
+            val now = compose.onAllNodes(matcher).fetchSemanticsNodes().singleOrNull()?.boundsInWindow
+            val still = now != null && now == before
+            before = now
+            if (!still) Thread.sleep(150)
+            still
+        }
+    }
+
+    /** Ce que l'app a sur le disque. */
+    fun files(): List<File> = dir.walk().filter { it.isFile }.toList()
+
+    /** Le texte de ce qui porte ce nom. */
+    fun shown(name: String): String? = compose.onAllNodes(hasContentDescription(name)).fetchSemanticsNodes()
+        .singleOrNull()?.config?.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
+
+    fun reach(name: String, value: Float) = find(hasContentDescription(name)).performSemanticsAction(SemanticsActions.SetProgress) {
+        val _ = it(value)
+    }
+
+    /** Touche le dernier, une fois qu'il y en a `count`. */
+    fun tapLast(name: String, count: Int) {
+        val all = compose.onAllNodes(hasContentDescription(name))
+        until("$count « $name »") { all.fetchSemanticsNodes().size == count }
+        all[count - 1].performClick()
+    }
+
+    /** Un fichier que la personne pourrait choisir. */
+    fun fileOf(name: String, contents: ByteArray): File = File(dir, name).apply { writeBytes(contents) }
+
+    fun asset(name: String): ByteArray =
+        InstrumentationRegistry.getInstrumentation().context.assets.open(name).use { it.readBytes() }
+
+    /** Ce que rend le choix de photos d'Android, ou celui de fichiers. */
+    fun choose(vararg files: File, asIs: Boolean = false): Boolean {
+        var all = false
+        onMain {
+            val writing = session.drafts.values.single()
+            all = writing.choose(session, app.contentResolver, files.map(Uri::fromFile), asIs)
+        }
+        return all
     }
 
     /** La fin du nom dépend de l'heure. */
@@ -261,7 +314,7 @@ class Phone : ExternalResource() {
         }
     }
 
-    private fun shell(command: String) {
+    fun shell(command: String) {
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).use {
             val _ = android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
         }
@@ -271,6 +324,8 @@ class Phone : ExternalResource() {
         val found = find(hasContentDescription(field) and hasSetTextAction())
         val _ = runCatching { found.performScrollTo() }
         found.performTextReplacement(text)
+        // Le clavier commence à s'ouvrir un peu après.
+        Thread.sleep(150)
     }
 
     fun isEnabled(button: String): Boolean =
@@ -360,6 +415,30 @@ class Friend(name: String, password: String = PASSWORD) : Listener {
     }
 
     fun send(text: String, replyTo: String? = null) = does { send(it, Draft(text, null, replyTo, null)) }
+
+    /** Attend un message, et reçoit son fichier. */
+    fun file(number: Int): Pair<FileOf, ByteArray> {
+        until { it.conversations.firstOrNull()?.last != null }
+        val end = System.currentTimeMillis() + LONGEST
+        while (files().size <= number) {
+            check(System.currentTimeMillis() < end) { "l'ami n'a pas ce fichier : ${messages()}" }
+            Thread.sleep(100)
+        }
+        val message = files()[number]
+        val file = (message.content as Content.File).file
+        val bytes = does {
+            download(it, message)
+            contents(file)!!.use { found -> ByteArrayOutputStream().apply { found.copyTo(this) }.toByteArray() }
+        }
+        return file to bytes
+    }
+
+    private fun files() = messages().filter { it.content is Content.File }
+
+    /** Envoie un fichier, sans vérifier ce qu'il en dit. */
+    fun sendFile(name: String, kind: FileKind, bytes: ByteArray, text: String = "") = does {
+        post(it, listOf(Post(text, keep(name, kind) { bytes.inputStream() }, null, null)))
+    }
 
     fun sees(what: What) {
         val end = System.currentTimeMillis() + LONGEST

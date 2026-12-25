@@ -323,4 +323,37 @@
     <string name="error_file_too_large">Ce fichier est trop lourd. Le maximum est de 100 Mo.</string>
     <string name="error_invalid_file">Ce fichier a changé pendant l\'envoi. Choisis-le de nouveau.</string>
     <string name="error_storage_full">Tu n\'as plus de place. Supprime des photos ou des fichiers pour tous, puis réessaie.</string>
+
+    <string name="attach_pictures">Photo ou vidéo</string>
+    <string name="attach_files">Fichier</string>
+    <string name="chosen_files">À envoyer</string>
+    <string name="preparing">Préparation…</string>
+    <string name="remove_file">Retirer %1$s</string>
+    <string name="too_many_files">10 fichiers à la fois, pas plus.</string>
+    <string name="unreadable_photo">Ton téléphone ne sait pas lire la photo %1$s. Si tu l\'envoies, elle partira telle quelle, avec le lieu où elle a été prise.</string>
+    <string name="file_progress">Transfert</string>
+    <string name="file_open">Ouvrir la photo</string>
+    <string name="file_play">Regarder la vidéo</string>
+    <string name="file_save">Enregistrer</string>
+    <string name="file_close">Fermer</string>
+    <string name="save_named">Enregistrer %1$s, %2$s</string>
+    <string name="saved_gallery">Enregistré dans ta galerie.</string>
+    <string name="saved_downloads">Enregistré dans tes téléchargements.</string>
+    <string name="save_failed">L\'enregistrement n\'a pas marché. Il manque peut-être de la place sur ton téléphone.</string>
+    <string name="damaged_file">Ce fichier est arrivé abîmé.</string>
+    <string name="broken_image">Ton téléphone ne sait pas montrer cette image.</string>
+    <string name="broken_video">Ton téléphone ne sait pas lire cette vidéo.</string>
+    <string name="sound_play">Écouter</string>
+    <string name="sound_pause">Pause</string>
+    <string name="sound_seek">Avancer</string>
+    <string name="sound_position">%1$s sur %2$s</string>
+
+    <string name="broken_voice">Ton téléphone ne sait pas lire ce message vocal.</string>
+    <string name="sound_speed">Vitesse %1$s×</string>
+    <string name="voice_record">Message vocal</string>
+    <string name="voice_recording">Enregistrement</string>
+    <string name="voice_cancel">Annuler</string>
+    <string name="voice_stopped">L\'enregistrement s\'est arrêté. Tu peux l\'envoyer.</string>
+    <string name="microphone_refused">L\'app n\'a pas accès au micro. Autorise-le dans les réglages de ton téléphone, puis réessaie.</string>
+    <string name="microphone_busy">Le micro ne répond pas. Une autre app l\'utilise peut-être.</string>
 </resources>

@@ -61,6 +61,7 @@ dependencies {
     implementation(libs.navigation3.ui)
     implementation(libs.coroutines.android)
     implementation(libs.jna) { artifact { type = "aar" } }
+    implementation(libs.exifinterface)
 
     testImplementation(libs.junit)
 

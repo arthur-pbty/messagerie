@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,8 +47,14 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import fr.arthurp.messagerie.Discussion
 import fr.arthurp.messagerie.R
+import fr.arthurp.messagerie.Session
+import fr.arthurp.messagerie.Shelved
 import fr.arthurp.messagerie.Shown
 import fr.arthurp.messagerie.engine.Content
+import fr.arthurp.messagerie.engine.File
+import fr.arthurp.messagerie.engine.FileKind
+import fr.arthurp.messagerie.engine.Message
+import fr.arthurp.messagerie.engine.Outgoing
 import fr.arthurp.messagerie.engine.Reaction
 import fr.arthurp.messagerie.engine.State
 import fr.arthurp.messagerie.links
@@ -68,6 +76,8 @@ import kotlinx.coroutines.flow.first
 
 @Composable
 fun Bubble(
+    session: Session,
+    conversation: String,
     shown: Shown,
     discussion: Discussion,
     friend: String,
@@ -78,7 +88,9 @@ fun Bubble(
     read: Boolean,
     /** Une citation vient de mener ici. */
     reached: Boolean,
-    online: Boolean,
+    /** Sa photo est ouverte en grand. */
+    viewing: Boolean,
+    onView: () -> Unit,
     onActions: (() -> Unit)?,
     onFollow: (String) -> Unit,
     /** Absent : on ne peut plus réagir. */
@@ -122,17 +134,60 @@ fun Bubble(
                 } ?: Modifier
                 Column(look.then(marked).then(open).padding(13.dp, 7.dp)) {
                     message.replyTo?.let { Quote(discussion, it, friend, onFollow) }
-                    val said = LocalResources.current.summary(message)
-                    val text = remember(said) { linked(said) }
+                    val resources = LocalResources.current
+                    val content = message.content
                     // Lu à voix haute avec son auteur, que seule la place montre à l'écran.
-                    val aloud = stringResource(R.string.mine, author, said)
-                    Words(text, Modifier.semantics { contentDescription = aloud })
+                    if (content is Content.File) {
+                        val aloud = stringResource(R.string.mine, author, resources.summary(message.copy(text = "")))
+                        Attachment(session, conversation, message, content.file, shown.outgoing, aloud, viewing, onView, onActions, onDiscard)
+                    }
+                    val written = if (content is Content.File) message.text else resources.summary(message)
+                    val text = remember(written) { linked(written) }
+                    if (written.isNotEmpty()) {
+                        val aloud = stringResource(R.string.mine, author, written)
+                        Words(text, Modifier.semantics { contentDescription = aloud })
+                    }
                 }
             }
         }
         if (message.reactions.isNotEmpty()) Reactions(message.reactions, friend, onReact)
-        Under(shown, now, last, read, stuck, online, onDiscard, onRetry)
+        Under(shown, now, last, read, stuck, session.online, onDiscard, onRetry)
     }
+}
+
+/** Le fichier d'un message. */
+@Composable
+private fun Attachment(
+    session: Session,
+    conversation: String,
+    message: Message,
+    file: File,
+    outgoing: Outgoing?,
+    aloud: String,
+    viewing: Boolean,
+    onView: () -> Unit,
+    onActions: (() -> Unit)?,
+    onCancel: () -> Unit,
+) {
+    val shelved = remember(file.id) { Shelved(session, conversation, message, file) }
+    var broken by remember(file.id) { mutableStateOf(false) }
+    val seen = file.kind is FileKind.Image || file.kind is FileKind.Video
+    if (seen && !broken) {
+        Box(Modifier.padding(vertical = 6.dp)) {
+            Picture(session, shelved, outgoing, aloud, viewing, onView, onActions, onCancel) { broken = true }
+        }
+        return
+    }
+    if (file.kind is FileKind.Voice && !broken) return Voice(session, shelved, outgoing, aloud, onCancel) { broken = true }
+    if (broken) {
+        val told = when (file.kind) {
+            is FileKind.Video -> R.string.broken_video
+            is FileKind.Voice -> R.string.broken_voice
+            else -> R.string.broken_image
+        }
+        Words(stringResource(told))
+    }
+    FileCard(session, shelved, outgoing, onActions, onCancel)
 }
 
 /** Les réactions, sous le message. Toucher la nôtre la retire, toucher l'autre la reprend. */
