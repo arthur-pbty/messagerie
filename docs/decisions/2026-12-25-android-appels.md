@@ -38,3 +38,16 @@ c'est une erreur.
 Un vrai téléphone, un vrai micro, un casque Bluetooth, l'écran contre l'oreille, un appel
 ordinaire qui arrive pendant le nôtre, un changement de réseau en marchant, Android 8 à 14,
 TalkBack à l'oreille.
+
+## Trouvé par la relecture et corrigé
+
+- Une visio sortait par le haut-parleur même avec un casque branché.
+- La sonnerie continuait quand la personne quittait l'app, sans moyen de la faire taire.
+- Qui avait déjà permis le micro pour un vocal n'était jamais interrogé sur les
+  notifications : son appel ne se voyait pas hors de l'app.
+- Visant Android 17, l'app y aurait perdu le réseau de la maison. Elle vise Android 16.
+  *Coût : à revoir quand Android l'exigera, avec une autorisation à demander.*
+- Un appel relancé depuis l'écran de fin s'ouvrait réduit à une ligne.
+- Quatre plantages ou arrêts rares autour du service et de la liaison.
+
+Trouvé en essayant l'app finale : la réduction du code cassait la bibliothèque d'appels.
