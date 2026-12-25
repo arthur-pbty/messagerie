@@ -1,0 +1,40 @@
+[package]
+name = "messagerie-app"
+version = "0.1.0"
+description = "Moteur des apps installées : le noyau, le réseau, le disque et la synchronisation"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+messagerie-core.workspace = true
+messagerie-proto.workspace = true
+
+async-trait.workspace = true
+bytes.workspace = true
+chacha20poly1305.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper-rustls.workspace = true
+hyper-util.workspace = true
+rand.workspace = true
+rusqlite.workspace = true
+rustls.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+uniffi.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+messagerie-server = { path = "../server" }
+
+axum.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,5 @@
+[bindings.kotlin]
+package_name = "fr.arthurp.messagerie.engine"
+generate_immutable_records = true
+android = true
+android_cleaner = false

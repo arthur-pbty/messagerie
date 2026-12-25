@@ -3,6 +3,8 @@
 use async_trait::async_trait;
 use zeroize::Zeroizing;
 
+use crate::transport::Shared;
+
 /// Une donnée à enregistrer, ou à effacer si `value` vaut `None`.
 pub struct Record {
     pub key: String,
@@ -16,7 +18,7 @@ pub struct StorageError;
 /// Ces données contiennent des clés : l'app doit les enregistrer chiffrées.
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-pub trait Storage {
+pub trait Storage: Shared {
     /// `None` si rien n'est enregistré, ou si c'est abîmé. Une panne n'est pas
     /// un oubli : elle donne une erreur.
     async fn read(&self, key: &str) -> Result<Option<Zeroizing<Vec<u8>>>, StorageError>;
