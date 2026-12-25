@@ -1,0 +1,48 @@
+# Décisions du morceau 11 : connecter un appareil par QR code
+
+Ce qui a été choisi en codant, en plus du
+[plan](../superpowers/plans/2026-12-25-android-qr.md), et ce que cela coûte si c'est une
+erreur.
+
+## Entrer
+
+- Le nouvel appareil, site ou Android, montre un QR code. Un téléphone Android déjà
+  connecté le lit et le fait entrer : ni ID ni mot de passe à taper sur le nouveau.
+- Le code porte une clé neuve : seul l'appareil qui l'affiche ouvre ce que le téléphone lui
+  envoie, et le serveur n'y lit rien. Il dure 5 minutes et sert une fois. *Coût : un
+  redémarrage du serveur annule les codes affichés.*
+- Le téléphone demande le mot de passe. Prêté déverrouillé, il ne suffit donc pas pour
+  ajouter un appareil. *Coût : un mot de passe à taper, une fois.*
+- Seul Android lit ces codes, pas le site : le lecteur l'alourdirait pour tout le monde.
+  *Coût : sans téléphone Android, il reste l'ID et le mot de passe.*
+
+## Lire
+
+- Le lecteur, `rqrr`, est dans le moteur commun aux apps : rien ne passe par Google, et
+  l'iPhone aura le même. *Coût : peut-être moins bon que celui de Google sur un code abîmé.*
+- Après une lecture, la caméra s'en va pour de bon : revenir en arrière ramène au compte.
+  Sinon elle relirait le même code aussitôt. *Coût : une touche de plus pour recommencer.*
+- Le lien d'un ami, lu ici, ouvre son invitation. *Coût : rien.*
+- Un appel passe avant : la caméra se ferme dès qu'il sonne. *Coût : rien.*
+
+## Limites connues
+
+- Quelqu'un peut envoyer l'image de son propre code et demander de le scanner : il entrerait
+  dans le compte. Le nom affiché ne prouve rien, il le choisit. D'où l'avertissement en gras
+  juste avant le mot de passe.
+- Quelqu'un qui voit le code affiché peut faire entrer l'appareil dans son compte à lui. Le
+  nom du compte ouvert se lit dans « Mon compte ».
+- Un appareil accueilli qui ne vient jamais au bout reste dans la liste. On peut l'enlever.
+- Si la réponse du serveur se perd juste après l'accueil, le téléphone annonce une panne de
+  réseau alors que l'appareil est entré. Il est dans la liste.
+
+## Essayer
+
+L'émulateur met une image devant la caméra de derrière (`-camera-back imagefile:…`) et la
+relit à chaque ouverture : l'essai complet y met le vrai code du site. Il n'en montre que la
+partie gauche, au milieu de la hauteur.
+
+## Pas essayé
+
+De vrais téléphones, un code penché, loin, ou sur un écran sale, une tablette sans caméra de
+derrière.

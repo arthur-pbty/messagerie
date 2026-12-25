@@ -9,6 +9,9 @@ import { atHome, button, createLink, join, openAccount } from './steps.ts';
 const adb = process.env.MESSAGERIE_ADB;
 test.skip(!adb, "pas de téléphone virtuel : c'est `make android-test` qui lance cet essai");
 
+// L'un après l'autre : il n'y a qu'un téléphone.
+test.describe.configure({ mode: 'default' });
+
 /** L'autre moitié de l'essai, dans `SiteTest.kt`. Rend ce qu'elle en dit. */
 async function onPhone(half: string, baseURL: string, site: string): Promise<string> {
   // Le téléphone virtuel voit l'ordinateur à cette adresse.
