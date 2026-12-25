@@ -1,6 +1,8 @@
 package fr.arthurp.messagerie
 
 import androidx.test.platform.app.InstrumentationRegistry
+import fr.arthurp.messagerie.engine.FileKind
+import fr.arthurp.messagerie.engine.ImageFormat
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -70,5 +72,74 @@ class PicturesTest {
         phone.picture("14-compte")
         phone.tap("Se déconnecter")
         phone.picture("15-confirmer")
+    }
+
+    @Test
+    fun everyScreenOfADiscussion() {
+        val tom = phone.with("Tom")
+        val first = tom.send("Salut Léa ! Tu viens dimanche ?")
+        phone.says("Oui, avec plaisir")
+        tom.does { react(it, tom.message("Oui, avec plaisir").id, "❤️") }
+        val sea = phone.asset("mer.jpg")
+        val drawn = android.graphics.BitmapFactory.decodeByteArray(sea, 0, sea.size)
+        tom.sendFile("photo.jpg", FileKind.Image(ImageFormat.JPEG, 1_200u, 900u, drawn.preview()), sea, "La vue de chez nous")
+        phone.until("la photo") { phone.session.pictures.size() > 0 }
+        tom.sendFile("Recette de la tarte aux pommes de mamie.pdf", FileKind.Other, ByteArray(230_000))
+        tom.sendFile("vocal.m4a", FileKind.Voice(42u, List(BARS) { 40 + (it * 67) % 200 }), phone.asset("film.mp4"))
+        phone.sees("0:42")
+        phone.picture("20-fichiers")
+        phone.night(true)
+        phone.picture("21-fichiers-nuit")
+        phone.night(false)
+        phone.tap("Tom\u00A0: Photo")
+        phone.sees("Fermer")
+        phone.picture("22-photo")
+        phone.tap("Fermer")
+        tom.sendFile("film.mp4", FileKind.Video(160u, 120u, drawn.preview()), phone.asset("film.mp4"))
+        phone.tap("Tom\u00A0: Vidéo")
+        phone.until("la vidéo") { (phone.session.sound?.position ?: 0f) > 0.5f }
+        phone.tap("Pause")
+        phone.picture("23-video")
+        phone.tap("Fermer")
+        tom.send("C'est au bout du chemin", replyTo = first.id)
+        phone.sees("C'est au bout du chemin")
+        phone.open("Tom", "C'est au bout du chemin")
+        phone.picture("24-actions")
+        phone.tap("Répondre")
+        phone.choose(phone.fileOf("mer.jpg", sea))
+        phone.choose(phone.fileOf("liste des courses.txt", ByteArray(1_300)), asIs = true)
+        phone.write("Ton message", "On arrive à midi")
+        phone.picture("25-ecrire")
+        phone.withLargeLetters { phone.picture("26-ecrire-grand") }
+        phone.tap("Joindre")
+        phone.picture("27-joindre")
+        phone.tap("Programmer")
+        phone.sees("Programmer pour")
+        phone.picture("28-programmer")
+        phone.tapStarting("Programmer pour")
+        phone.tapStarting("3 messages programmés")
+        phone.sees("On arrive à midi")
+        phone.picture("29-programmes")
+        phone.tap("Retour")
+        phone.says("À dimanche")
+        phone.open("Toi", "À dimanche")
+        phone.tap("Supprimer")
+        phone.picture("30-supprimer")
+        phone.tapInDialog("Annuler")
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .grantRuntimePermission(app.packageName, android.Manifest.permission.RECORD_AUDIO)
+        phone.tap("Message vocal")
+        phone.until("deux secondes") { phone.shown("Enregistrement") == "0:02" }
+        phone.picture("31-enregistrer")
+        phone.tap("Annuler")
+        phone.tap("Fiche")
+        phone.sees("Messages éphémères")
+        phone.picture("32-fiche")
+        phone.tap("Retour")
+        phone.tap("Retour")
+        phone.tap("Mon compte")
+        phone.sees("Tes photos et fichiers prennent")
+        phone.tap("1\u00A0jour")
+        phone.picture("33-reglages")
     }
 }

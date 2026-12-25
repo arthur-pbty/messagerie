@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -50,10 +52,16 @@ fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Di
     DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
 ) {
     // À côté, le doigt ferme. Un lecteur d'écran a le geste « Retour ».
-    Box(Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }, Alignment.BottomCenter) {
+    val screen = WindowInsets.safeDrawing
+    Box(
+        Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }
+            .windowInsetsPadding(screen.only(WindowInsetsSides.Top)),
+        Alignment.BottomCenter,
+    ) {
         Column(
             Modifier.widthIn(max = 472.dp).fillMaxWidth().pointerInput(Unit) { detectTapGestures {} }
-                .background(colors.paper).windowInsetsPadding(WindowInsets.safeDrawing)
+                .background(colors.paper)
+                .windowInsetsPadding(screen.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                 .verticalScroll(rememberScrollState()).padding(20.dp, 16.dp),
             content = content,
         )

@@ -26,7 +26,8 @@ import kotlin.math.max
 
 /** Le doigt choisit une place entre 0 et `max`. `told` la dit à voix haute. */
 fun Modifier.seekable(label: String, told: String, value: Float, max: Float, onChange: (Float) -> Unit): Modifier =
-    semantics {
+    // À part : sinon, il se lirait avec le message qui le contient.
+    semantics(mergeDescendants = true) {
         contentDescription = label
         stateDescription = told
         progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(0f, max), 0f..max)

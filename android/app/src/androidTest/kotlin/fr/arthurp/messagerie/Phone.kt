@@ -13,7 +13,9 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
@@ -199,7 +201,9 @@ class Phone : ExternalResource() {
     fun tapLast(name: String, count: Int) {
         val all = compose.onAllNodes(hasContentDescription(name))
         until("$count « $name »") { all.fetchSemanticsNodes().size == count }
-        all[count - 1].performClick()
+        // La liste se lit de bas en haut : l'ordre ne dit pas lequel est le dernier.
+        val lowest = all.fetchSemanticsNodes().withIndex().maxBy { it.value.boundsInWindow.top }.index
+        all[lowest].performClick()
     }
 
     /** Un fichier que la personne pourrait choisir. */
@@ -224,7 +228,10 @@ class Phone : ExternalResource() {
             it.config.contains(SemanticsActions.OnClick) &&
                 it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text.startsWith(name) } == true
         }
-        find(starts).performScrollTo().performClick()
+        val found = find(starts)
+        val _ = runCatching { found.performScrollTo() }
+        settled(starts)
+        found.performClick()
     }
 
     fun string(id: Int): String = app.getString(id)
@@ -333,7 +340,13 @@ class Phone : ExternalResource() {
             .fetchSemanticsNode().config.contains(SemanticsProperties.Disabled)
 
     /** Ouvre le menu de ce message. `author` est « Toi » pour les nôtres. */
-    fun open(author: String, message: String) = tap("$author\u00A0: $message")
+    fun open(author: String, message: String) {
+        val bubble = hasContentDescription("$author\u00A0: $message") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)
+        find(bubble)
+        settled(bubble)
+        // En bas : une citation, au-dessus, mène ailleurs.
+        find(bubble).performTouchInput { click(bottomCenter - Offset(0f, 12f)) }
+    }
 
     /** Un compte, et un ami dont la discussion est ouverte. */
     fun with(name: String): Friend {
