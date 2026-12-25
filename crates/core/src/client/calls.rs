@@ -56,10 +56,16 @@ impl<T: Transport, S: Storage> Client<T, S> {
         let conversation = self.friends.conversations.get(id).ok_or(Error::NotFriends)?;
         let content = signal.to_bytes(state.device.id)?;
         let copies = Copies::of(state, conversation).seal_signal(*call, &content);
-        let new = NewSignal { call: *call, copies: copies.ok_or(Error::Server)? };
+        let typing = signal == CallSignal::Typing;
+        let new = NewSignal { call: *call, copies: copies.ok_or(Error::Server)?, typing };
         let path = format!("/v1/conversations/{id}/signals");
         let sent = session(&self.transport, state).post(&path, &new).await;
         self.forget_if_revoked(sent.map_err(left)).await
+    }
+
+    /// Dit à l'ami que nous écrivons. Il l'oublie après quelques secondes.
+    pub async fn typing(&mut self, id: &ConversationId) -> Result<(), Error> {
+        self.signal(id, &MessageId::random(), CallSignal::Typing).await
     }
 
     /// Ce qui a été dit depuis la dernière fois. Ce que rien ne prouve, ou que cette

@@ -11,3 +11,4 @@ pub mod login;
 pub mod recover;
 pub mod register;
 pub mod scheduled;
+pub mod settings;

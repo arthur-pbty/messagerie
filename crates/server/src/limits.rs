@@ -24,6 +24,8 @@ pub enum Action {
     Write,
     /// Un signal d'appel.
     Call,
+    /// « Écrit… ».
+    Type,
 }
 
 /// `burst` essais d'un coup, puis un de plus toutes les `seconds` secondes.
@@ -39,7 +41,7 @@ impl Action {
             Self::Login | Self::Recover => Rate { burst: 20, seconds: 60 },
             Self::OpenInvitation => Rate { burst: 60, seconds: 10 },
             Self::Write => Rate { burst: 100, seconds: 1 },
-            Self::Call => Rate { burst: 60, seconds: 2 },
+            Self::Call | Self::Type => Rate { burst: 60, seconds: 2 },
         }
     }
 }

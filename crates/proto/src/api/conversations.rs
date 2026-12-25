@@ -67,12 +67,18 @@ pub struct NewMessage {
     pub about: Option<About>,
     /// Déjà envoyé en entier. Le serveur le garde tant que quelqu'un a ce message.
     pub file: Option<FileId>,
+    /// Ce message change le temps que durent les suivants, en secondes. 0 : pour
+    /// toujours.
+    #[serde(default)]
+    pub timer: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageAccepted {
     pub seq: u64,
     pub at: i64,
+    /// Voir `Entry::lasts`.
+    pub lasts: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +107,9 @@ pub struct Entry {
     /// Seulement dans l'historique.
     pub reactions: Vec<SealedReaction>,
     pub at: i64,
+    /// Le temps que dure ce message, en secondes : après son envoi pour son auteur,
+    /// après sa lecture pour l'autre.
+    pub lasts: Option<u32>,
 }
 
 /// La dernière réaction d'une personne à un message.
@@ -148,6 +157,12 @@ pub struct ListedConversation {
     pub unread: u32,
     /// Les messages que ce compte a programmés ici, partis exceptés.
     pub scheduled: u32,
+    /// Le temps que dureront les prochains messages.
+    pub lasts: Option<u32>,
+    /// L'ami a lu jusqu'à cette entrée. Absent si l'un des deux ne le montre pas.
+    pub friend_read: Option<u64>,
+    /// L'heure du dernier message, même effacé. Absente s'il n'y en a jamais eu.
+    pub active_at: Option<i64>,
     /// Le dernier message, sans son bloc MLS.
     pub last: Option<Entry>,
 }

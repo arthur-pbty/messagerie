@@ -15,6 +15,7 @@
     id,
     thread,
     friend,
+    tellsPresence,
     onsend,
   }: {
     session: Session;
@@ -22,6 +23,8 @@
     thread: Thread;
     /** Le nom de l'ami. */
     friend: string;
+    /** L'ami peut savoir que nous écrivons. */
+    tellsPresence: boolean;
     onsend: () => void;
   } = $props();
 
@@ -291,6 +294,7 @@
   }
 
   async function send(written: string) {
+    session.typing.sent(id);
     const replyTo = replyingTo;
     draft = '';
     thread.replyTo(null);
@@ -302,6 +306,10 @@
       thread.replyTo(replyingTo ?? replyTo);
       failure = messageFor(codeOf(error), 'other');
     }
+  }
+
+  function wrote() {
+    if (draft.trim() && !editing && tellsPresence) session.typing.wrote(id);
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -384,6 +392,7 @@
     aria-label={text.conversation.write}
     placeholder={text.conversation.write}
     bind:value={draft}
+    oninput={wrote}
     bind:this={field}
     {onkeydown}
     onpaste={pasted}

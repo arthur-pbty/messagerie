@@ -112,6 +112,25 @@ pub struct DeviceAdded {
     pub token: String,
 }
 
+/// Le plus longtemps qu'un message éphémère, ou gardé un temps seulement, peut durer.
+pub const LONGEST_LIFE: u32 = 366 * 24 * 3_600;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settings {
+    /// Montrer à ses amis quand on lit et quand on écrit, et voir de même.
+    pub presence: bool,
+    /// Le temps que le serveur garde nos messages, en secondes. Sans lui, toujours.
+    pub keep: Option<u32>,
+}
+
+/// Ce qui n'y est pas ne change pas.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct ChangeSettings {
+    pub presence: Option<bool>,
+    /// 0 : toujours.
+    pub keep: Option<u32>,
+}
+
 /// Appareil connecté au compte, tel que le serveur le connaît.
 #[derive(Serialize, Deserialize)]
 pub struct ConnectedDevice {

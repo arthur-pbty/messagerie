@@ -2,7 +2,7 @@
 
 use messagerie_proto::{
     FileId, MessageId,
-    api::{About, AboutKind},
+    api::{About, AboutKind, LONGEST_LIFE},
 };
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -43,6 +43,9 @@ pub enum Content {
     Deletion { to: MessageId },
     /// Un appel terminé, écrit par celui qui a appelé.
     Call { video: bool, outcome: Outcome },
+    /// Les messages suivants disparaissent après ce temps, en secondes. Sans lui, ils
+    /// restent.
+    Timer { lasts: Option<u32> },
     /// Écrit par une app plus récente.
     #[serde(other)]
     Unknown,
@@ -70,6 +73,15 @@ impl Content {
         Ok(Self::Edit { to, text: checked(text)?, reply_to })
     }
 
+    pub(crate) fn timer(lasts: Option<u32>) -> Result<Self, Error> {
+        let content = Self::Timer { lasts };
+        if content.is_sensible() { Ok(content) } else { Err(Error::InvalidMessage) }
+    }
+
+    fn is_sensible(&self) -> bool {
+        !matches!(self, Self::Timer { lasts: Some(lasts) } if *lasts == 0 || *lasts > LONGEST_LIFE)
+    }
+
     pub(crate) fn reaction(to: MessageId, emoji: Option<&str>) -> Result<Self, Error> {
         if emoji.is_some_and(|emoji| !is_emoji(emoji)) {
             return Err(Error::InvalidMessage);
@@ -80,9 +92,11 @@ impl Content {
     /// Le message que ce contenu change. `None` si c'en est un nouveau.
     pub(crate) fn about(&self) -> Option<About> {
         let (message, kind) = match self {
-            Self::Text { .. } | Self::File { .. } | Self::Call { .. } | Self::Unknown => {
-                return None;
-            }
+            Self::Text { .. }
+            | Self::File { .. }
+            | Self::Call { .. }
+            | Self::Timer { .. }
+            | Self::Unknown => return None,
             Self::Reaction { to, .. } => (*to, AboutKind::Reaction),
             Self::Edit { to, .. } => (*to, AboutKind::Edit),
             Self::Deletion { to } => (*to, AboutKind::Deletion),
@@ -115,6 +129,7 @@ impl Content {
             Self::Call { video, outcome } => {
                 Some(Self::Call { video, outcome: outcome.sensible() })
             }
+            content if !content.is_sensible() => Some(Self::Unknown),
             content => Some(content),
         }
     }

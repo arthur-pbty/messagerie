@@ -10,6 +10,7 @@ mod config;
 mod conversations;
 mod db;
 mod error;
+mod expire;
 mod expiring;
 mod files;
 mod journal;

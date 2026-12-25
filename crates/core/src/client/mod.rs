@@ -11,7 +11,7 @@ pub use self::{
     sync::Update,
 };
 
-use messagerie_proto::api::{ErrorCode, StorageUse};
+use messagerie_proto::api::{ChangeSettings, ErrorCode, Settings, StorageUse};
 
 use self::friends::Friends;
 use crate::{
@@ -81,6 +81,21 @@ impl<T: Transport, S: Storage> Client<T, S> {
     /// `None` sans compte.
     pub fn transfers<W: Transport>(&self, transport: W) -> Option<Transfers<W>> {
         Some(Transfers::new(transport, self.state.as_ref()?))
+    }
+
+    /// Les réglages du compte, les mêmes sur tous ses appareils.
+    pub async fn settings(&mut self) -> Result<Settings, Error> {
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let settings = session(&self.transport, state).get("/v1/account/settings").await;
+        self.forget_if_revoked(settings.map_err(Error::from)).await
+    }
+
+    /// Garder moins longtemps efface tout de suite.
+    pub async fn change_settings(&mut self, change: ChangeSettings) -> Result<(), Error> {
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        let path = "/v1/account/settings";
+        let saved = session(&self.transport, state).post(path, &change).await;
+        self.forget_if_revoked(saved.map_err(Error::from)).await
     }
 
     /// La place que prennent nos fichiers sur le serveur.

@@ -14,10 +14,11 @@ use crate::error::{ApiError, StartError};
 
 /// Une base existante reçoit les étapes qui lui manquent. Ne jamais modifier
 /// une étape publiée : en ajouter une à la fin.
-const MIGRATIONS: [&str; 3] = [
+const MIGRATIONS: [&str; 4] = [
     include_str!("../migrations/0001_accounts.sql"),
     include_str!("../migrations/0002_conversations.sql"),
     include_str!("../migrations/0003_discussion.sql"),
+    include_str!("../migrations/0004_comfort.sql"),
 ];
 
 #[derive(Clone)]
@@ -37,6 +38,8 @@ impl Db {
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "synchronous", "FULL")?;
         connection.pragma_update(None, "foreign_keys", true)?;
+        // Ce qui est effacé ne se retrouve pas dans le fichier.
+        connection.pragma_update(None, "secure_delete", true)?;
         migrate(&mut connection)?;
         let (written, _) = watch::channel(());
         Ok(Self(Arc::new(Shared { connection: Mutex::new(connection), written })))

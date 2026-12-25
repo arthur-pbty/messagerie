@@ -2,6 +2,8 @@
 
 use rusqlite::Connection;
 
+use crate::expire;
+
 const DAY: i64 = 24 * 3_600;
 /// Au-delà, un appareil éteint se rattrape dans les copies.
 const MLS_SECONDS: i64 = 30 * DAY;
@@ -28,5 +30,6 @@ pub fn run(db: &mut Connection, now: i64) -> rusqlite::Result<()> {
     ] {
         transaction.execute(sql, [limit])?;
     }
+    expire::forget(&transaction, now)?;
     transaction.commit()
 }

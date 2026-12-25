@@ -34,8 +34,8 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 - Messages programmés, demandés par Arthur le 24 décembre 2026 : on écrit maintenant, le message part à l'heure choisie, même si l'app est fermée et le téléphone éteint. On peut le changer ou l'annuler jusque-là, depuis tous ses appareils. L'autre ne sait pas qu'il était programmé. **[mon choix]**
 - Les photos partent allégées, et sans le lieu où elles ont été prises. Pour garder l'original, on l'envoie comme fichier. **[mon choix]**
 - 100 Mo au plus par fichier, et 5 Go par personne. Une vidéo ou un fichier part tel quel. Accepté par Arthur le 24 décembre 2026.
-- Messages éphémères en option.
-- Indicateur « lu », désactivable. **[mon choix]**
+- Messages éphémères en option : 1 heure, 1 jour, 7 jours ou 30 jours, pour les deux à la fois. Le temps part de l'envoi pour l'auteur, de la lecture pour l'autre. Un message pas encore lu ne disparaît pas. **[mon choix]**
+- Indicateurs « lu » et « écrit… », désactivables ensemble : qui les coupe ne voit plus ceux des autres. **[mon choix]**
 
 **Appels à deux** : audio et visio.
 
@@ -70,7 +70,7 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 
 ## Comment la sécurité fonctionne
 
-**Ce que le serveur voit :** qui est ami avec qui, qui écrit à qui et quand, la taille approximative, et quand un message est lu. Il voit aussi qu'un message réagit à un autre, le modifie ou l'efface, et l'heure d'un message programmé. Pour les appels : qui appelle qui, quand, et à peu près combien de temps ; il ne les écrit nulle part. **Ce qu'il ne voit jamais :** le mot de passe, les noms et les surnoms, le contenu des messages, les fichiers, le son et l'image des appels. Pour lui, un compte n'est qu'un ID.
+**Ce que le serveur voit :** qui est ami avec qui, qui écrit à qui et quand, la taille approximative, quand un message est lu, quand quelqu'un écrit, et la durée des messages éphémères. Il voit aussi qu'un message réagit à un autre, le modifie ou l'efface, et l'heure d'un message programmé. Pour les appels : qui appelle qui, quand, et à peu près combien de temps ; il ne les écrit nulle part. **Ce qu'il ne voit jamais :** le mot de passe, les noms et les surnoms, le contenu des messages, les fichiers, le son et l'image des appels. Pour lui, un compte n'est qu'un ID.
 
 **Mot de passe.** Il ne quitte jamais l'appareil. La connexion utilise OPAQUE (RFC 9807), qui prouve qu'on le connaît sans l'envoyer. Il est renforcé par Argon2id.
 
@@ -80,7 +80,7 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 
 **Messages.** Le protocole est MLS (RFC 9420), avec la bibliothèque OpenMLS. Chaque appareil a ses propres clés, et elles changent en continu.
 
-**Historique sur un nouvel appareil. [mon choix]** Chaque message est aussi déposé sur le serveur en copie scellée pour le compte de chaque participant. C'est ce qui permet de retrouver ses discussions après avoir changé de téléphone. Le prix à payer : quelqu'un qui obtient le mot de passe obtient aussi l'historique. Un réglage permet de désactiver ces copies pour son compte.
+**Historique sur un nouvel appareil. [mon choix]** Chaque message est aussi déposé sur le serveur en copie scellée pour le compte de chaque participant. C'est ce qui permet de retrouver ses discussions après avoir changé de téléphone. Le prix à payer : quelqu'un qui obtient le mot de passe obtient aussi l'historique. Chacun choisit combien de temps ses copies sont gardées : toujours, 30 jours, 7 jours ou 1 jour. Les désactiver tout à fait attend les apps qui gardent les messages sur l'appareil : l'app web ne lit ses discussions que là.
 
 **Messages programmés. [mon choix]** Le serveur garde le message déjà scellé et le remet à l'heure dite. Les clés de la discussion auront pu changer entre-temps : il n'est donc protégé que par les copies de l'historique, comme tout message déjà envoyé. Le serveur ne peut pas le lire.
 
@@ -120,7 +120,7 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
    2. amis et messages texte chiffrés, suppression de compte ;
    3. discussion complète : photos, vidéos, fichiers, vocaux, réactions, réponses, modification, suppression, messages programmés ;
    4. appels audio et visio ;
-   5. confort : « lu », « en train d'écrire », messages éphémères, réglage qui désactive les copies ;
+   5. confort : « lu », « en train d'écrire », messages éphémères, choisir combien de temps garder ses messages ;
    6. mise en service chez Arthur : adresse, relais, sauvegardes, notifications, relecture de sécurité.
 2. **Android**, avec la connexion par QR code
 3. **Windows**

@@ -18,6 +18,7 @@ import type {
   Message,
   News,
   Prepared,
+  Settings,
   Unsent,
 } from './types.ts';
 
@@ -164,6 +165,21 @@ const methods = {
 
   signal: (id: string, call: string, signal: CallSignal): Promise<void> =>
     core.signal(id, call, JSON.stringify(signal)),
+  /** Sans importance : coupé dès qu'autre chose attend, et jamais refait. */
+  async typing(id: string): Promise<void> {
+    if (online) await unlessCut(() => core.typing(id));
+  },
+  async setTimer(id: string, lasts: number | null): Promise<void> {
+    await core.setTimer(id, lasts);
+    pause.abort();
+  },
+  settings: async (): Answered<'settings'> => JSON.parse(await core.settings()),
+  async changeSettings({ presence, keep }: Partial<Settings>): Promise<void> {
+    const forever = keep === null ? 0 : keep;
+    await core.changeSettings(JSON.stringify({ presence, keep: forever }));
+    // Comme pour `deleteForMe`.
+    pause.abort();
+  },
   relay: async (): Answered<'relay'> => JSON.parse(await core.relay()),
   async logCall(id: string, call: string, ended: CallEnd): Promise<void> {
     await core.logCall(id, call, JSON.stringify(ended));
@@ -235,6 +251,7 @@ const LOCAL: ReadonlySet<keyof Methods> = new Set([
   'react',
   'scheduledHere',
   'send',
+  'setTimer',
   'unsent',
 ]);
 
@@ -243,6 +260,7 @@ const URGENT: keyof Methods = 'signal';
 
 /** Coupées puis refaites après les autres, celles-ci donnent le même résultat. */
 const REPEATABLE: ReadonlySet<keyof Methods> = new Set([
+  'changeSettings',
   'deleteForMe',
   'devices',
   'find',
@@ -251,6 +269,7 @@ const REPEATABLE: ReadonlySet<keyof Methods> = new Set([
   'relay',
   'scheduled',
   'setNickname',
+  'settings',
   'storageUse',
 ]);
 

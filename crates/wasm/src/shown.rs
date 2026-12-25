@@ -25,6 +25,8 @@ pub fn conversation(conversation: &Conversation) -> Value {
         "nickname": conversation.nickname,
         "unread": conversation.unread,
         "scheduled": conversation.scheduled,
+        "lasts": conversation.lasts,
+        "friendRead": conversation.friend_read,
         "last": conversation.last.as_ref().map(message),
         "verificationCode": conversation.verification_code,
     })
@@ -35,6 +37,7 @@ pub fn message(message: &Message) -> Value {
         Body::Text { text, .. } => ("text", text.as_str()),
         Body::File { text, .. } => ("file", text.as_str()),
         Body::Call { .. } => ("call", ""),
+        Body::Timer { .. } => ("timer", ""),
         Body::Deleted => ("deleted", ""),
         Body::Unknown => ("unknown", ""),
         Body::Unreadable => ("unreadable", ""),
@@ -66,6 +69,11 @@ pub fn message(message: &Message) -> Value {
         "text": text,
         "file": file,
         "call": call,
+        "timer": match message.body {
+            Body::Timer { lasts } => lasts,
+            _ => None,
+        },
+        "lasts": message.lasts,
         "edited": matches!(message.body, Body::Text { edited: true, .. }),
         "replyTo": message.reply_to,
         "reactions": reactions.collect::<Vec<_>>(),

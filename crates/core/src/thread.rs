@@ -110,6 +110,14 @@ impl Thread {
         pending.find(|waiting| waiting.is_scheduled() == scheduled)
     }
 
+    /// La durée choisie ici, que le serveur ne sait pas encore.
+    pub(crate) fn timer(&self) -> Option<Option<u32>> {
+        self.outbox.iter().rev().find_map(|waiting| match waiting.content {
+            Content::Timer { lasts } if waiting.is_pending() => Some(lasts),
+            _ => None,
+        })
+    }
+
     /// Les messages programmés que le serveur n'a pas encore, ou qu'il a refusés.
     pub(crate) fn scheduled(&self) -> impl Iterator<Item = &Waiting> {
         self.outbox.iter().filter(|waiting| waiting.is_scheduled())

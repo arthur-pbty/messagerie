@@ -12,6 +12,8 @@ const received = (seq: number): Message => ({
   text: `message ${seq}`,
   file: null,
   call: null,
+  timer: null,
+  lasts: null,
   edited: false,
   replyTo: null,
   reactions: [],

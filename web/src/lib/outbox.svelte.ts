@@ -51,6 +51,8 @@ export class Outgoing {
       kind: file ? 'file' : 'text',
       text: text.trim(),
       call: null,
+      timer: null,
+      lasts: null,
       file: file ? { id: key, key: '', size: file.blob.size, name: file.name, ...file.details } : null,
       edited: false,
       replyTo: replyTo ?? null,
