@@ -198,6 +198,7 @@ fn a_folder_without_the_site_is_refused_at_startup() {
         web_dir: Some(data.path().join("oubli")),
         trust_proxy: false,
         account_bytes: 0,
+        relay: None,
     };
     let error = app(&config, Arc::new(SystemClock)).err().unwrap().to_string();
     assert!(error.contains("oubli") && error.contains("MESSAGERIE_WEB_DIR"), "{error}");

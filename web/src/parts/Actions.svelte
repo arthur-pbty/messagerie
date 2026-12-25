@@ -173,7 +173,7 @@
       {#if failure}<p role="alert" class="error">{failure}</p>{/if}
     </form>
   {:else}
-    {#if friends && alive}
+    {#if friends && alive && message.kind !== 'call'}
       <div class="emojis" role="group" aria-label={words.react}>
         {#each QUICK as emoji (emoji)}
           <button type="button" aria-pressed={emoji === mine} onclick={() => react(emoji)}>

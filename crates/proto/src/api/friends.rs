@@ -62,6 +62,8 @@ pub struct Changes {
 #[derive(Serialize, Deserialize)]
 pub struct Latest {
     pub version: u64,
+    /// Le dernier signal d'appel pour cet appareil. Voir `Signals::last`.
+    pub signal: u64,
 }
 
 #[derive(Serialize, Deserialize)]

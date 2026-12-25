@@ -7,10 +7,14 @@ import { Transfers, type Watch } from './transfers.ts';
 import type {
   Account,
   Attachment,
+  CallEnd,
+  CallSignal,
   Client,
   Details,
   Device,
   Draft,
+  Heard,
+  KeptCall,
   Message,
   News,
   Prepared,
@@ -20,6 +24,7 @@ import type {
 const NAME = 'messagerie';
 /** À côté de ce que le noyau garde. */
 const UNSENT = 'unsent';
+const CALL = 'call';
 /** Le temps laissé à l'autre onglet pour finir ce qu'il fait. */
 const TAKE_OVER_MILLISECONDS = 5_000;
 /** Le serveur répond toujours au bout de 25 secondes : ensuite, il est perdu. */
@@ -153,15 +158,18 @@ const methods = {
   },
 
   async keepUnsent(unsent: Unsent[]): Promise<void> {
-    // Le compte vient de partir, et tout ce qu'il gardait avec lui.
-    if (!methods.account()) return;
-    const written = unsent.length ? new TextEncoder().encode(JSON.stringify(unsent)) : undefined;
-    await storage.write(new Map([[UNSENT, written]]));
+    await keep(UNSENT, unsent.length ? unsent : null);
   },
-  async unsent(): Promise<Unsent[]> {
-    const written = await storage.read(UNSENT);
-    return written ? JSON.parse(new TextDecoder().decode(written)) : [];
+  unsent: async (): Promise<Unsent[]> => (await kept(UNSENT)) ?? [],
+
+  signal: (id: string, call: string, signal: CallSignal): Promise<void> =>
+    core.signal(id, call, JSON.stringify(signal)),
+  relay: async (): Answered<'relay'> => JSON.parse(await core.relay()),
+  async logCall(id: string, call: string, ended: CallEnd): Promise<void> {
+    await core.logCall(id, call, JSON.stringify(ended));
+    pause.abort();
   },
+  keepCall: (call: KeptCall | null): Promise<void> => keep(CALL, call),
 
   find: async (id: string, messages: string[]): Answered<'find'> =>
     JSON.parse(await core.find(id, messages)),
@@ -172,6 +180,18 @@ const methods = {
   discard: (id: string, message: string): Promise<void> => core.discard(id, message),
   storageUse: async (): Answered<'storageUse'> => JSON.parse(await core.storageUse()),
 };
+
+async function keep(name: string, value: object | null): Promise<void> {
+  // Le compte vient de partir, et tout ce qu'il gardait avec lui.
+  if (!methods.account()) return;
+  const written = value ? new TextEncoder().encode(JSON.stringify(value)) : undefined;
+  await storage.write(new Map([[name, written]]));
+}
+
+async function kept(name: string) {
+  const written = await storage.read(name);
+  return written && JSON.parse(new TextDecoder().decode(written));
+}
 
 const transfers = new Transfers({
   files: (limit) => soon(() => core.files(limit)),
@@ -207,7 +227,9 @@ const LOCAL: ReadonlySet<keyof Methods> = new Set([
   'edit',
   'forgetInvitation',
   'hurry',
+  'keepCall',
   'keepUnsent',
+  'logCall',
   'pendingInvitation',
   'qr',
   'react',
@@ -216,6 +238,9 @@ const LOCAL: ReadonlySet<keyof Methods> = new Set([
   'unsent',
 ]);
 
+/** Celle-ci se sert du réseau, mais quelqu'un attend au bout. */
+const URGENT: keyof Methods = 'signal';
+
 /** Coupées puis refaites après les autres, celles-ci donnent le même résultat. */
 const REPEATABLE: ReadonlySet<keyof Methods> = new Set([
   'deleteForMe',
@@ -223,6 +248,7 @@ const REPEATABLE: ReadonlySet<keyof Methods> = new Set([
   'find',
   'markRead',
   'messages',
+  'relay',
   'scheduled',
   'setNickname',
   'storageUse',
@@ -243,7 +269,7 @@ export type Answer =
 self.onmessage = ({ data }: MessageEvent<Call | Aside | Cancel>) => {
   if ('cancel' in data) running.get(data.cancel)?.abort();
   else if ('aside' in data) void aside(data);
-  else if (LOCAL.has(data.method)) void soon(() => answer(data));
+  else if (LOCAL.has(data.method) || data.method === URGENT) void soon(() => answer(data));
   else void alone(() => answer(data));
 };
 
@@ -358,16 +384,16 @@ function post(answer: Answer): void {
 let online = true;
 let published = '';
 
-type Told = Pick<News, 'messages' | 'changes' | 'reload'>;
-const NOTHING: Told = { messages: [], changes: [], reload: [] };
+type Told = Pick<News, 'messages' | 'changes' | 'reload' | 'signals'>;
+const NOTHING: Told = { messages: [], changes: [], reload: [], signals: [] };
 
 /** Dit à la page ce qui a changé depuis la dernière fois. */
-function publish({ messages, changes, reload }: Told = NOTHING): void {
+function publish(told: Told = NOTHING): void {
   const state = `{"account":${core.account()},"conversations":${core.conversations()}}`;
-  const told = messages.length || changes.length || reload.length;
-  if (`${online}${state}` === published && !told) return;
+  const something = Object.values(told).some((list) => list.length);
+  if (`${online}${state}` === published && !something) return;
   published = `${online}${state}`;
-  post({ news: { ...JSON.parse(state), messages, changes, reload, online } });
+  post({ news: { ...JSON.parse(state), ...told, online } });
 }
 
 /** Interrompt les transferts qui attendent le retour du réseau. */
@@ -386,15 +412,21 @@ let pause = new AbortController();
 
 /** Reçoit et envoie, tant que l'app est ouverte. */
 async function follow(): Promise<void> {
+  let called = false;
   for (let failures = 0; ; ) {
     // Avant de commencer : un message écrit pendant l'échange ne doit pas
     // attendre la nouveauté suivante.
     const { signal } = (pause = new AbortController());
     try {
-      while (await alone(step));
+      // L'appel d'un ami n'attend pas derrière une longue demande.
+      let more = await (called ? soon(step) : alone(step));
+      if (called) await soon(hear);
+      called = false;
+      while (more) more = await alone(step);
       failures = 0;
-      await news(signal);
+      called = await news(signal);
     } catch (error) {
+      called = false;
       if (signal.aborted) continue;
       if (typeof error !== 'string') console.error(error);
       await alone(() => {
@@ -412,17 +444,47 @@ async function step(): Promise<boolean> {
   const synced = await unlessCut(() => core.sync());
   if (synced === CUT) return true;
   const { more, ...update } = JSON.parse(synced);
+  const logged = !settled && (await settle());
+  settled = true;
   if (!online) comeBack();
   online = true;
-  publish(update);
-  return more;
+  publish({ ...NOTHING, ...update });
+  return more || logged;
 }
 
-async function news(signal: AbortSignal): Promise<void> {
+/** L'appel que la dernière page n'a pas fini a sa ligne. */
+let settled = false;
+
+/** Rend `true` si cette ligne est à envoyer. */
+async function settle(): Promise<boolean> {
+  const call: KeptCall | undefined = await kept(CALL);
+  if (!call) return false;
+  const { conversation, call: id, video, answeredAt, lastSeen } = call;
+  const ended: CallEnd =
+    answeredAt === null
+      ? { video, outcome: 'missed', seconds: 0 }
+      : { video, outcome: 'answered', seconds: Math.max(0, Math.round(lastSeen - answeredAt)) };
+  // Plus amis : il n'y a plus où l'écrire.
+  const logged = await core.logCall(conversation, id, JSON.stringify(ended)).then(
+    () => true,
+    () => false,
+  );
+  await keep(CALL, null);
+  return logged;
+}
+
+/** Ce que les appareils des amis viennent de dire. */
+async function hear(): Promise<void> {
+  const signals: Heard[] = JSON.parse(await core.signals());
+  if (signals.length) publish({ ...NOTHING, signals });
+}
+
+/** Rend `true` si un signal d'appel attend. */
+async function news(signal: AbortSignal): Promise<boolean> {
   const waiter = await alone(() => core.waiter(signal));
-  if (!waiter) return aborted(signal);
+  if (!waiter) return aborted(signal).then(() => false);
   const lost = setTimeout(() => pause.abort(), LONGEST_WAIT_MILLISECONDS);
-  await waiter.wait().finally(() => clearTimeout(lost));
+  return waiter.wait().finally(() => clearTimeout(lost));
 }
 
 function aborted(signal: AbortSignal): Promise<void> {

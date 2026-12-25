@@ -27,17 +27,20 @@ use serde::Serialize;
 
 use crate::{
     Clock, Config, cleanup,
+    config::RelaySettings,
     db::Db,
     error::{ApiError, StartError},
     expiring::Expiring,
     limits::Limits,
     routes::{
-        account, changes, conversations, devices, files, invitations,
+        account, calls, changes, conversations, devices, files, invitations,
         login::{self, Login, Ticket},
         recover::{self, Recovery},
         register, scheduled as scheduled_routes,
     },
-    scheduled, web,
+    scheduled,
+    signals::Mailboxes,
+    web,
 };
 
 const LARGEST_BODY: usize = 64 * 1024;
@@ -110,6 +113,9 @@ pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<App, StartError> {
         .route("/v1/conversations/{id}/entries", get(conversations::entries))
         .route("/v1/conversations/{id}/read", post(conversations::read))
         .route("/v1/conversations/{id}/files", post(files::create))
+        .route("/v1/conversations/{id}/signals", post(calls::signal).layer(entry))
+        .route("/v1/signals", get(calls::signals))
+        .route("/v1/relay", get(calls::relay))
         .route("/v1/files/{id}/{place}", get(files::read).post(files::write).layer(chunk))
         .route("/v1", any(not_found))
         .route("/v1/", any(not_found))
@@ -143,6 +149,8 @@ pub struct Shared {
     pub(crate) logins: Expiring<Fixed<16>, Login>,
     pub(crate) tickets: Expiring<Fixed<32>, Ticket>,
     pub(crate) recoveries: Expiring<Fixed<32>, Recovery>,
+    pub(crate) signals: Mailboxes,
+    pub(crate) relay: Option<RelaySettings>,
     clock: Arc<dyn Clock>,
     /// Tiré au hasard à chaque démarrage. Voir `shown_version`.
     run: NonZeroU32,
@@ -165,6 +173,8 @@ impl AppState {
             logins: Expiring::new(STEP_SECONDS),
             tickets: Expiring::new(STEP_SECONDS),
             recoveries: Expiring::new(STEP_SECONDS),
+            signals: Mailboxes::new(clock.now()),
+            relay: config.relay.clone(),
             clock,
             run: OsRng.r#gen(),
             trust_proxy: config.trust_proxy,

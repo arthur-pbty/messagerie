@@ -14,7 +14,8 @@ Fait, dans le navigateur :
   appareil, nombre de non-lus ;
 - discussion : photos, vidéos, fichiers et vocaux, réactions, réponses,
   modification, suppression pour soi ou pour tous ;
-- messages programmés : ils partent à l'heure, même app fermée.
+- messages programmés : ils partent à l'heure, même app fermée ;
+- appels audio et visio à deux, quand l'app est ouverte.
 
 La suite est dans
 [la conception](docs/superpowers/specs/2026-12-22-messagerie-design.md), et ce qui
@@ -30,6 +31,7 @@ pour les tests.
 | `make setup` | installe les outils du projet, sans droits administrateur |
 | `make dev` | lance l'app sur http://localhost:5173, avec ses données dans `data/` |
 | `make test` | vérifie la mise en forme, le code et tous les tests |
+| `make relay` | télécharge le relais d'appels dans `target/relay`, pour que les tests l'essaient aussi |
 | `make build` | construit le serveur (`target/release/messagerie-server`) et le site (`web/dist`) |
 
 ## Lancer le serveur
@@ -40,6 +42,8 @@ pour les tests.
 | `MESSAGERIE_WEB_DIR` | dossier du site ; sans elle, le serveur ne livre que l'API |
 | `MESSAGERIE_LISTEN` | adresse d'écoute, `127.0.0.1:8080` par défaut |
 | `MESSAGERIE_ACCOUNT_BYTES` | place permise aux fichiers de chaque compte, en octets, 5 Gio par défaut |
+| `MESSAGERIE_RELAY` | adresses du relais d'appels, séparées par des virgules, comme `turn:relais.exemple.fr:3478` |
+| `MESSAGERIE_RELAY_SECRET` | le secret partagé avec le relais (`static-auth-secret` de coturn) |
 | `MESSAGERIE_TRUST_PROXY` | `oui` seulement derrière un proxy, qui donne alors l'adresse des visiteurs |
 
 ```bash
@@ -59,6 +63,10 @@ on en efface : la place libérée resservira.
 
 Un message programmé part à l'heure de l'ordinateur du serveur, qui doit donc être
 juste. Si le serveur était éteint à ce moment-là, il part au redémarrage.
+
+Le relais d'appels est [coturn](https://github.com/coturn/coturn), réglé avec
+`use-auth-secret`. Sans lui, les appels se font en direct, et certains réseaux,
+mobiles surtout, ne se joignent pas. Il ne transporte que du chiffré.
 
 Hors de `localhost`, le site ne marche qu'en HTTPS, avec un proxy devant.
 

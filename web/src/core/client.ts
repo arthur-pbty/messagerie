@@ -73,6 +73,10 @@ function client(connection: Connection): Client {
     upload: (id, { blob, name, details }, watched) =>
       connection.aside('upload', watched, id, blob, name, details),
     download: (file, watched) => connection.aside('download', watched, file),
+    signal: (id, call, signal) => connection.call('signal', id, call, signal),
+    relay: () => connection.call('relay'),
+    logCall: (id, call, ended) => connection.call('logCall', id, call, ended),
+    keepCall: (kept) => connection.call('keepCall', kept),
     storageUse: () => connection.call('storageUse'),
     onNews: (callback) => connection.onNews(callback),
     onStopped: (callback) => connection.onStopped(callback),

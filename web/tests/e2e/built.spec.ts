@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join as inside } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freeAddress, startServer } from '../server.ts';
+import { hears, talk, watch } from './calls.ts';
 import { expect, test, type Page } from './site.ts';
 import {
   NEW_PASSWORD,
@@ -45,6 +46,10 @@ const SECRETS = [
   '👩‍🚀',
   'joyeux anniversaire',
   'bon voyage',
+  // De quoi joindre quelqu'un, et écouter son appel.
+  'a=candidate:',
+  'a=ice-ufrag:',
+  'a=fingerprint:',
 ];
 
 /** Écrit un message qui partira demain à 8:00. */
@@ -62,7 +67,10 @@ async function tomorrow(page: Page, text: string): Promise<void> {
  * son lien. Elles se servent de tout ce qu'il y a dans une discussion.
  */
 async function evening(page: Page, otherPage: Page, thirdPage: Page): Promise<string> {
-  await thirdPage.context().grantPermissions(['microphone']);
+  for (const one of [page, thirdPage]) {
+    await one.context().grantPermissions(['microphone', 'camera']);
+    await watch(one.context());
+  }
   const { id, code } = await join(page, 'Léa');
   await logIn(otherPage, id, PASSWORD);
   await openAccount(otherPage);
@@ -116,6 +124,14 @@ async function evening(page: Page, otherPage: Page, thirdPage: Page): Promise<st
   await choice(page, 'Pour tous').click();
   await expect(message(thirdPage, 'Message supprimé')).toBeVisible();
 
+  for (const kind of ['Appeler', 'Visio'] as const) {
+    await talk(page, thirdPage, kind);
+    await Promise.all([hears(page), hears(thirdPage)]);
+    if (kind === 'Visio') await hears(page, 'video');
+    await button(thirdPage, 'Raccrocher').click();
+    for (const one of [page, thirdPage]) await expect(one.getByRole('dialog')).toHaveCount(0);
+  }
+
   await tomorrow(page, 'joyeux anniversaire');
   await tomorrow(page, 'bon voyage');
   await otherPage.getByRole('link', { name: 'Zoé' }).click();
@@ -137,9 +153,11 @@ async function evening(page: Page, otherPage: Page, thirdPage: Page): Promise<st
       '0:0',
       /coucou Zoé.*salut toi/s,
       'Message supprimé',
+      /Appel, \d+\ss/,
+      /Visio, \d+\ss/,
       'joyeux anniversaire',
     ]);
-    await expect(messages(one)).toHaveCount(8);
+    await expect(messages(one)).toHaveCount(10);
   }
   return code;
 }

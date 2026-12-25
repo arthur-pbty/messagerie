@@ -116,6 +116,18 @@
     recording = true;
   }
 
+  // Le micro va à l'appel. Ce qui était dit attend avec le brouillon.
+  $effect(() => {
+    if (session.calls.busy) recording = false;
+  });
+
+  function keep(voice: Prepared) {
+    chosen = [...chosen, new Chosen(new File([voice.blob], voice.name), async () => voice)];
+  }
+
+  let mounted = true;
+  $effect(() => () => (mounted = false));
+
   async function recorded(problem?: keyof typeof text.voice.problem) {
     recording = false;
     if (problem) failure = text.voice.problem[problem];
@@ -301,7 +313,7 @@
 </script>
 
 {#if recording}
-  <Recorder onsend={sendVoice} oncancel={recorded} onleave={(voice) => session.keepVoice(id, voice)} />
+  <Recorder onsend={sendVoice} oncancel={recorded} onleave={(voice) => (mounted ? keep(voice) : session.keepVoice(id, voice))} />
 {/if}
 {#if scheduling}
   <Schedule onconfirm={schedule} onclose={closeSchedule} />

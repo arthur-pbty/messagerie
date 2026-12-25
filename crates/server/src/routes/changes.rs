@@ -23,6 +23,13 @@ pub struct Since {
     since: u64,
 }
 
+#[derive(Deserialize)]
+pub struct Known {
+    since: u64,
+    /// Le dernier signal d'appel entendu.
+    heard: Option<u64>,
+}
+
 pub async fn list(
     session: Session,
     State(app): State<AppState>,
@@ -35,25 +42,31 @@ pub async fn list(
     Ok(Json(Changes { version: app.shown_version(changes.version), ..changes }))
 }
 
-/// Répond dès que la version n'est plus `since`, ou au bout de `LONGEST_WAIT`.
+/// Répond dès que la version n'est plus `since`, qu'un signal d'appel suit `heard`,
+/// ou au bout de `LONGEST_WAIT`.
 pub async fn wait(
     session: Session,
     State(app): State<AppState>,
-    Query(Since { since }): Query<Since>,
+    Query(Known { since, heard }): Query<Known>,
 ) -> Result<Json<Latest>, ApiError> {
-    let mut writes = app.db.writes();
+    let (mut writes, mut arrivals) = (app.db.writes(), app.signals.arrivals());
+    let device_id = session.device_id;
+    // Une app d'avant les appels ne les attend pas.
+    let heard = heard.unwrap_or(u64::MAX);
     let mut too_long = pin!(sleep(LONGEST_WAIT));
     loop {
         let version = app.db.call(move |db| {
-            let version = conversations::version(db, &session.device_id)?;
+            let version = conversations::version(db, &device_id)?;
             Ok(version.ok_or(ErrorCode::SessionRevoked)?)
         });
         let version = app.shown_version(version.await?);
-        if version != since || too_long.is_elapsed() {
-            return Ok(Json(Latest { version }));
+        let signal = app.signals.latest(&session, heard, app.now());
+        if version != since || signal != heard || too_long.is_elapsed() {
+            return Ok(Json(Latest { version, signal }));
         }
         tokio::select! {
             Ok(()) = writes.changed() => {}
+            Ok(()) = arrivals.changed() => {}
             () = &mut too_long => {}
         }
     }

@@ -3,6 +3,7 @@
 
 mod account;
 mod attachment;
+mod call;
 mod client;
 mod contact;
 mod content;
@@ -28,13 +29,14 @@ mod waiter;
 
 pub use account::{login, recover, register};
 pub use attachment::{Attachment, AttachmentKind, ImageFormat};
+pub use call::{CallSignal, Heard, Outcome};
 pub use client::{Client, Draft, Page, Update};
 pub use conversation::Conversation;
 pub use device::{Device, DeviceKeys, devices, disconnect};
 pub use error::Error;
 pub use invitation::{Invitation, Invited, qr};
 pub use message::{Body, Change, Changed, Message, Reaction, SendState};
-pub use messagerie_proto::api::{Status, StorageUse};
+pub use messagerie_proto::api::{Relay, Status, StorageUse};
 pub use password::{WeakPassword, check as check_password};
 pub use recovery::RecoveryCode;
 pub use state::DeviceState;

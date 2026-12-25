@@ -1,13 +1,15 @@
 <script lang="ts">
   import { APP_NAME } from '../lib/app.ts';
-  import { getUnread } from '../lib/unread.ts';
+  import { text as words } from '../lib/messages.ts';
+  import { getRinging, getUnread } from '../lib/unread.ts';
 
   /** Le titre de l'onglet reste dans l'historique : jamais le nom de quelqu'un. */
   let { text, tab = text }: { text: string; tab?: string } = $props();
 
-  const unread = getUnread();
+  const [unread, ringing] = [getUnread(), getRinging()];
+  const shown = $derived(ringing() ? words.call.tab : tab);
   const title = $derived(
-    `${unread() ? `(${unread()}) ` : ''}${tab ? `${tab} - ` : ''}${APP_NAME}`,
+    `${unread() ? `(${unread()}) ` : ''}${shown ? `${shown} - ` : ''}${APP_NAME}`,
   );
 
   /** Un lecteur d'écran annonce ainsi chaque nouvel écran. */

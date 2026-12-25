@@ -10,7 +10,7 @@ use messagerie_proto::{
     },
 };
 
-use super::{Change, Client, sync::Update};
+use super::{Change, Client, calls::Calls, sync::Update};
 use crate::{
     Conversation, DeviceState, Error, Invitation, Invited, Storage, Transport,
     contact::{Card, Contact},
@@ -33,6 +33,7 @@ pub(super) struct Friends {
     pub(super) outdated: bool,
     /// Ce que l'interface n'a pas encore appris : une panne a pu couper l'étape.
     pub(super) update: Update,
+    pub(super) calls: Calls,
 }
 
 impl<T: Transport, S: Storage> Client<T, S> {

@@ -6,6 +6,7 @@
   import { messageFor, summary, text } from '../lib/messages.ts';
   import type { Shown } from '../lib/thread.svelte.ts';
   import Attachment from './Attachment.svelte';
+  import CallLine from './CallLine.svelte';
   import Quote from './Quote.svelte';
   import Reactions from './Reactions.svelte';
 
@@ -28,6 +29,7 @@
     onretry,
     onreached,
     onfocus,
+    oncall,
     now,
   }: {
     message: Shown;
@@ -56,6 +58,8 @@
     onreached: () => void;
     /** Le clavier est sur le bouton « Actions ». */
     onfocus: () => void;
+    /** Rappeler. */
+    oncall: (video: boolean) => void;
     /** En secondes depuis 1970. */
     now: number;
   } = $props();
@@ -110,7 +114,13 @@
       {/if}
       <div id="{id}-said">
         {#if message.file}<Attachment {message} {files} {onopen} {oncancel} />{/if}
-        {#if !message.file || message.text}
+        {#if message.call}
+          <CallLine
+            call={message.call}
+            fromMe={message.fromMe}
+            oncall={friends ? oncall : undefined}
+          />
+        {:else if !message.file || message.text}
           <p class="said" dir="auto">{#if notice}{notice}{:else}{#each parts(message.text) as part, index (index)}{#if typeof part === 'string'}{part}{:else}<a href={part.href} target="_blank" rel="noopener noreferrer">{part.href}</a>{/if}{/each}{/if}</p>
         {/if}
       </div>

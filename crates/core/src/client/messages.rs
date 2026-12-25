@@ -99,13 +99,27 @@ impl<T: Transport, S: Storage> Client<T, S> {
         content: Content,
         at: Option<i64>,
     ) -> Result<Waiting, Error> {
+        self.post_as(id, MessageId::random(), content, at).await
+    }
+
+    /// Sans effet si un message attend déjà avec ce numéro.
+    pub(super) async fn post_as(
+        &mut self,
+        id: &ConversationId,
+        message: MessageId,
+        content: Content,
+        at: Option<i64>,
+    ) -> Result<Waiting, Error> {
         let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
         let conversation = self.friends.conversations.get_mut(id);
         let conversation = conversation
             .filter(|conversation| conversation.status == Status::Friends)
             .ok_or(Error::NotFriends)?;
         let mut thread = Thread::load(&self.storage, state, id).await?;
-        let waiting = Waiting { id: MessageId::random(), content, at, state: SendState::Pending };
+        if let Some(waiting) = thread.outbox.iter().find(|waiting| waiting.id == message) {
+            return Ok(waiting.clone());
+        }
+        let waiting = Waiting { id: message, content, at, state: SendState::Pending };
         thread.outbox.push(waiting.clone());
         thread.save(&self.storage, id).await?;
         conversation.follow(&thread);
