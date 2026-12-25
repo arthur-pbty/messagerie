@@ -53,6 +53,18 @@ programme : `libcrux-kem` n'est jamais compilé ; celle de `curve25519-dalek` ne
 que l'AVX-512 ; celle de `crypto-bigint` ne concernerait que la clé des notifications, qui
 ne protège aucun message. *Coût : à revoir à chaque mise à jour.*
 
+## Installation
+
+- Le site n'est joignable que depuis la maison et le VPN tant que l'ouverture à Internet
+  n'est pas décidée. *Coût : les amis ne peuvent pas encore s'en servir.*
+- Le relais suit un nom DynDNS, relu toutes les cinq minutes. *Coût : quelques minutes
+  sans appels entre deux réseaux quand la box change d'adresse.*
+- Le relais attend le réseau de la machine : il abandonnait au démarrage. Et il écrivait
+  dans le journal du système malgré son réglage : il faut trois lignes, pas une.
+- Essayé sur la vraie installation : message, photo, visio par le relais, redémarrage,
+  adresses de la maison refusées par le relais, sauvegarde restaurée. Pas encore essayé :
+  deux vrais téléphones, deux réseaux, une vraie notification reçue.
+
 ## Corrigé après la relecture de sécurité
 
 - L'accès au relais, demandé en boucle, donnait chaque fois une nouvelle limite.
