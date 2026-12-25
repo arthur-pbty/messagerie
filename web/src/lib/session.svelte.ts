@@ -23,6 +23,7 @@ import { Calls } from './call.svelte.ts';
 import { Chosen } from './chosen.svelte.ts';
 import { Files } from './files.svelte.ts';
 import { text, messageFor } from './messages.ts';
+import { Notify } from './notify.svelte.ts';
 import { Typing } from './typing.svelte.ts';
 import { Outbox } from './outbox.svelte.ts';
 
@@ -114,6 +115,7 @@ export class Session {
       if (this.#secret !== undefined) void this.openLink(this.#secret);
       else if (kept) void this.#reopen(kept);
       this.stage = 'ready';
+      if (this.account) this.#openNotify();
     } catch (error) {
       if (codeOf(error) !== 'stopped') this.stage = 'unavailable';
     }
@@ -143,8 +145,14 @@ export class Session {
     this.notice = messageFor('session_revoked', 'other');
   }
 
+  /** Sans réseau, ce sera à la prochaine ouverture. */
+  #openNotify(): void {
+    void this.notify.open().catch(codeOf);
+  }
+
   #forget(route: Route): void {
     this.calls.quit();
+    void this.notify.forget().catch(codeOf);
     this.account = null;
     for (const { chosen } of this.drafts.values()) for (const one of chosen) one.forget();
     this.drafts.clear();
@@ -201,6 +209,7 @@ export class Session {
   enter(account: Account, route: Route = ''): void {
     const joining = !this.account;
     this.account = account;
+    if (joining) this.#openNotify();
     if (joining && this.invitation?.state === 'open') {
       this.#go('#ami');
       void this.accept(joining);
@@ -332,6 +341,7 @@ export class Session {
     this.#ask((client) => client.logCall(id, call, ended));
   keepCall = (kept: KeptCall | null) => this.#ask((client) => client.keepCall(kept));
   readonly calls = new Calls(this);
+  readonly notify = new Notify((request) => this.#ask(request));
 
   /** Un vocal laissé en changeant d'écran attend avec ce qui n'est pas envoyé. */
   keepVoice(id: string, voice: Prepared): void {

@@ -262,6 +262,11 @@ export interface Client {
   download(file: Attachment, watched: Watched): Promise<Blob>;
   /** La place que prennent nos fichiers sur le serveur, en octets. */
   storageUse(): Promise<{ used: number; limit: number }>;
+  /** De quoi s'abonner aux notifications. `null` si ce serveur ne prévient pas. */
+  pushKey(): Promise<string | null>;
+  /** Réveille cet appareil à cette adresse, à la place de la précédente. */
+  subscribe(endpoint: string): Promise<void>;
+  unsubscribe(): Promise<void>;
   /**
    * Nos messages programmés, par heure. À redemander quand leur nombre change, ou que
    * la discussion est à relire.

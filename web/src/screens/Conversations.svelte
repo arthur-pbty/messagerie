@@ -4,6 +4,7 @@
   import { isAmbiguous, nameOf } from '../lib/friends.ts';
   import { summary, text } from '../lib/messages.ts';
   import type { Session } from '../lib/session.svelte.ts';
+  import Notifications from '../parts/Notifications.svelte';
   import Portrait from '../parts/Portrait.svelte';
   import Title from '../parts/Title.svelte';
 
@@ -19,6 +20,13 @@
     );
   }
 
+  /** Une seule fois, quand il y a quelqu'un pour écrire. */
+  const offered = $derived(
+    session.conversations.length > 0 &&
+      !session.notify.answered &&
+      (session.notify.state === 'off' || session.notify.state === 'install'),
+  );
+
   function preview(message: Message): string {
     const { state, kind, fromMe } = message;
     if (state === 'refused' || state === 'lost') return text.conversations.refused;
@@ -33,6 +41,11 @@
   <a href="#compte">{text.conversations.account}</a>
 </header>
 {#if !session.online && !open}<p class="soft late">{text.offline}</p>{/if}
+{#if offered}
+  <section class="offer" aria-label={text.notify.title}>
+    <Notifications notify={session.notify} offer />
+  </section>
+{/if}
 {#if session.conversations.length}
   <ul>
     {#each session.conversations as conversation (conversation.id)}
@@ -101,6 +114,13 @@
 
   header + p {
     margin: 0 0 0.5rem;
+  }
+
+  .offer {
+    margin: 0 0 1rem;
+    padding: 0.85rem 1rem 1rem;
+    border-radius: var(--corner);
+    background: var(--gum);
   }
 
   ul {

@@ -122,6 +122,21 @@ export const text = {
     busy: 'Changement en cours…',
   },
 
+  notify: {
+    title: 'Notifications',
+    offer: "Être prévenu quand un ami t'écrit ou t'appelle, même si l'app est fermée ?",
+    hint: "Même si l'app est fermée. La notification ne dit ni qui t'écrit, ni quoi.",
+    turnOn: 'Me prévenir sur cet appareil',
+    later: 'Plus tard',
+    on: "Cet appareil te prévient des messages et des appels, même si l'app est fermée.",
+    turnOff: 'Ne plus me prévenir',
+    blocked:
+      'Ton navigateur bloque les notifications de ce site. Pour en recevoir, autorise-les dans ses réglages.',
+    install:
+      "Pour être prévenu sur ton iPhone, ajoute l'app à ton écran d'accueil : dans Safari, touche Partager, puis « Sur l'écran d'accueil ». Ouvre-la ensuite de là, et connecte-toi une fois.",
+    failed: "Ce navigateur n'a pas réussi à activer les notifications.",
+  },
+
   deleteAccount: {
     title: 'Supprimer ton compte',
     warning:
