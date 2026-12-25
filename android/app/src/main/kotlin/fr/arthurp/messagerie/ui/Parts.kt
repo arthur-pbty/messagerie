@@ -112,6 +112,7 @@ fun PushButton(
     look: Look = Look.Plain,
     small: Boolean = false,
     enabled: Boolean = true,
+    icon: Icon? = null,
 ) {
     val main = if (look == Look.Danger) colors.red else colors.action
     val shape = RoundedCornerShape(Corner)
@@ -129,11 +130,11 @@ fun PushButton(
                 .padding(if (small) 13.dp else 20.dp, if (small) 6.dp else 12.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Words(
-                text,
-                style = Type.strong.copy(textAlign = TextAlign.Center),
-                color = if (look == Look.Primary) colors.onAction else main,
-            )
+            val ink = if (look == Look.Primary) colors.onAction else main
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                icon?.let { Drawing(it, ink) }
+                Words(text, style = Type.strong.copy(textAlign = TextAlign.Center), color = ink)
+            }
         }
     }
 }

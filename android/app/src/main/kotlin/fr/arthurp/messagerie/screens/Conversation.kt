@@ -67,6 +67,8 @@ import fr.arthurp.messagerie.shown
 import fr.arthurp.messagerie.shownName
 import fr.arthurp.messagerie.summary
 import fr.arthurp.messagerie.ui.Back
+import fr.arthurp.messagerie.ui.Icon
+import fr.arthurp.messagerie.ui.IconButton
 import fr.arthurp.messagerie.ui.Late
 import fr.arthurp.messagerie.ui.Look
 import fr.arthurp.messagerie.ui.Problem
@@ -228,6 +230,8 @@ fun Conversation(session: Session, conversation: Conversation) {
     )
 }
 
+private val KINDS = listOf(Triple(Icon.Phone, R.string.call_audio, false), Triple(Icon.Video, R.string.call_video, true))
+
 @Composable
 private fun Header(session: Session, conversation: Conversation) {
     Row(
@@ -241,6 +245,11 @@ private fun Header(session: Session, conversation: Conversation) {
                 !session.online -> Late { Soft(stringResource(R.string.offline)) }
                 conversation.id in session.typing -> Soft(stringResource(R.string.typing))
                 conversation.isAmbiguous(session.conversations) -> Soft(conversation.friend)
+            }
+        }
+        if (conversation.friends) {
+            for ((icon, name, video) in KINDS) {
+                IconButton(icon, stringResource(name), { session.calls.start(conversation.id, video) }, enabled = !session.calls.busy)
             }
         }
         TextLink(
@@ -359,6 +368,7 @@ private fun Messages(
                             session.scope.launch { if (discussion.reach(quoted)) target = quoted }
                         },
                         onReact = { emoji: String? -> onReact(message, emoji) }.takeIf { conversation.friends },
+                        onCall = { video: Boolean -> session.calls.start(conversation.id, video) }.takeIf { conversation.friends },
                         onDiscard = {
                             val outgoing = row.shown.outgoing
                             if (outgoing != null) onCancel(outgoing)

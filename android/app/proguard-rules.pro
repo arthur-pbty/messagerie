@@ -3,3 +3,7 @@
 -keep class * extends com.sun.jna.** { *; }
 -keep interface * extends com.sun.jna.** { *; }
 -dontwarn java.awt.**
+
+# La bibliothèque d'appels, elle aussi, appelle ces classes par leur nom.
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**

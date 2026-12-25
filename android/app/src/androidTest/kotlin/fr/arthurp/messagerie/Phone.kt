@@ -34,6 +34,8 @@ import androidx.compose.ui.test.swipeDown
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import fr.arthurp.messagerie.engine.CallAct
+import fr.arthurp.messagerie.engine.CallNow
 import fr.arthurp.messagerie.engine.Content
 import fr.arthurp.messagerie.engine.Draft
 import fr.arthurp.messagerie.engine.Engine
@@ -403,6 +405,26 @@ class Friend(name: String, password: String = PASSWORD) : Listener {
     }
 
     override fun progress(file: String, done: Float) = Unit
+
+    /** Où en est son appel. */
+    @Volatile
+    var call: CallNow? = null
+        private set
+    val line = FriendLine { engine }
+
+    override fun call(call: CallNow?) {
+        this.call = call
+    }
+
+    override fun act(act: CallAct) = line.act(act)
+
+    fun untilCall(what: String, seen: (CallNow?) -> Boolean) {
+        val end = System.currentTimeMillis() + LONGEST
+        while (!seen(call)) {
+            check(System.currentTimeMillis() < end) { "l'ami ne voit pas $what : $call" }
+            Thread.sleep(50)
+        }
+    }
 
     /** Ce qui a changé depuis le début. */
     val changes = CopyOnWriteArrayList<What>()

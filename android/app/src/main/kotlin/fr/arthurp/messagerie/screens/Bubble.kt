@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,6 +55,7 @@ import fr.arthurp.messagerie.engine.Content
 import fr.arthurp.messagerie.engine.File
 import fr.arthurp.messagerie.engine.FileKind
 import fr.arthurp.messagerie.engine.Message
+import fr.arthurp.messagerie.engine.Outcome
 import fr.arthurp.messagerie.engine.Outgoing
 import fr.arthurp.messagerie.engine.Reaction
 import fr.arthurp.messagerie.engine.State
@@ -64,6 +66,8 @@ import fr.arthurp.messagerie.shown
 import fr.arthurp.messagerie.summary
 import fr.arthurp.messagerie.timeOf
 import fr.arthurp.messagerie.ui.Corner
+import fr.arthurp.messagerie.ui.Drawing
+import fr.arthurp.messagerie.ui.Icon
 import fr.arthurp.messagerie.ui.Late
 import fr.arthurp.messagerie.ui.LocalInk
 import fr.arthurp.messagerie.ui.Problem
@@ -95,6 +99,8 @@ fun Bubble(
     onFollow: (String) -> Unit,
     /** Absent : on ne peut plus réagir. */
     onReact: ((emoji: String?) -> Unit)?,
+    /** Absent : on ne peut plus appeler. */
+    onCall: ((video: Boolean) -> Unit)?,
     onDiscard: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -143,7 +149,8 @@ fun Bubble(
                     }
                     val written = if (content is Content.File) message.text else resources.summary(message)
                     val text = remember(written) { linked(written) }
-                    if (written.isNotEmpty()) {
+                    if (content is Content.Call) CallLine(content, written, author, mine, onCall)
+                    else if (written.isNotEmpty()) {
                         val aloud = stringResource(R.string.mine, author, written)
                         Words(text, Modifier.semantics { contentDescription = aloud })
                     }
@@ -152,6 +159,23 @@ fun Bubble(
         }
         if (message.reactions.isNotEmpty()) Reactions(message.reactions, friend, onReact)
         Under(shown, now, last, read, stuck, session.online, onDiscard, onRetry)
+    }
+}
+
+/** Un appel passé. */
+@Composable
+private fun CallLine(call: Content.Call, written: String, author: String, mine: Boolean, onCall: ((video: Boolean) -> Unit)?) {
+    val missed = !mine && call.outcome is Outcome.Missed
+    val ink = if (missed) colors.red else LocalInk.current
+    val aloud = stringResource(R.string.mine, author, written)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.semantics { contentDescription = aloud }, Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
+            Drawing(if (call.video) Icon.Video else Icon.Phone, ink)
+            Words(written, style = if (missed) Type.strong else Type.body, color = ink)
+        }
+        if (onCall != null && call.outcome !is Outcome.Answered) {
+            TextLink(stringResource(R.string.call_again), { onCall(call.video) })
+        }
     }
 }
 

@@ -17,6 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.error
 import fr.arthurp.messagerie.engine.Account
+import fr.arthurp.messagerie.engine.CallAct
+import fr.arthurp.messagerie.engine.CallNow
 import fr.arthurp.messagerie.engine.Content
 import fr.arthurp.messagerie.engine.Contents
 import fr.arthurp.messagerie.engine.Conversation
@@ -115,7 +117,10 @@ class Session(
     var sound by mutableStateOf<Sound?>(null)
         private set
 
+    @Volatile
     private var engine: Engine? = null
+
+    val calls = Calls(context, this) { engine }
     private var failed = false
     private var active = false
     private val listeners = mutableSetOf<Ear>()
@@ -170,6 +175,14 @@ class Session(
             override fun progress(file: String, done: Float) {
                 main.post { progress[file] = done }
             }
+
+            override fun call(call: CallNow?) {
+                main.post { calls.changed(call) }
+            }
+
+            override fun act(act: CallAct) {
+                main.post { calls.act(act) }
+            }
         }
         val key = withContext(Dispatchers.IO) {
             // L'app s'est fermée pendant un enregistrement.
@@ -194,6 +207,7 @@ class Session(
     /** Pour les essais : une app qu'on ferme ne garde rien en marche. */
     fun close() {
         silence()
+        calls.close()
         scope.cancel()
         engine?.destroy()
         engine = null

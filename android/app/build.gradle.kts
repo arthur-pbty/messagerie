@@ -62,6 +62,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.jna) { artifact { type = "aar" } }
     implementation(libs.exifinterface)
+    implementation(libs.webrtc)
 
     testImplementation(libs.junit)
 

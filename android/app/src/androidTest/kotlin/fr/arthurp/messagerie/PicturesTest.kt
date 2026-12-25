@@ -3,6 +3,7 @@ package fr.arthurp.messagerie
 import androidx.test.platform.app.InstrumentationRegistry
 import fr.arthurp.messagerie.engine.FileKind
 import fr.arthurp.messagerie.engine.ImageFormat
+import fr.arthurp.messagerie.engine.Stage
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -141,5 +142,51 @@ class PicturesTest {
         phone.sees("Tes photos et fichiers prennent")
         phone.tap("1\u00A0jour")
         phone.picture("33-reglages")
+    }
+
+    @Test
+    fun everyCall() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        listOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA)
+            .forEach { automation.grantRuntimePermission(app.packageName, it) }
+        val tom = phone.with("Tom")
+        tom.does { call(it, true) }
+        phone.sees("Tom t'appelle en visio")
+        phone.picture("40-sonne")
+        phone.withLargeLetters { phone.picture("41-sonne-grand") }
+        phone.tap("Refuser")
+        phone.sees("Visio refusée")
+        tom.does { dismissCall() }
+        phone.picture("42-lignes")
+        phone.tap("Appeler")
+        phone.sees("Appel…")
+        phone.picture("43-appel")
+        tom.untilCall("la sonnerie") { it?.stage == Stage.RINGING }
+        tom.does { answerCall(false) }
+        phone.sees("0:0")
+        phone.tap("Couper le micro")
+        phone.picture("44-parole")
+        phone.night(true)
+        phone.picture("45-parole-nuit")
+        phone.night(false)
+        phone.withLargeLetters { phone.picture("46-parole-grand") }
+        phone.tap("Revenir à la discussion")
+        phone.sees("Revenir")
+        phone.picture("47-barre")
+        phone.tap("Revenir")
+        phone.tap("Allumer la caméra")
+        tom.does { toggleCamera() }
+        phone.seesNamed("Image de Tom")
+        phone.seesNamed("Ton image")
+        Thread.sleep(2_000)
+        phone.picture("48-visio")
+        phone.activity { it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        Thread.sleep(2_000)
+        phone.picture("49-visio-couche")
+        phone.activity { it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        Thread.sleep(1_000)
+        tom.does { hangUp() }
+        phone.sees("Appel terminé")
+        phone.picture("50-fin")
     }
 }

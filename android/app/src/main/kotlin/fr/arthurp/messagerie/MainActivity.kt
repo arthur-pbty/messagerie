@@ -5,8 +5,10 @@ import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -34,7 +37,10 @@ import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
+import fr.arthurp.messagerie.engine.Stage
 import fr.arthurp.messagerie.screens.AddFriend
+import fr.arthurp.messagerie.screens.CallBar
+import fr.arthurp.messagerie.screens.CallScreen
 import fr.arthurp.messagerie.screens.Conversation
 import fr.arthurp.messagerie.screens.Conversations
 import fr.arthurp.messagerie.screens.DeleteAccount
@@ -44,6 +50,7 @@ import fr.arthurp.messagerie.screens.Login
 import fr.arthurp.messagerie.screens.MyAccount
 import fr.arthurp.messagerie.screens.Recover
 import fr.arthurp.messagerie.screens.RenewCode
+import fr.arthurp.messagerie.screens.Ringing
 import fr.arthurp.messagerie.screens.SaveCode
 import fr.arthurp.messagerie.screens.Scheduled
 import fr.arthurp.messagerie.screens.SignUp
@@ -79,6 +86,7 @@ class MainActivity : ComponentActivity() {
 
     /** Un lien d'ami. Rouvrir l'app depuis les apps récentes ne le rejoue pas. */
     private fun follow(intent: Intent) {
+        if (intent.action == CALL) session.calls.folded = false
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (intent.action != Intent.ACTION_VIEW) return
         invitationSecret(intent.dataString)?.let(session::openLink)
@@ -109,8 +117,11 @@ class MainActivity : ComponentActivity() {
         session.screens += kept.filter { it != Screen.Invited }
     }
 
-    private companion object {
-        const val SCREENS = "screens"
+    companion object {
+        private const val SCREENS = "screens"
+
+        /** Montrer l'appel en cours. */
+        const val CALL = "fr.arthurp.messagerie.CALL"
     }
 }
 
@@ -125,6 +136,7 @@ fun Whole(session: Session) {
             Modifier.weight(1f).imePadding()
                 .windowInsetsPadding(beside.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
         ) {
+            Calling(session)
             val account = session.account
             // En grandes lettres, ils ne doivent pas prendre tout l'écran.
             val tallest = LocalWindowInfo.current.containerDpSize.height * 0.4f
@@ -165,6 +177,22 @@ fun Whole(session: Session) {
                 else -> Screens(session)
             }
         }
+    }
+}
+
+/** L'appel en cours, s'il y en a un : sa ligne ici, ou son écran par-dessus tout. */
+@Composable
+private fun Calling(session: Session) {
+    val calls = session.calls
+    val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { calls.answered() }
+    val asking = calls.asking
+    LaunchedEffect(asking) { if (asking != null) ask.launch(asking.toTypedArray()) }
+    val call = calls.now ?: return
+    val conversation = session.conversations.find { it.id == call.conversation } ?: return
+    when {
+        call.stage == Stage.RINGING -> Ringing(calls, call, conversation)
+        calls.folded -> CallBar(calls, call, conversation)
+        else -> CallScreen(session, call, conversation)
     }
 }
 
