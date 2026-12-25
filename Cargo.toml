@@ -38,6 +38,7 @@ hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"] }
 p256 = { version = "0.13", features = ["ecdsa"] }
 qrcodegen = "1.8"
+rqrr = { version = "0.11", default-features = false }
 rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum"] }
 rustix = { version = "1", features = ["fs"] }

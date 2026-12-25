@@ -7,6 +7,7 @@
   import Ringing from './parts/Ringing.svelte';
   import Account from './screens/Account.svelte';
   import AddFriend from './screens/AddFriend.svelte';
+  import Arrival from './screens/Arrival.svelte';
   import Call from './screens/Call.svelte';
   import Conversation from './screens/Conversation.svelte';
   import Conversations from './screens/Conversations.svelte';
@@ -59,6 +60,7 @@
     }
     if (session.route === '#inscription') return 'signUp';
     if (session.route === '#connexion') return 'login';
+    if (session.route === '#connexion/telephone') return 'arrival';
     return 'welcome';
   });
 
@@ -143,6 +145,7 @@
     {:else if screen === 'signUp'}<SignUp {session} />
     {:else if screen === 'saveCode'}<SaveCode {session} />
     {:else if screen === 'login'}<Login {session} />
+    {:else if screen === 'arrival'}<Arrival {session} />
     {:else if screen === 'recover'}<Recover {session} />
     {:else if screen === 'invited'}<Invited {session} invitation={session.invitation!} />
     {:else if screen === 'addFriend'}<AddFriend {session} />

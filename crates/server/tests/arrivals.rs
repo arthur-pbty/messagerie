@@ -15,7 +15,7 @@ use support::{
 const LAPTOP: &str = "Firefox sur Linux";
 
 async fn new_device(server: &TestServer) -> (Phone, Arrival) {
-    let phone = Phone::new(server).await;
+    let mut phone = Phone::new(server).await;
     let arrival = phone.app.arrive(LAPTOP).await.unwrap();
     (phone, arrival)
 }
@@ -208,7 +208,7 @@ async fn a_damaged_parcel_is_refused() {
 #[tokio::test]
 async fn endless_codes_are_refused() {
     let server = TestServer::start();
-    let flooder = open(server.visitor("198.51.100.1"), &Disk::default()).await;
+    let mut flooder = open(server.visitor("198.51.100.1"), &Disk::default()).await;
     let mut accepted = 0;
     while flooder.arrive(LAPTOP).await.is_ok() {
         accepted += 1;

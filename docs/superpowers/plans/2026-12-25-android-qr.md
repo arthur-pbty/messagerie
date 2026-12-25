@@ -37,10 +37,10 @@ scanne, demande le mot de passe, et le nouvel appareil est connecté. Ni ID ni m
 - Le certificat reçu ne correspond pas aux clés de l'appareil : refuser.
 
 ## Tâches
-- [ ] 1. `proto` et serveur : `POST /v1/arrivals`, `/v1/arrivals/accept`,
+- [x] 1. `proto` et serveur : `POST /v1/arrivals`, `/v1/arrivals/accept`,
   `/v1/arrivals/collect`.
-- [ ] 2. Noyau : `Arrival::open/shown/collect`, `Client::read_arrival/welcome`.
-- [ ] 3. Site : « Me connecter avec mon téléphone » sur l'écran de connexion.
+- [x] 2. Noyau : `Arrival::open/shown/collect`, `Client::read_arrival/welcome`.
+- [x] 3. Site : « Me connecter avec mon téléphone » sur l'écran de connexion.
 - [ ] 4. Android, nouvel appareil : le même écran.
 - [ ] 5. Android, téléphone : scanner, avertissement, mot de passe.
 - [ ] 6. Essai app ↔ site, relecture, décisions, fusion locale.

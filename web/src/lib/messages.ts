@@ -56,6 +56,21 @@ export const text = {
     submit: 'Se connecter',
     busy: 'Connexion…',
     forgotten: 'Mot de passe oublié ?',
+    byPhone: 'Me connecter avec mon téléphone',
+  },
+
+  arrival: {
+    title: 'Te connecter avec ton téléphone',
+    steps: [
+      `Ouvre ${APP_NAME} sur ton téléphone Android.`,
+      'Dans «\u00a0Mon compte\u00a0», touche «\u00a0Connecter un appareil\u00a0».',
+      'Vise ce code avec ton téléphone.',
+    ],
+    busy: 'Création du code…',
+    qrCode: 'QR code de cet appareil',
+    expired: 'Ce code a expiré.',
+    again: 'Montrer un nouveau code',
+    retry: 'Réessayer',
   },
 
   recover: {

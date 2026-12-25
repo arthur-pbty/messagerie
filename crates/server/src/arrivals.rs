@@ -7,10 +7,8 @@ use std::{
 
 use messagerie_proto::{
     Fixed,
-    api::{ErrorCode, Welcomed},
+    api::{ARRIVAL_SECONDS, ErrorCode, Welcomed},
 };
-
-const SECONDS: i64 = 5 * 60;
 
 #[derive(Default)]
 pub struct Arrivals(Mutex<HashMap<Fixed<16>, Slot>>);
@@ -23,7 +21,7 @@ struct Slot {
 impl Arrivals {
     /// Une case déjà ouverte reste telle quelle : son nom se lit dans le QR code.
     pub fn open(&self, slot: Fixed<16>, now: i64) {
-        let empty = Slot { expires_at: now + SECONDS, welcomed: None };
+        let empty = Slot { expires_at: now + ARRIVAL_SECONDS, welcomed: None };
         self.current(now).entry(slot).or_insert(empty);
     }
 

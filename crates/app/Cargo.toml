@@ -24,6 +24,7 @@ hyper-rustls.workspace = true
 serde.workspace = true
 hyper-util.workspace = true
 rand.workspace = true
+rqrr.workspace = true
 rusqlite.workspace = true
 rustls.workspace = true
 thiserror.workspace = true

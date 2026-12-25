@@ -169,6 +169,19 @@ export class Session {
     this.enter(await this.#ask((client) => client.login(id, password)));
   }
 
+  /** Un QR code à montrer, qui expire à `until`, en millisecondes depuis 1970. */
+  async arrive(): Promise<{ until: number; squares: boolean[][] }> {
+    const { squares, expiresIn } = await this.#ask((client) => client.arrive());
+    return { squares, until: Date.now() + 1_000 * expiresIn };
+  }
+
+  /** `false` tant qu'aucun téléphone n'a fait entrer cet appareil. */
+  async collect(): Promise<boolean> {
+    const account = await this.#ask((client) => client.collect());
+    if (account) this.enter(account);
+    return account !== null;
+  }
+
   async recover(id: string, code: string, newPassword: string): Promise<void> {
     const back = this.account ? '#compte' : '';
     this.enter(await this.#ask((client) => client.recover(id, code, newPassword)), back);

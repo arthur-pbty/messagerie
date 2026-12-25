@@ -1,6 +1,6 @@
 //! Le noyau, à l'écart de la page : ses calculs ne la bloquent pas.
 
-import init, { Core, qr } from './pkg/messagerie_wasm.js';
+import init, { Core, qr, type Arrival } from './pkg/messagerie_wasm.js';
 import { photo } from '../lib/pictures.ts';
 import { DeviceStorage } from './storage.ts';
 import { Transfers, type Watch } from './transfers.ts';
@@ -40,6 +40,8 @@ const RETRY_SECONDS = [1, 2, 5, 10, 30];
 const tabs = new BroadcastChannel(NAME);
 let core: Core;
 let storage: DeviceStorage;
+/** Cet appareil, tant qu'il attend qu'un téléphone le fasse entrer. */
+let arrival: Arrival | undefined;
 
 const methods = {
   /** `false` si un autre onglet tient déjà le compte. */
@@ -79,6 +81,21 @@ const methods = {
 
   async login(id: string, password: string, deviceName: string): Promise<Account> {
     await core.login(id, password, deviceName);
+    pause.abort();
+    return connected();
+  },
+
+  async arrive(deviceName: string): Answered<'arrive'> {
+    arrival?.free();
+    arrival = undefined;
+    arrival = await core.arrive(deviceName);
+    return JSON.parse(arrival.shown());
+  },
+
+  async collect(): Promise<Account | null> {
+    if (!arrival || !(await core.collect(arrival))) return null;
+    arrival.free();
+    arrival = undefined;
     pause.abort();
     return connected();
   },

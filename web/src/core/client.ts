@@ -38,6 +38,8 @@ function client(connection: Connection): Client {
     register: (name, password) => keep(connection.call('register', name, password, device)),
     confirmCode: () => connection.call('confirmCode'),
     login: (id, password) => keep(connection.call('login', id, password, device)),
+    arrive: () => connection.call('arrive', device),
+    collect: () => keep(connection.call('collect')),
     recover: (id, code, password) => keep(connection.call('recover', id, code, password, device)),
     devices: () => connection.call('devices'),
     disconnect: (id) => connection.call('disconnect', id),
@@ -94,9 +96,9 @@ function client(connection: Connection): Client {
  * Sans cette demande, le navigateur peut effacer nos données quand il manque de
  * place. Il est libre de refuser.
  */
-async function keep(connecting: Promise<Account>): Promise<Account> {
+async function keep<A extends Account | null>(connecting: Promise<A>): Promise<A> {
   const account = await connecting;
-  navigator.storage.persist().catch(() => {});
+  if (account) navigator.storage.persist().catch(() => {});
   return account;
 }
 

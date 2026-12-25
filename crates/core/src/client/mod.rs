@@ -148,7 +148,8 @@ impl<T: Transport, S: Storage> Client<T, S> {
     }
 
     /// Montre cet appareil à un téléphone déjà connecté, qui le fera entrer.
-    pub async fn arrive(&self, device_name: &str) -> Result<Arrival, Error> {
+    pub async fn arrive(&mut self, device_name: &str) -> Result<Arrival, Error> {
+        self.save().await;
         let arrival = Arrival::new(device_name);
         arrival.open(&self.transport).await?;
         Ok(arrival)

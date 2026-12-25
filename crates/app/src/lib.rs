@@ -7,6 +7,7 @@ mod turns;
 mod wake;
 
 mod actions;
+mod arrivals;
 mod calls;
 mod cutter;
 mod disk;
@@ -18,6 +19,7 @@ mod outbox;
 mod shelf;
 mod shown;
 
+pub use arrivals::{Arrival, new_device_name, scan};
 pub use calls::{CallAct, CallNow, CallProblem, LinkState, LinkTold, Reason, Stage};
 pub use disk::Disk;
 pub use engine::{Engine, Listener};

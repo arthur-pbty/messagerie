@@ -30,6 +30,19 @@ fn start() {
     }));
 }
 
+/// Cet appareil, qui attend d'être accueilli.
+#[wasm_bindgen]
+pub struct Arrival(messagerie_core::Arrival);
+
+#[wasm_bindgen]
+impl Arrival {
+    /// Le QR code à montrer, comme `qr`, et le temps qu'il dure en secondes.
+    pub fn shown(&self) -> String {
+        let squares = messagerie_core::qr(&self.0.text());
+        json!({ "squares": squares, "expiresIn": messagerie_core::ARRIVAL_SECONDS }).to_string()
+    }
+}
+
 /// Une seule méthode à la fois : attendre la fin de chacune avant la suivante.
 #[wasm_bindgen]
 pub struct Core(Client<Fetch, Disk>);
@@ -78,6 +91,16 @@ impl Core {
     ) -> Result<(), JsValue> {
         let password = Zeroizing::new(password);
         self.0.login(&id, &password, &device_name).await.map_err(code)
+    }
+
+    /// Montre cet appareil à un téléphone déjà connecté, qui le fera entrer.
+    pub async fn arrive(&mut self, device_name: String) -> Result<Arrival, JsValue> {
+        self.0.arrive(&device_name).await.map(Arrival).map_err(code)
+    }
+
+    /// `true` une fois entré. À redemander tant que ce n'est pas le cas.
+    pub async fn collect(&mut self, arrival: &Arrival) -> Result<bool, JsValue> {
+        self.0.collect(&arrival.0).await.map_err(code)
     }
 
     pub async fn recover(

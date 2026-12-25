@@ -6,6 +6,9 @@ use sha2::{Digest, Sha256};
 use super::NewDevice;
 use crate::{Bytes, Fixed};
 
+/// Le temps qu'un nouvel appareil peut attendre qu'on l'accueille.
+pub const ARRIVAL_SECONDS: i64 = 5 * 60;
+
 const SLOT: &[u8] = b"messagerie/v1/arrival/slot";
 
 /// Le nom de la case qui s'ouvre avec ce secret. Il est dans le QR code, le secret non.

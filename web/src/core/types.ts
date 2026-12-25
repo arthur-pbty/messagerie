@@ -207,6 +207,10 @@ export interface Client {
   /** Efface le code de secours de l'appareil, une fois noté. */
   confirmCode(): Promise<Account>;
   login(id: string, password: string): Promise<Account>;
+  /** Montre un QR code qu'un téléphone déjà connecté peut lire. Il remplace le précédent. */
+  arrive(): Promise<{ squares: boolean[][]; expiresIn: number }>;
+  /** `null` tant qu'aucun téléphone n'a fait entrer cet appareil. */
+  collect(): Promise<Account | null>;
   recover(id: string, code: string, newPassword: string): Promise<Account>;
   devices(): Promise<Device[]>;
   disconnect(id: string): Promise<void>;

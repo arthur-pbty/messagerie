@@ -21,7 +21,7 @@
   svg {
     display: block;
     width: 100%;
-    max-width: 15rem;
+    max-width: 18rem;
     margin: 0 auto;
     background: #ffffff;
     shape-rendering: crispedges;

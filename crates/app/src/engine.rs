@@ -87,7 +87,7 @@ pub(crate) struct Inside {
     pub line: Line,
     /// Le réseau est peut-être revenu.
     pub returned: Notify,
-    device_name: String,
+    pub device_name: String,
     pub listener: Arc<dyn Listener>,
     online: AtomicBool,
     /// L'app est à l'écran.
@@ -454,7 +454,7 @@ impl Inside {
         turn.await
     }
 
-    async fn connected(&self) -> Result<Account, Error> {
+    pub async fn connected(&self) -> Result<Account, Error> {
         self.hurry();
         account(&*self.core.lock().await).ok_or(Error::SessionRevoked)
     }
