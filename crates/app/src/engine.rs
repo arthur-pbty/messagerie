@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use messagerie_core::{Body, CallSignal, Changed, Client, Error, RecoveryCode, Update};
+use messagerie_core::{Body, CallSignal, Changed, Client, Error, RecoveryCode, Update, Waiter};
 use messagerie_proto::{ConversationId, MessageId};
 use tokio::{
     pin,
@@ -36,6 +36,8 @@ use crate::{
 
 /// Une demande plus longue ne retient plus ce qui se fait sans réseau.
 const PATIENCE: Duration = Duration::from_millis(300);
+/// Ni l'écoute des nouveautés : pendant ce temps, un appel ne sonnerait pas.
+const LISTENER_PATIENCE: Duration = Duration::from_secs(2);
 /// Après chaque échec, de plus en plus tard.
 pub(crate) const RETRIES: [Duration; 5] = [
     Duration::from_secs(1),
@@ -444,11 +446,15 @@ pub(crate) async fn finish<R: Send + 'static>(
 impl Inside {
     /// Prend la main sans attendre le réseau, quitte à couper ce qui s'en sert.
     pub async fn soon(&self) -> MutexGuard<'_, Core> {
+        self.within(PATIENCE).await
+    }
+
+    async fn within(&self, patience: Duration) -> MutexGuard<'_, Core> {
         let turn = self.core.lock();
         pin!(turn);
         tokio::select! {
             core = &mut turn => return core,
-            () = sleep(PATIENCE) => {}
+            () = sleep(patience) => {}
         }
         let _impatience = self.cutter.hurry();
         turn.await
@@ -562,7 +568,7 @@ impl Inside {
         urgent: bool,
         stale: &mut BTreeSet<ConversationId>,
     ) -> Result<bool, Error> {
-        let mut core = if urgent { self.soon().await } else { self.core.lock().await };
+        let mut core = self.within(if urgent { PATIENCE } else { LISTENER_PATIENCE }).await;
         if core.account().is_none() {
             return Ok(false);
         }
@@ -588,14 +594,20 @@ impl Inside {
     }
 
     /// Relit les derniers messages de ces discussions : l'appareil les garde, pour les
-    /// montrer sans réseau même si la personne ne les a pas ouvertes.
-    async fn keep(&self, stale: &mut BTreeSet<ConversationId>) -> Result<(), Error> {
+    /// montrer sans réseau même si la personne ne les a pas ouvertes. Une fois `enough`, le
+    /// reste attend le tour suivant.
+    async fn keep(
+        &self,
+        stale: &mut BTreeSet<ConversationId>,
+        enough: &AtomicBool,
+    ) -> Result<(), Error> {
         while let Some(id) = stale.first().copied() {
             let mut core = self.core.lock().await;
             self.cutter.allow();
             let done = self.reread(&mut core, &id).await;
             let cut = self.cutter.forbid();
             match done {
+                Err(Error::Network) if cut && enough.load(Ordering::SeqCst) => return Ok(()),
                 Err(Error::Network) if cut => continue,
                 Err(Error::Network) => return Err(Error::Network),
                 // Retirée entre-temps, ou en panne : elle seule.
@@ -648,10 +660,41 @@ impl Inside {
             || self.line.busy()
     }
 
-    /// Attend une nouveauté. Rend `true` si un signal attend.
-    async fn wait(&self, pause: &CancellationToken) -> Result<bool, Error> {
-        let http = self.aside(LONGEST_REQUEST);
-        let waiter = self.core.lock().await.waiter(http);
+    /// Fait ce que `keep` doit faire en guettant déjà la suite, qui l'interrompt. Rend `true`
+    /// si un signal attend.
+    async fn wait(
+        &self,
+        number: u64,
+        pause: &CancellationToken,
+        stale: &mut BTreeSet<ConversationId>,
+    ) -> Result<bool, Error> {
+        let waiter = self.soon().await.waiter(self.aside(LONGEST_REQUEST));
+        let news = self.news(waiter, pause);
+        pin!(news);
+        let enough = AtomicBool::new(false);
+        {
+            let kept = self.keep(stale, &enough);
+            pin!(kept);
+            tokio::select! {
+                done = &mut kept => done?,
+                heard = &mut news => {
+                    enough.store(true, Ordering::SeqCst);
+                    // Le noyau doit finir ce qu'il fait : on ne coupe que sa demande.
+                    let _impatience = self.cutter.hurry();
+                    kept.await?;
+                    return heard;
+                }
+            }
+        }
+        self.ended.send_replace(number);
+        news.await
+    }
+
+    async fn news(
+        &self,
+        waiter: Option<Waiter<Http>>,
+        pause: &CancellationToken,
+    ) -> Result<bool, Error> {
         match waiter {
             Some(waiter) if self.follows() => tokio::select! {
                 heard = waiter.wait() => heard,
@@ -680,9 +723,7 @@ impl Inside {
         while more {
             more = self.step(false, stale).await?;
         }
-        self.keep(stale).await?;
-        self.ended.send_replace(number);
-        self.wait(pause).await
+        self.wait(number, pause, stale).await
     }
 }
 

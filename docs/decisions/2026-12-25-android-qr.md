@@ -60,3 +60,12 @@ derrière.
   Il nomme maintenant le nouveau.
 
 Le lecteur a reçu près de 13 000 images tordues ou abîmées sans planter.
+
+## Un défaut plus ancien, trouvé par un essai qui échouait parfois
+
+Pendant qu'une longue demande était en cours, un message reçu faisait sortir l'app de son
+attente, et elle se mettait en file derrière la demande avant d'écouter à nouveau : un appel
+arrivé là pouvait ne sonner que 30 secondes plus tard, sur le site comme dans l'app. L'écoute
+coupe maintenant une demande de plus de 2 secondes, qui est refaite ensuite, et l'app relit
+les discussions en écoutant déjà la suite. *Coût : sur un réseau très lent, une page de
+messages peut être demandée deux fois quand un message arrive.*

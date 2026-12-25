@@ -7,12 +7,12 @@ use std::{
     path::Path,
     sync::{
         Arc, Condvar, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
 
-use axum::{Router, extract::Request, middleware::Next};
+use axum::{Router, extract::Request, http::Method, middleware::Next};
 use messagerie_app::{
     CallAct, CallNow, Content, Draft, Engine, Failure, File, FileKind, Listener, Message, News,
     Outgoing, Post, Posted, Prepared,
@@ -31,6 +31,8 @@ pub struct Server {
     pub requests: Arc<AtomicUsize>,
     /// Ce que chaque réponse attend avant de partir, en millisecondes.
     pub slowness: Arc<AtomicUsize>,
+    /// Les pages de messages ne répondent plus.
+    pub no_pages: Arc<AtomicBool>,
     _data: TempDir,
 }
 
@@ -50,11 +52,18 @@ impl Server {
         let app = app(&config, Arc::new(SystemClock), Arc::new(Https::default())).unwrap();
         let (requests, slowness) = (Arc::<AtomicUsize>::default(), Arc::<AtomicUsize>::default());
         let (counted, slowed) = (requests.clone(), slowness.clone());
+        let no_pages = Arc::<AtomicBool>::default();
+        let stuck = no_pages.clone();
         let router =
             app.router.layer(axum::middleware::from_fn(move |request: Request, next: Next| {
                 counted.fetch_add(1, Ordering::SeqCst);
-                let slowed = slowed.clone();
+                let (slowed, stuck) = (slowed.clone(), stuck.clone());
                 async move {
+                    let page = request.uri().path().ends_with("/messages")
+                        && request.method() == Method::GET;
+                    while page && stuck.load(Ordering::SeqCst) {
+                        sleep(Duration::from_millis(20)).await;
+                    }
                     // L'attente des nouveautés est longue de toute façon.
                     if !request.uri().path().starts_with("/v1/wait") {
                         sleep(Duration::from_millis(slowed.load(Ordering::SeqCst) as u64)).await;
@@ -68,6 +77,7 @@ impl Server {
             running: None,
             requests,
             slowness,
+            no_pages,
             _data: data,
         };
         server.come_back().await;

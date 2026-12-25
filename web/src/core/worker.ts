@@ -34,6 +34,8 @@ const LONGEST_WAIT_MILLISECONDS = 30_000;
 const LONGEST_REQUEST_MILLISECONDS = 30_000;
 /** Une demande plus longue ne retient plus ce qui se fait sans réseau. */
 const PATIENCE_MILLISECONDS = 300;
+/** Ni l'écoute des nouveautés : pendant ce temps, un appel ne sonnerait pas. */
+const LISTENER_PATIENCE_MILLISECONDS = 2_000;
 /** Après chaque échec, de plus en plus tard. */
 const RETRY_SECONDS = [1, 2, 5, 10, 30];
 
@@ -381,11 +383,11 @@ let request = new AbortController();
 let cuttable = false;
 
 /** Comme `alone`, sans attendre le réseau, quitte à couper ce qui s'en sert. */
-function soon<T>(work: () => T | Promise<T>): Promise<T> {
+function soon<T>(work: () => T | Promise<T>, longest = PATIENCE_MILLISECONDS): Promise<T> {
   const patience = setTimeout(() => {
     impatient.add(work);
     cut();
-  }, PATIENCE_MILLISECONDS);
+  }, longest);
   return alone(() => {
     clearTimeout(patience);
     impatient.delete(work);
@@ -461,10 +463,10 @@ async function follow(): Promise<void> {
     const { signal } = (pause = new AbortController());
     try {
       // L'appel d'un ami n'attend pas derrière une longue demande.
-      let more = await (called ? soon(step) : alone(step));
+      let more = await (called ? soon(step) : soon(step, LISTENER_PATIENCE_MILLISECONDS));
       if (called) await soon(hear);
       called = false;
-      while (more) more = await alone(step);
+      while (more) more = await soon(step, LISTENER_PATIENCE_MILLISECONDS);
       failures = 0;
       called = await news(signal);
     } catch (error) {
@@ -523,7 +525,7 @@ async function hear(): Promise<void> {
 
 /** Rend `true` si un signal d'appel attend. */
 async function news(signal: AbortSignal): Promise<boolean> {
-  const waiter = await alone(() => core.waiter(signal));
+  const waiter = await soon(() => core.waiter(signal));
   if (!waiter) return aborted(signal).then(() => false);
   const lost = setTimeout(() => pause.abort(), LONGEST_WAIT_MILLISECONDS);
   return waiter.wait().finally(() => clearTimeout(lost));

@@ -8,6 +8,8 @@ import { SOON, friends } from './people.ts';
 import { openTab, ready, resetBrowser } from './tab.ts';
 
 const HISTORY = '**/v1/conversations/*/messages*';
+/** Seulement la page que Léa demande : ses amis envoient à la même adresse. */
+const OLDER = '**/v1/conversations/*/messages?before=*';
 const RING = { kind: 'ring', video: true, sdp: 'v=0', at: 5 } as const;
 
 afterEach(resetBrowser);
@@ -60,6 +62,23 @@ test('a long request does not hold back a signal', async () => {
     await expect.poll(() => screen.signals.length, SOON).toBe(1);
   } finally {
     await commands.unblock(HISTORY);
+  }
+});
+
+/** Un message le fait sortir de son attente : il doit s'y remettre malgré la longue demande. */
+test('a signal is heard even just after a message, behind a long request', async () => {
+  const { client, screen, zoe, id } = await friends(await openTab());
+  await commands.hold(OLDER);
+  try {
+    client.messages(id, 1).catch(() => {});
+    await commands.isHeld(OLDER);
+    await zoe.compose(id, JSON.stringify({ text: 'je t’appelle' }));
+    await heardBy(zoe);
+    await zoe.signal(id, newCall(), JSON.stringify(RING));
+    await expect.poll(() => screen.signals.length, SOON).toBe(1);
+    await expect.poll(() => screen.received, SOON).toContain('je t’appelle');
+  } finally {
+    await commands.unblock(OLDER);
   }
 });
 

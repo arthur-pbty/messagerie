@@ -3,10 +3,14 @@
 
 mod support;
 
-use std::{sync::atomic::Ordering, time::Duration};
+use std::{
+    sync::atomic::Ordering,
+    time::{Duration, Instant},
+};
 
 use messagerie_app::{CallAct, Content, LinkState, LinkTold, Outcome, Reason, Stage};
-use support::{Phone, Server};
+use support::{PASSWORD, Phone, Server};
+use tempfile::TempDir;
 use tokio::time::sleep;
 
 impl Phone {
@@ -74,6 +78,20 @@ async fn talk(lea: &Phone, tom: &Phone, id: &str) -> String {
     call
 }
 
+/// `from` appelle, et cela sonne vite chez `to`.
+async fn rings(from: &Phone, to: &Phone, id: &str) {
+    let start = Instant::now();
+    from.engine.call(id.to_owned(), false).unwrap();
+    from.opens().await;
+    let offer = |act: &CallAct| match act {
+        CallAct::Offer { call } => Some(call.clone()),
+        _ => None,
+    };
+    from.engine.described(from.asked("offre", offer).await, Some("offre".into()));
+    to.reaches(Stage::Ringing).await;
+    assert!(start.elapsed() < Duration::from_secs(6), "{:?}", start.elapsed());
+}
+
 /// Les lignes d'appel de la discussion.
 async fn lines(phone: &Phone, id: &str) -> Vec<(bool, Outcome)> {
     let page = phone.engine.messages(id.to_owned(), None).await.unwrap();
@@ -121,6 +139,52 @@ async fn two_friends_talk_and_the_call_leaves_a_line() {
         assert!(matches!(found[..], [(false, Outcome::Answered { seconds: 1..=3 })]), "{found:?}");
     }
     lea.eventually("la fin s'efface", |screen| screen.call.lock().unwrap().is_none()).await;
+}
+
+/// Un nouvel appareil relit chaque discussion, et doit écouter pendant ce temps.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_rings_while_the_engine_reads_a_page_that_never_comes() {
+    let server = Server::start().await;
+    let (lea, tom, id, _dirs) = server.friends().await;
+    tom.write(&id, "Bonjour").await;
+    lea.receives("Bonjour").await;
+    server.no_pages.store(true, Ordering::SeqCst);
+    let dir = TempDir::new().unwrap();
+    let tablet = server.open(dir.path()).await;
+    tablet.engine.set_active(true);
+    let account = lea.engine.account().await.unwrap().id;
+    tablet.engine.login(account, PASSWORD.to_owned()).await.unwrap();
+    // Le temps d'entrer dans la discussion, et de commencer à la relire.
+    sleep(Duration::from_secs(1)).await;
+    rings(&tom, &tablet, &id).await;
+    server.no_pages.store(false, Ordering::SeqCst);
+    tablet.engine.decline_call();
+    tom.write(&id, "Tu dormais ?").await;
+    tablet.receives("Tu dormais ?").await;
+    // D'avant son arrivée : seule la relecture interrompue pouvait le lui apprendre.
+    for _ in 0..200 {
+        let kept = tablet.engine.kept(id.clone()).await.unwrap().messages;
+        if kept.iter().any(|one| one.text == "Bonjour") {
+            return;
+        }
+        sleep(Duration::from_millis(25)).await;
+    }
+    panic!("la relecture n'est pas reprise");
+}
+
+/// Un message fait sortir de l'attente : il faut s'y remettre malgré la longue demande.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_rings_behind_a_page_that_never_comes() {
+    let server = Server::start().await;
+    let (lea, tom, id, _dirs) = server.friends().await;
+    server.no_pages.store(true, Ordering::SeqCst);
+    let (engine, asked) = (lea.engine.clone(), id.clone());
+    let page = tokio::spawn(async move { engine.messages(asked, None).await });
+    sleep(Duration::from_millis(200)).await;
+    tom.write(&id, "Je t'appelle").await;
+    rings(&tom, &lea, &id).await;
+    server.no_pages.store(false, Ordering::SeqCst);
+    assert!(!page.await.unwrap().unwrap().messages.is_empty(), "la demande coupée est refaite");
 }
 
 #[tokio::test(flavor = "multi_thread")]
