@@ -25,7 +25,7 @@ use axum::{
 use messagerie_core::{
     Client, Method, NetworkError, Record, Request, Response, Storage, StorageError, Transport,
 };
-use messagerie_server::{App, Clock, Config, RelaySettings, app};
+use messagerie_server::{App, Clock, Config, Courier, Push, RelaySettings, app};
 use serde_json::Value;
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -33,6 +33,7 @@ use zeroize::Zeroizing;
 
 pub struct TestServer {
     pub clock: Arc<ManualClock>,
+    pub courier: Arc<FakeCourier>,
     pub data_dir: TempDir,
     settings: Settings,
     app: App,
@@ -45,6 +46,7 @@ struct Settings {
     web_dir: Option<PathBuf>,
     account_bytes: Option<u64>,
     relay: Option<RelaySettings>,
+    site: Option<String>,
 }
 
 impl TestServer {
@@ -63,6 +65,12 @@ impl TestServer {
         Self::with(Settings { relay, ..Settings::default() })
     }
 
+    /// Prévient les appareils dont l'app est fermée.
+    pub fn with_push() -> Self {
+        let site = Some("https://messagerie.example".to_owned());
+        Self::with(Settings { site, ..Settings::default() })
+    }
+
     pub fn behind_a_proxy() -> Self {
         Self::with(Settings { trust_proxy: true, ..Settings::default() })
     }
@@ -70,8 +78,9 @@ impl TestServer {
     fn with(settings: Settings) -> Self {
         let clock = Arc::new(ManualClock(AtomicI64::new(1_800_000_000)));
         let data_dir = tempfile::tempdir().unwrap();
-        let app = start(data_dir.path(), &settings, clock.clone());
-        Self { clock, data_dir, settings, app }
+        let courier = Arc::new(FakeCourier::default());
+        let app = start(data_dir.path(), &settings, clock.clone(), courier.clone());
+        Self { clock, courier, data_dir, settings, app }
     }
 
     /// Le site est dans le dossier des données, à un `..` de la base.
@@ -90,7 +99,8 @@ impl TestServer {
 
     /// Comme après une mise à jour : la mémoire est perdue, la base reste.
     pub fn restart(&mut self) {
-        self.app = start(self.data_dir.path(), &self.settings, self.clock.clone());
+        let (clock, courier) = (self.clock.clone(), self.courier.clone());
+        self.app = start(self.data_dir.path(), &self.settings, clock, courier);
     }
 
     /// Le ménage que le serveur fait toutes les heures.
@@ -101,6 +111,11 @@ impl TestServer {
     /// Ce que le serveur fait chaque seconde pour les messages programmés.
     pub async fn release(&self) {
         self.app.release().await;
+    }
+
+    /// Ce que le serveur fait juste après.
+    pub async fn push(&self) {
+        self.app.push().await;
     }
 
     pub fn visitor(&self, ip: &str) -> InProcess {
@@ -117,8 +132,13 @@ impl TestServer {
     }
 }
 
-fn start(data_dir: &Path, settings: &Settings, clock: Arc<ManualClock>) -> App {
-    let Settings { trust_proxy, web_dir, account_bytes, relay } = settings.clone();
+fn start(
+    data_dir: &Path,
+    settings: &Settings,
+    clock: Arc<ManualClock>,
+    courier: Arc<FakeCourier>,
+) -> App {
+    let Settings { trust_proxy, web_dir, account_bytes, relay, site } = settings.clone();
     let config = Config {
         data_dir: data_dir.to_owned(),
         listen: "127.0.0.1:0".parse().unwrap(),
@@ -126,8 +146,38 @@ fn start(data_dir: &Path, settings: &Settings, clock: Arc<ManualClock>) -> App {
         trust_proxy,
         account_bytes: account_bytes.unwrap_or(5 << 30),
         relay,
+        site,
     };
-    app(&config, clock).unwrap()
+    app(&config, clock, courier).unwrap()
+}
+
+/// Les services de notification, sans réseau.
+#[derive(Default)]
+pub struct FakeCourier {
+    sent: Mutex<Vec<Push>>,
+    status: Mutex<Option<u16>>,
+}
+
+impl FakeCourier {
+    /// Ce qui est arrivé depuis la dernière fois.
+    pub fn take(&self) -> Vec<Push> {
+        std::mem::take(&mut self.sent.lock().unwrap())
+    }
+
+    /// Ce que les services répondent désormais. 0 : ils sont en panne.
+    pub fn answer(&self, status: u16) {
+        *self.status.lock().unwrap() = Some(status);
+    }
+}
+
+impl Courier for FakeCourier {
+    fn send(&self, push: &Push) -> Result<u16, String> {
+        self.sent.lock().unwrap().push(push.clone());
+        match self.status.lock().unwrap().unwrap_or(201) {
+            0 => Err("panne".to_owned()),
+            status => Ok(status),
+        }
+    }
 }
 
 pub struct ManualClock(AtomicI64);

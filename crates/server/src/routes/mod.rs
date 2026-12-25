@@ -8,6 +8,7 @@ pub mod devices;
 pub mod files;
 pub mod invitations;
 pub mod login;
+pub mod push;
 pub mod recover;
 pub mod register;
 pub mod scheduled;

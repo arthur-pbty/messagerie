@@ -12,8 +12,8 @@ use serde_bytes::ByteBuf;
 
 use super::{Client, friends::Friends};
 use crate::{
-    Change as MessageChange, Conversation, DeviceState, Error, Message, SendState, Storage,
-    Transport,
+    Change as MessageChange, Conversation, DeviceState, Error, Message, Outcome, SendState,
+    Storage, Transport,
     content::Content,
     group::{Change, Group, Person, Read},
     message::Copies,
@@ -408,6 +408,10 @@ impl<S: Storage> Exchange<'_, S> {
                     Content::Timer { lasts } => Some(lasts.unwrap_or(0)),
                     _ => None,
                 },
+                quiet: matches!(
+                    waiting.content,
+                    Content::Call { outcome: Outcome::Answered { .. }, .. }
+                ),
             };
             match self.server.post(&self.path("messages"), &message).await {
                 Ok(sent) => self.sent(waiting, sent),

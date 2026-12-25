@@ -16,7 +16,7 @@ use crate::{
     auth::Session,
     conversations::{account_id, show_presence, touch},
     error::ApiError,
-    files,
+    files, push,
 };
 
 const ENTRIES_AT_ONCE: usize = 200;
@@ -106,7 +106,7 @@ pub fn send(
     message: &NewMessage,
     now: i64,
 ) -> Result<MessageAccepted, ApiError> {
-    let NewMessage { message_id, last_change, mls, copies, about, file, timer } = message;
+    let NewMessage { message_id, last_change, mls, copies, about, file, timer, quiet } = message;
     // Notre réponse s'est perdue, et l'app renvoie le même message.
     let sql = "SELECT seq, created_at, lasts FROM entries
         WHERE conversation_id = ?1 AND message_id = ?2 AND account_id = ?3";
@@ -153,6 +153,9 @@ pub fn send(
         insert.execute(params![id.as_bytes(), seq, account.to_string(), copy.0])?;
     }
     start_clock(db, id, &session.account_id, Some(seq), now)?;
+    if timer.is_none() && !quiet {
+        push::wake_others(db, id, &session.account_id, false)?;
+    }
     Ok(MessageAccepted { seq, at: now, lasts })
 }
 
@@ -197,6 +200,7 @@ pub fn write_scheduled(
         FROM scheduled_copies WHERE conversation_id = ?1 AND message_id = ?2";
     db.execute(sql, params![id.as_bytes(), message.as_bytes(), seq])?;
     start_clock(db, id, author.0, Some(seq), now)?;
+    push::wake_others(db, id, author.0, false)?;
     Ok(())
 }
 

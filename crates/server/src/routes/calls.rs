@@ -16,7 +16,7 @@ use crate::{
     conversations,
     error::ApiError,
     limits::Action,
-    relay, signals,
+    push, relay, signals,
 };
 
 pub async fn signal(
@@ -31,6 +31,9 @@ pub async fn signal(
     app.limits.check_account(action, &session.account_id, now)?;
     let checked = app.db.call(move |db| {
         signals::check(db, &id, &session.account_id, &new)?;
+        if new.ring {
+            push::wake_others(db, &id, &session.account_id, true)?;
+        }
         let heard = !new.typing || conversations::show_presence(db, &id)?;
         Ok((session, new, heard))
     });

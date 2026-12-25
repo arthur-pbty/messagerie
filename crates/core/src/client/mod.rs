@@ -3,6 +3,7 @@
 mod calls;
 mod friends;
 mod messages;
+mod push;
 mod scheduled;
 mod sync;
 

@@ -5,6 +5,7 @@ mod calls;
 mod conversations;
 mod files;
 mod friends;
+mod push;
 mod scheduled;
 
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,7 @@ pub use calls::*;
 pub use conversations::*;
 pub use files::*;
 pub use friends::*;
+pub use push::*;
 pub use scheduled::*;
 
 /// Corps de toute réponse d'erreur.

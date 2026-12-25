@@ -33,9 +33,11 @@ use crate::{
     expire,
     expiring::Expiring,
     limits::Limits,
+    push::{Courier, Pushes},
     routes::{
         account, calls, changes, conversations, devices, files, invitations,
         login::{self, Login, Ticket},
+        push as push_routes,
         recover::{self, Recovery},
         register, scheduled as scheduled_routes, settings,
     },
@@ -75,10 +77,24 @@ impl App {
         // Comme pour `cleanup`.
         let _ = self.state.db.call(release).await;
     }
+
+    /// Réveille les appareils qui ont du nouveau. À faire souvent, sans attendre la fin
+    /// du passage précédent : un service de notification peut être lent.
+    pub fn push(&self) -> impl Future<Output = ()> + Send + use<> {
+        let state = self.state.clone();
+        async move {
+            // Comme pour `cleanup`.
+            let _ = state.pushes.run(&state.db, state.now()).await;
+        }
+    }
 }
 
-pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<App, StartError> {
-    let state = AppState::new(config, clock)?;
+pub fn app(
+    config: &Config,
+    clock: Arc<dyn Clock>,
+    courier: Arc<dyn Courier>,
+) -> Result<App, StartError> {
+    let state = AppState::new(config, clock, courier)?;
     let entry = DefaultBodyLimit::max(LARGEST_ENTRY);
     let chunk = DefaultBodyLimit::max(CHUNK_BYTES as usize);
     let api = Router::new()
@@ -119,6 +135,9 @@ pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<App, StartError> {
         .route("/v1/conversations/{id}/signals", post(calls::signal).layer(entry))
         .route("/v1/signals", get(calls::signals))
         .route("/v1/relay", get(calls::relay))
+        .route("/v1/push", post(push_routes::subscribe).delete(push_routes::unsubscribe))
+        .route("/v1/push/key", get(push_routes::key))
+        .route("/v1/push/why", post(push_routes::why))
         .route("/v1/files/{id}/{place}", get(files::read).post(files::write).layer(chunk))
         .route("/v1", any(not_found))
         .route("/v1/", any(not_found))
@@ -154,6 +173,7 @@ pub struct Shared {
     pub(crate) recoveries: Expiring<Fixed<32>, Recovery>,
     pub(crate) signals: Mailboxes,
     pub(crate) relay: Option<RelaySettings>,
+    pub(crate) pushes: Pushes,
     clock: Arc<dyn Clock>,
     /// Tiré au hasard à chaque démarrage. Voir `shown_version`.
     run: NonZeroU32,
@@ -165,9 +185,14 @@ pub struct Shared {
 }
 
 impl AppState {
-    fn new(config: &Config, clock: Arc<dyn Clock>) -> Result<Self, StartError> {
+    fn new(
+        config: &Config,
+        clock: Arc<dyn Clock>,
+        courier: Arc<dyn Courier>,
+    ) -> Result<Self, StartError> {
         let db = Db::open(&config.data_dir)?;
         let opaque = opaque_keys(&db.lock())?;
+        let pushes = Pushes::new(&db.lock(), config.site.clone(), courier)?;
         Ok(Self(Arc::new(Shared {
             db,
             limits: Limits::default(),
@@ -178,6 +203,7 @@ impl AppState {
             recoveries: Expiring::new(STEP_SECONDS),
             signals: Mailboxes::new(clock.now()),
             relay: config.relay.clone(),
+            pushes,
             clock,
             run: OsRng.r#gen(),
             trust_proxy: config.trust_proxy,

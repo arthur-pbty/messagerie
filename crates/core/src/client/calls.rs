@@ -57,7 +57,8 @@ impl<T: Transport, S: Storage> Client<T, S> {
         let content = signal.to_bytes(state.device.id)?;
         let copies = Copies::of(state, conversation).seal_signal(*call, &content);
         let typing = signal == CallSignal::Typing;
-        let new = NewSignal { call: *call, copies: copies.ok_or(Error::Server)?, typing };
+        let ring = matches!(signal, CallSignal::Ring { .. });
+        let new = NewSignal { call: *call, copies: copies.ok_or(Error::Server)?, typing, ring };
         let path = format!("/v1/conversations/{id}/signals");
         let sent = session(&self.transport, state).post(&path, &new).await;
         self.forget_if_revoked(sent.map_err(left)).await

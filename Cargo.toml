@@ -29,6 +29,7 @@ async-trait = "0.1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "macros", "query", "tokio"] }
 base64 = "0.22"
 ciborium = "0.2"
+p256 = { version = "0.13", features = ["ecdsa"] }
 qrcodegen = "1.8"
 rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 serde = { version = "1", features = ["derive"] }
@@ -43,6 +44,7 @@ tower-http = { version = "0.7", features = ["fs"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
 unicode-normalization = "0.1"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 zeroize = { version = "1", features = ["derive"] }
 
 [workspace.lints.rust]

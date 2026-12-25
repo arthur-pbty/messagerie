@@ -9,7 +9,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{HeaderMap, Method, Request, StatusCode, header},
 };
-use messagerie_server::{Config, SystemClock, app};
+use messagerie_server::{Config, Https, SystemClock, app};
 use support::{Journal, TestServer, code};
 use tower::ServiceExt;
 
@@ -199,7 +199,9 @@ fn a_folder_without_the_site_is_refused_at_startup() {
         trust_proxy: false,
         account_bytes: 0,
         relay: None,
+        site: None,
     };
-    let error = app(&config, Arc::new(SystemClock)).err().unwrap().to_string();
+    let error =
+        app(&config, Arc::new(SystemClock), Arc::new(Https::default())).err().unwrap().to_string();
     assert!(error.contains("oubli") && error.contains("MESSAGERIE_WEB_DIR"), "{error}");
 }

@@ -31,7 +31,7 @@ pub fn check(
     db: &Connection,
     id: &ConversationId,
     account: &AccountId,
-    NewSignal { call: _, copies, typing: _ }: &NewSignal,
+    NewSignal { copies, .. }: &NewSignal,
 ) -> Result<(), ApiError> {
     Head::writable(db, id, account)?;
     let too_large = copies.values().any(|copy| copy.0.len() > LARGEST_SIGNAL);
@@ -77,7 +77,7 @@ impl Mailboxes {
     pub fn deposit(&self, id: ConversationId, session: &Session, new: NewSignal, now: i64) {
         let mut kept = self.lock(now);
         kept.last += 1;
-        let NewSignal { call, copies, typing } = new;
+        let NewSignal { call, copies, typing, ring: _ } = new;
         let until = now + if typing { TYPING_SECONDS } else { KEPT_SECONDS };
         for (account, copy) in copies {
             let signal = Signal {

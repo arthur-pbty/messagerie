@@ -14,6 +14,9 @@ pub struct Config {
     pub account_bytes: u64,
     /// Sans relais, deux personnes derrière certains réseaux ne s'entendront pas.
     pub relay: Option<RelaySettings>,
+    /// L'adresse publique du site, donnée aux services de notification. Sans elle, les
+    /// apps fermées ne sont pas prévenues.
+    pub site: Option<String>,
 }
 
 #[derive(Clone)]
@@ -59,7 +62,11 @@ impl Config {
             })?,
         };
         let relay = read_relay(variable("MESSAGERIE_RELAY"), variable("MESSAGERIE_RELAY_SECRET"))?;
-        Ok(Self { data_dir, listen, web_dir, trust_proxy, account_bytes, relay })
+        let site = variable("MESSAGERIE_SITE").map(|site| site.trim_end_matches('/').to_owned());
+        if let Some(site) = site.as_ref().filter(|site| !site.starts_with("https://")) {
+            return Err(format!("MESSAGERIE_SITE commence par https://, pas « {site} »"));
+        }
+        Ok(Self { data_dir, listen, web_dir, trust_proxy, account_bytes, relay, site })
     }
 }
 
@@ -106,6 +113,15 @@ mod tests {
         assert!(!config.trust_proxy);
         assert_eq!(config.account_bytes, 5 * 1024 * 1024 * 1024);
         assert!(config.relay.is_none());
+        assert_eq!(config.site, None);
+    }
+
+    #[test]
+    fn the_site_address_is_public() {
+        let read = |site| read(&[("MESSAGERIE_DATA", "/srv"), ("MESSAGERIE_SITE", site)]);
+        let site = read("https://messagerie.example/").unwrap().site;
+        assert_eq!(site.as_deref(), Some("https://messagerie.example"));
+        assert!(read("messagerie.example").unwrap_err().contains("MESSAGERIE_SITE"));
     }
 
     #[test]
