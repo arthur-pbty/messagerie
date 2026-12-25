@@ -39,4 +39,4 @@
   {/snippet}
 </Form>
 <p><a href="#recuperation">{text.login.forgotten}</a></p>
-<p><a href="#connexion/telephone">{text.login.byPhone}</a></p>
+<p><a href="#connexion/telephone">{text.login.byQrCode}</a></p>

@@ -10,7 +10,8 @@ sealed interface Screen : Serializable {
     }
 
     enum class Plain : Screen {
-        Welcome, SignUp, Login, Recover, Invited, Conversations, AddFriend, Account, RenewCode, DeleteAccount,
+        Welcome, SignUp, Login, Arrival, Recover, Invited, Conversations, AddFriend, Account, Scan, RenewCode,
+        DeleteAccount,
     }
 
     data class Conversation(override val id: String) : OfFriend
@@ -19,15 +20,20 @@ sealed interface Screen : Serializable {
 
     data class Friend(override val id: String) : OfFriend
 
+    /** Un appareil dont la caméra a lu le code, et qui veut entrer dans ce compte. */
+    data class NewDevice(val code: String) : Screen
+
     companion object {
         val Welcome = Plain.Welcome
         val SignUp = Plain.SignUp
         val Login = Plain.Login
+        val Arrival = Plain.Arrival
         val Recover = Plain.Recover
         val Invited = Plain.Invited
         val Conversations = Plain.Conversations
         val AddFriend = Plain.AddFriend
         val Account = Plain.Account
+        val Scan = Plain.Scan
         val RenewCode = Plain.RenewCode
         val DeleteAccount = Plain.DeleteAccount
     }

@@ -539,3 +539,14 @@ class Friend(name: String, password: String = PASSWORD) : Listener {
 
     fun receives(text: String) = until { it.conversations.first().last?.text == text }
 }
+
+/** Un appareil sans compte. */
+class Visitor : Listener {
+    val engine: Engine = runBlocking { Engine.open(folder().path, ByteArray(32), server, "Nouveau", this@Visitor) }
+
+    override fun news(news: News) = Unit
+    override fun leaving(leaving: List<Outgoing>, posted: Posted?) = Unit
+    override fun progress(file: String, done: Float) = Unit
+    override fun call(call: CallNow?) = Unit
+    override fun act(act: CallAct) = Unit
+}

@@ -39,6 +39,7 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 import fr.arthurp.messagerie.engine.Stage
 import fr.arthurp.messagerie.screens.AddFriend
+import fr.arthurp.messagerie.screens.Arrival
 import fr.arthurp.messagerie.screens.CallBar
 import fr.arthurp.messagerie.screens.CallScreen
 import fr.arthurp.messagerie.screens.Conversation
@@ -48,10 +49,12 @@ import fr.arthurp.messagerie.screens.Friend
 import fr.arthurp.messagerie.screens.Invited
 import fr.arthurp.messagerie.screens.Login
 import fr.arthurp.messagerie.screens.MyAccount
+import fr.arthurp.messagerie.screens.NewDevice
 import fr.arthurp.messagerie.screens.Recover
 import fr.arthurp.messagerie.screens.RenewCode
 import fr.arthurp.messagerie.screens.Ringing
 import fr.arthurp.messagerie.screens.SaveCode
+import fr.arthurp.messagerie.screens.Scan
 import fr.arthurp.messagerie.screens.Scheduled
 import fr.arthurp.messagerie.screens.SignUp
 import fr.arthurp.messagerie.screens.Welcome
@@ -216,11 +219,14 @@ private fun Screens(session: Session) = NavDisplay(
                 Screen.Welcome -> Welcome(session)
                 Screen.SignUp -> SignUp(session)
                 Screen.Login -> Login(session)
+                Screen.Arrival -> Arrival(session)
                 Screen.Recover -> Recover(session)
                 Screen.Invited -> Invited(session)
                 Screen.Conversations -> Conversations(session)
                 Screen.AddFriend -> AddFriend(session)
                 Screen.Account -> session.account?.let { MyAccount(session, it) }
+                Screen.Scan -> Scan(session)
+                is Screen.NewDevice -> NewDevice(session, screen.code)
                 Screen.RenewCode -> RenewCode(session)
                 Screen.DeleteAccount -> DeleteAccount(session)
                 is Screen.OfFriend -> session.conversations.find { it.id == screen.id }?.let {

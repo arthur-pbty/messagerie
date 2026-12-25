@@ -105,6 +105,7 @@ fun Login(session: Session) = Page(stringResource(R.string.login_title), session
     )
     Submit(session, form, stringResource(R.string.login_submit), stringResource(R.string.login_busy), onClick = submit)
     TextLink(stringResource(R.string.login_forgotten), { session.go(Screen.Recover) }, Modifier.padding(top = 12.dp))
+    TextLink(stringResource(R.string.arrival_open), { session.go(Screen.Arrival) })
 }
 
 @Composable
@@ -194,7 +195,7 @@ fun SaveCode(session: Session, account: Account) = Page(stringResource(R.string.
     )
 }
 
-private val TextFieldState.said get() = text.toString()
+val TextFieldState.said get() = text.toString()
 
 /** Redemande le mot de passe avant une action importante. */
 @Composable

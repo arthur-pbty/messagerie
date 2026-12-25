@@ -18,8 +18,8 @@ const shown = (page: Page) => page.getByRole('img', { name: 'QR code de cet appa
 
 async function showCode(page: Page): Promise<void> {
   await page.goto('/#connexion');
-  await link(page, 'Me connecter avec mon téléphone').click();
-  await expect(heading(page, 'Te connecter avec ton téléphone')).toBeFocused();
+  await link(page, 'Me connecter avec un QR code').click();
+  await expect(heading(page, 'Te connecter avec un QR code')).toBeFocused();
   await expect(shown(page)).toBeVisible();
 }
 

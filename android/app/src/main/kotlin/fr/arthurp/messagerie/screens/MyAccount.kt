@@ -62,7 +62,10 @@ fun MyAccount(session: Session, account: Account) = Page(account.name, session::
         }
         Soft(stringResource(R.string.id_use))
     }
-    Section(R.string.account_devices) { Devices(session) }
+    Section(R.string.account_devices) {
+        Devices(session)
+        PushButton(stringResource(R.string.scan_title), { session.go(Screen.Scan) }, Modifier.padding(top = 16.dp), small = true)
+    }
     if (session.alerts.state != Alerts.State.Silent) {
         Section(R.string.notify_title) { AlertsChoice(session.alerts, offer = false) }
     }

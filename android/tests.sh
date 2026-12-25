@@ -31,9 +31,12 @@ for ((part = 0; part < parts; part++)); do
 	servers+=($!)
 done
 
+# Devant la caméra de derrière : le QR code d'un autre site.
+camera=$PWD/target/android/camera.png
+cp android/other-code.png "$camera"
 if ! "$adb" get-state >/dev/null 2>&1; then
 	"$ANDROID_HOME/emulator/emulator" -avd messagerie -no-window -no-audio -no-boot-anim \
-		-camera-back emulated -camera-front emulated \
+		-camera-back "imagefile:$camera" -camera-front emulated \
 		-gpu swiftshader_indirect -no-metrics >target/android/emulator.log 2>&1 &
 	emulator=$!
 	timeout 180 "$adb" wait-for-device shell \
@@ -61,8 +64,8 @@ done
 # `am` réussit toujours, même quand un essai échoue.
 [[ -z ${PICTURES:-} ]] || "$adb" pull /sdcard/Android/data/fr.arthurp.messagerie/files target/android/pictures
 if ((!$#)); then
-	# L'app et le site s'appellent : le site, dans Chrome, mène l'essai.
-	MESSAGERIE_ADB=$adb pnpm --dir web exec playwright test android.spec.ts
+	# L'app et le site ensemble : le site, dans Chrome, mène l'essai.
+	MESSAGERIE_ADB=$adb MESSAGERIE_CAMERA=$camera pnpm --dir web exec playwright test android.spec.ts
 fi
 passed=$(grep -c '^OK (' "$result" || true)
 [[ $passed == "$parts" ]]

@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -54,11 +52,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.arthurp.messagerie.Calls
-import fr.arthurp.messagerie.Live
 import fr.arthurp.messagerie.Media
 import fr.arthurp.messagerie.R
 import fr.arthurp.messagerie.Screen
@@ -75,6 +71,7 @@ import fr.arthurp.messagerie.ui.Drawing
 import fr.arthurp.messagerie.ui.Icon
 import fr.arthurp.messagerie.ui.IconButton
 import fr.arthurp.messagerie.ui.Lined
+import fr.arthurp.messagerie.ui.LiveImage
 import fr.arthurp.messagerie.ui.Look
 import fr.arthurp.messagerie.ui.Portrait
 import fr.arthurp.messagerie.ui.Problem
@@ -83,8 +80,6 @@ import fr.arthurp.messagerie.ui.Type
 import fr.arthurp.messagerie.ui.Words
 import fr.arthurp.messagerie.ui.colors
 import kotlinx.coroutines.delay
-import org.webrtc.RendererCommon
-import org.webrtc.SurfaceViewRenderer
 
 /** Autour de l'image, rien ne doit distraire. */
 private val AROUND = Color(0xFF080C2B)
@@ -174,7 +169,7 @@ private fun Scene(calls: Calls, call: CallNow, conversation: Conversation, modif
     Box(modifier.background(if (pictured) AROUND else colors.lining), Alignment.Center) {
         if (pictured && media != null) {
             val name = stringResource(R.string.call_image, conversation.shownName)
-            Picture(media, calls.friend, name, mirrored = false, small = false)
+            LiveImage(media.egl, calls.friend, name)
         } else Lined(conversation.friend, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start))) {
             Label(call, conversation.shownName, pictured)
@@ -223,7 +218,7 @@ private fun BoxScope.Self(calls: Calls, call: CallNow, media: Media) {
         Alignment.End,
     ) {
         Box(Modifier.widthIn(max = 124.dp).heightIn(max = 164.dp).border(2.dp, colors.paper, RoundedCornerShape(Corner)).padding(2.dp)) {
-            Picture(media, media.own, stringResource(R.string.call_self), mirrored = call.front, small = true)
+            LiveImage(media.egl, media.own, stringResource(R.string.call_self), mirrored = call.front, above = true)
         }
         // À côté : sur l'image, il cacherait le visage.
         if (media.turns) {
@@ -233,25 +228,6 @@ private fun BoxScope.Self(calls: Calls, call: CallNow, media: Media) {
         }
     }
 }
-
-@Composable
-private fun Picture(media: Media, live: Live, name: String, mirrored: Boolean, small: Boolean) = AndroidView(
-    factory = { context ->
-        SurfaceViewRenderer(context).apply {
-            init(media.egl.eglBaseContext, null)
-            setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-            // Au-dessus de l'autre image.
-            if (small) setZOrderMediaOverlay(true)
-            live.showOn(this)
-        }
-    },
-    modifier = Modifier.semantics { contentDescription = name },
-    update = { it.setMirror(mirrored) },
-    onRelease = {
-        live.leave(it)
-        it.release()
-    },
-)
 
 @Composable
 private fun Controls(calls: Calls, call: CallNow, onFold: () -> Unit, sized: @Composable () -> Modifier) {

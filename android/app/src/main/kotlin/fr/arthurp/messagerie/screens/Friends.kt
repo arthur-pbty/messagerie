@@ -1,16 +1,11 @@
 package fr.arthurp.messagerie.screens
 
 import android.content.Intent
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -24,14 +19,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fr.arthurp.messagerie.BuildConfig
 import fr.arthurp.messagerie.Invitation
@@ -56,6 +46,7 @@ import fr.arthurp.messagerie.ui.Look
 import fr.arthurp.messagerie.ui.Page
 import fr.arthurp.messagerie.ui.Problem
 import fr.arthurp.messagerie.ui.PushButton
+import fr.arthurp.messagerie.ui.QrCode
 import fr.arthurp.messagerie.ui.Section
 import fr.arthurp.messagerie.ui.Soft
 import fr.arthurp.messagerie.ui.Submit
@@ -140,27 +131,6 @@ private fun ColumnScope.Ready(link: Link, seconds: Int) {
     }
     Words(stringResource(R.string.add_scan), Modifier.padding(top = 24.dp, bottom = 16.dp))
     QrCode(link.squares, stringResource(R.string.add_qr), Modifier.align(Alignment.CenterHorizontally))
-}
-
-/** Toujours foncé sur blanc : beaucoup de téléphones ne lisent pas l'inverse. */
-@Composable
-private fun QrCode(squares: List<List<Boolean>>, label: String, modifier: Modifier) {
-    Canvas(
-        modifier.widthIn(max = 260.dp).fillMaxWidth().aspectRatio(1f).background(Color.White)
-            .semantics { contentDescription = label },
-    ) {
-        // Le blanc demandé autour, sans quoi un téléphone ne le reconnaît pas.
-        val margin = 4
-        val side = (size.width / (squares.size + 2 * margin)).toInt().toFloat()
-        val start = (size.width - side * squares.size) / 2
-        squares.forEachIndexed { y, row ->
-            row.forEachIndexed { x, black ->
-                if (black) {
-                    drawRect(Color(0xFF161E5C), Offset(start + x * side, start + y * side), Size(side, side))
-                }
-            }
-        }
-    }
 }
 
 @Composable

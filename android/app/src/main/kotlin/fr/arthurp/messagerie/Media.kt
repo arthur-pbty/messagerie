@@ -61,12 +61,10 @@ class Media(private val context: Context, onMicroLost: () -> Unit, private val o
     val own = Live()
     private val seen: CapturerObserver
     private val cameras = Camera2Enumerator(context)
-    private var open: Opened? = null
+    private var open: Camera? = null
 
     init {
-        PeerConnectionFactory.initialize(
-            PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions(),
-        )
+        loadLibrary(context)
         val trouble = object : JavaAudioDeviceModule.AudioRecordErrorCallback {
             override fun onWebRtcAudioRecordInitError(error: String?) = onMicroLost()
             override fun onWebRtcAudioRecordStartError(
@@ -92,10 +90,9 @@ class Media(private val context: Context, onMicroLost: () -> Unit, private val o
     /** Remplace celle qui est ouverte. `false` si elle est prise, absente ou en panne. */
     suspend fun openCamera(front: Boolean): Boolean {
         closeCamera()
-        val name = cameras.deviceNames.sortedByDescending { cameras.isFrontFacing(it) == front }.firstOrNull() ?: return false
-        val opening = Opened(name)
+        val opening = Camera(context, egl, front, seen, onCameraLost)
         open = opening
-        val works = withTimeoutOrNull(LONGEST_OPENING) { opening.works.await() } == true
+        val works = opening.opens()
         // Refermée ou remplacée pendant ce temps.
         if (open !== opening) return false
         if (!works) closeCamera()
@@ -106,48 +103,72 @@ class Media(private val context: Context, onMicroLost: () -> Unit, private val o
         open?.close()
         open = null
     }
+}
 
-    private inner class Opened(name: String) : CameraVideoCapturer.CameraEventsHandler, CapturerObserver by seen {
-        val works = CompletableDeferred<Boolean>()
-        private val capturer = cameras.createCapturer(name, this)
-        private val helper = SurfaceTextureHelper.create("camera", egl.eglBaseContext)
+/** À faire avant de toucher à quoi que ce soit de WebRTC. */
+fun loadLibrary(context: Context) = PeerConnectionFactory.initialize(
+    PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions(),
+)
 
-        @Volatile
-        private var closed = false
+/**
+ * Une caméra ouverte, dont les images vont à `seen`. L'autre s'ouvre s'il n'y en a pas de
+ * ce côté. `onLost` vient d'un autre fil, et seulement si elle a marché.
+ */
+class Camera(
+    context: Context,
+    egl: EglBase,
+    front: Boolean,
+    private val seen: CapturerObserver,
+    private val onLost: () -> Unit,
+) : CameraVideoCapturer.CameraEventsHandler, CapturerObserver by seen {
+    private val works = CompletableDeferred<Boolean>()
+    private val helper = SurfaceTextureHelper.create("camera", egl.eglBaseContext)
+    private val capturer: CameraVideoCapturer?
 
-        init {
-            capturer.initialize(helper, context, this)
-            capturer.startCapture(WIDTH, HEIGHT, PER_SECOND)
-        }
+    @Volatile
+    private var closed = false
 
-        override fun onCapturerStarted(success: Boolean) {
-            seen.onCapturerStarted(success)
-            if (!success) {
-                val _ = works.complete(false)
-            }
-        }
-
-        override fun onFirstFrameAvailable() {
-            val _ = works.complete(true)
-        }
-
-        private fun lost() {
-            // Prise par une autre app, ou débranchée.
-            if (!works.complete(false) && !closed) onCameraLost()
-        }
-
-        override fun onCameraError(error: String?) = lost()
-        override fun onCameraDisconnected() = lost()
-        override fun onCameraFreezed(error: String?) = lost()
-        override fun onCameraOpening(name: String?) = Unit
-        override fun onCameraClosed() = Unit
-
-        fun close() {
-            closed = true
+    init {
+        val cameras = Camera2Enumerator(context)
+        val name = cameras.deviceNames.sortedByDescending { cameras.isFrontFacing(it) == front }.firstOrNull()
+        capturer = name?.let { cameras.createCapturer(it, this) }
+        if (capturer == null) {
             val _ = works.complete(false)
-            capturer.stopCapture()
-            capturer.dispose()
-            helper.dispose()
         }
+        capturer?.initialize(helper, context, this)
+        capturer?.startCapture(WIDTH, HEIGHT, PER_SECOND)
+    }
+
+    /** `false` si elle est prise, absente ou en panne. */
+    suspend fun opens(): Boolean = withTimeoutOrNull(LONGEST_OPENING) { works.await() } == true
+
+    override fun onCapturerStarted(success: Boolean) {
+        seen.onCapturerStarted(success)
+        if (!success) {
+            val _ = works.complete(false)
+        }
+    }
+
+    override fun onFirstFrameAvailable() {
+        val _ = works.complete(true)
+    }
+
+    private fun lost() {
+        // Prise par une autre app, ou débranchée.
+        if (!works.complete(false) && !closed) onLost()
+    }
+
+    override fun onCameraError(error: String?) = lost()
+    override fun onCameraDisconnected() = lost()
+    override fun onCameraFreezed(error: String?) = lost()
+    override fun onCameraOpening(name: String?) = Unit
+    override fun onCameraClosed() = Unit
+
+    fun close() {
+        closed = true
+        val _ = works.complete(false)
+        capturer?.stopCapture()
+        capturer?.dispose()
+        helper.dispose()
     }
 }

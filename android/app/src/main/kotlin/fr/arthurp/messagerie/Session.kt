@@ -31,6 +31,7 @@ import fr.arthurp.messagerie.engine.News
 import fr.arthurp.messagerie.engine.Opened
 import fr.arthurp.messagerie.engine.Outgoing
 import fr.arthurp.messagerie.engine.Posted
+import fr.arthurp.messagerie.engine.newDeviceName
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -445,6 +446,18 @@ class Session(
             }
             if (error != null) invitation = Invitation.Failed(secret, error)
         }
+    }
+
+    /** La caméra a lu un QR code. `false` s'il ne vient pas d'ici. */
+    fun scanned(text: String): Boolean {
+        // L'écran s'en va, et une dernière image arrive.
+        if (screens.last() != Screen.Scan) return true
+        val secret = invitationSecret(text).takeIf { text.startsWith("${BuildConfig.SERVER}/#") }
+        if (secret == null && newDeviceName(text) == null) return false
+        // Revenir en arrière ne doit pas le lire encore.
+        val _ = screens.removeAt(screens.lastIndex)
+        if (secret != null) openLink(secret) else go(Screen.NewDevice(text))
+        return true
     }
 
     /** Au lancement, un lien gardé qui ne marche plus est oublié sans rien dire. */

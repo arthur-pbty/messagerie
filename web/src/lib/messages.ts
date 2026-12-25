@@ -56,15 +56,15 @@ export const text = {
     submit: 'Se connecter',
     busy: 'Connexion…',
     forgotten: 'Mot de passe oublié ?',
-    byPhone: 'Me connecter avec mon téléphone',
+    byQrCode: 'Me connecter avec un QR code',
   },
 
   arrival: {
-    title: 'Te connecter avec ton téléphone',
+    title: 'Te connecter avec un QR code',
     steps: [
-      `Ouvre ${APP_NAME} sur ton téléphone Android.`,
+      `Ouvre ${APP_NAME} sur ton téléphone Android déjà connecté.`,
       'Dans «\u00a0Mon compte\u00a0», touche «\u00a0Connecter un appareil\u00a0».',
-      'Vise ce code avec ton téléphone.',
+      'Vise ce code avec sa caméra.',
     ],
     busy: 'Création du code…',
     qrCode: 'QR code de cet appareil',
