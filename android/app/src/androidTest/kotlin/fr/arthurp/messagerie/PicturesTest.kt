@@ -147,7 +147,7 @@ class PicturesTest {
     @Test
     fun everyCall() {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        listOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA)
+        listOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA, android.Manifest.permission.POST_NOTIFICATIONS)
             .forEach { automation.grantRuntimePermission(app.packageName, it) }
         val tom = phone.with("Tom")
         tom.does { call(it, true) }

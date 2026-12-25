@@ -3,6 +3,7 @@ package fr.arthurp.messagerie
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.media.AudioAttributes
 import android.media.AudioManager
 import androidx.test.platform.app.InstrumentationRegistry
 import fr.arthurp.messagerie.engine.LinkTold
@@ -123,6 +124,23 @@ class CallsTest {
         phone.comeBack()
         phone.sees("Appel terminé")
     }
+
+    @Test
+    fun a_phone_put_away_stops_ringing() {
+        val tom = phone.with("Tom")
+        tom.does { call(it, false) }
+        phone.sees("Tom t'appelle")
+        phone.until("la sonnerie") { ringing() }
+        phone.leave()
+        phone.until("le silence") { !ringing() }
+        phone.comeBack()
+        phone.until("encore la sonnerie") { ringing() }
+        phone.tap("Refuser")
+        phone.until("le silence pour de bon") { !ringing() }
+    }
+
+    private fun ringing() = app.getSystemService(AudioManager::class.java).activePlaybackConfigurations
+        .any { it.audioAttributes.usage == AudioAttributes.USAGE_NOTIFICATION_RINGTONE }
 
     @Test
     fun a_strange_word_from_the_other_app_is_ignored() {

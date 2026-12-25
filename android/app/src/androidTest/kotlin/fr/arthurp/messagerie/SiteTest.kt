@@ -22,7 +22,7 @@ class SiteTest {
     @Test
     fun the_app_and_the_site_call_each_other() {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+        listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS)
             .forEach { automation.grantRuntimePermission(app.packageName, it) }
         phone.signUp("Léa")
         phone.follow("https://messagerie.arthurp.fr/$secret")

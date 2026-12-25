@@ -23,11 +23,23 @@ private val HEADSETS = setOf(
 )
 
 /**
+ * Par où sort le son, parmi ce qu'il y a. `choice` est ce que la personne a demandé : le
+ * haut-parleur ou non. Sinon un casque d'abord, et le haut-parleur si on se filme.
+ */
+fun output(types: List<Int>, choice: Boolean?, filmed: Boolean): Int? {
+    val headset = types.firstOrNull { it in HEADSETS }
+    val quiet = headset ?: AudioDeviceInfo.TYPE_BUILTIN_EARPIECE.takeIf { it in types }
+    val speaker = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER.takeIf { it in types }
+    val loud = choice ?: (filmed && headset == null)
+    return if (loud) speaker ?: quiet else quiet ?: speaker
+}
+
+/**
  * Par où passe le son d'un appel : l'écouteur, le haut-parleur, ou un casque s'il y en a
  * un. Sur le fil principal.
  */
 class CallSound(private val context: Context) {
-    /** La personne, ou la visio, veut le haut-parleur. */
+    /** Le son sort par le haut-parleur. */
     var loud by mutableStateOf(false)
         private set
 
@@ -36,7 +48,11 @@ class CallSound(private val context: Context) {
         private set
     private val manager = context.getSystemService(AudioManager::class.java)
     private var running = false
+    private var filmed = false
     private var imaged = false
+
+    /** Ce que la personne a demandé, s'il y a lieu. */
+    private var choice: Boolean? = null
 
     /** Éteint l'écran quand le téléphone est à l'oreille. */
     private val ear: PowerManager.WakeLock? = context.getSystemService(PowerManager::class.java)
@@ -55,21 +71,35 @@ class CallSound(private val context: Context) {
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
             // Un casque qu'on branche, c'est pour s'en servir.
-            if (known && added.any { it.isSink && it.type in HEADSETS }) loud = false
+            if (known && added.any { it.isSink && it.type in HEADSETS }) choice = null
             known = true
             route()
         }
 
-        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = route()
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
+            // Ce choix-là valait pour ce casque.
+            if (removed.any { it.isSink && it.type in HEADSETS }) choice = null
+            route()
+        }
     }
 
     /** Android annonce d'abord tous ceux qui sont déjà là. */
     private var known = false
 
-    fun start(loud: Boolean) {
-        if (running) return
+    /**
+     * `filmed` : on se filme, le téléphone est loin de l'oreille. `images` : il y a de quoi
+     * regarder, l'écran reste allumé.
+     */
+    fun follow(filmed: Boolean, images: Boolean) {
+        if (running && filmed == this.filmed && images == imaged) return
+        if (filmed && !this.filmed) choice = null
+        this.filmed = filmed
+        imaged = images
+        if (running) route() else start()
+    }
+
+    private fun start() {
         running = true
-        this.loud = loud
         val _ = manager.requestAudioFocus(focus)
         manager.mode = AudioManager.MODE_IN_COMMUNICATION
         known = false
@@ -78,21 +108,16 @@ class CallSound(private val context: Context) {
     }
 
     fun choose(loud: Boolean) {
-        this.loud = loud
+        choice = loud
         route()
-    }
-
-    /** Il y a une image à regarder : l'écran reste allumé. */
-    fun showing(images: Boolean) {
-        if (imaged == images) return
-        imaged = images
-        near()
     }
 
     fun stop() {
         if (!running) return
         running = false
+        filmed = false
         imaged = false
+        choice = null
         manager.unregisterAudioDeviceCallback(devices)
         if (Build.VERSION.SDK_INT >= 31) manager.clearCommunicationDevice() else old(headset = false, loud = false)
         manager.mode = AudioManager.MODE_NORMAL
@@ -106,15 +131,15 @@ class CallSound(private val context: Context) {
         if (!running) return
         val all = if (Build.VERSION.SDK_INT >= 31) manager.availableCommunicationDevices
         else manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
-        val headset = all.firstOrNull { it.type in HEADSETS }
-        val quiet = headset ?: all.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
-        chooses = quiet != null
-        val speaker = all.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-        val chosen = (if (loud) speaker ?: quiet else quiet ?: speaker) ?: return
+        val types = all.map { it.type }
+        chooses = output(types, choice = false, filmed) != output(types, choice = true, filmed)
+        val type = output(types, choice, filmed) ?: return
+        val chosen = all.first { it.type == type }
+        loud = type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         if (Build.VERSION.SDK_INT >= 31) {
             val _ = manager.setCommunicationDevice(chosen)
-        } else old(headset != null && headset.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO && !loud, chosen == speaker)
-        current = chosen.type
+        } else old(type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO, loud)
+        current = type
         near()
     }
 

@@ -17,7 +17,9 @@ android {
     defaultConfig {
         applicationId = "fr.arthurp.messagerie"
         minSdk = 26
-        targetSdk = 37
+        // À 37, Android 17 bloque le réseau de la maison : deux personnes sous le même toit,
+        // ou un serveur chez soi, ne se joignent plus sans une autorisation de plus.
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -49,6 +51,8 @@ android {
         warningsAsErrors = true
         // Les versions se changent quand on le décide, pas quand une nouvelle sort.
         disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
+        // Voir `targetSdk`.
+        disable += "OldTargetApi"
         // Le tiret des ID est un vrai trait d'union : on le recopie.
         disable += "TypographyDashes"
     }

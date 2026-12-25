@@ -98,6 +98,7 @@ class Link(factory: PeerConnectionFactory, relays: List<Relay>, private val frie
     /** Répond à une offre, la première ou celle d'un `restart`. */
     suspend fun answer(sdp: String): String {
         done { connection.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, sdp)) }
+        check(!closed)
         if (audio == null) {
             // Une seule fois : demander cette liste détruit celle d'avant.
             val offered = connection.transceivers
@@ -154,14 +155,17 @@ class Link(factory: PeerConnectionFactory, relays: List<Relay>, private val frie
     }
 
     private fun load() {
+        if (closed) return
         val _ = audio?.sender?.setTrack(micro, false)
         val _ = video?.sender?.setTrack(camera, false)
     }
 
     private suspend fun describe(): String {
+        check(!closed)
         // Avant de chercher : après une relance, l'état affiche encore la recherche passée.
         val search = CompletableDeferred<Unit>().also { searched = it }
         done { connection.setLocalDescription(it) }
+        check(!closed)
         withTimeoutOrNull(LONGEST_SEARCH) { search.await() }
         check(!closed)
         limit()

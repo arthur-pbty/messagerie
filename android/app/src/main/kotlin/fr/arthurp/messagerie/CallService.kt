@@ -32,11 +32,18 @@ class CallService : Service() {
         try {
             val shown = notification(this, call, calls.name)
             if (Build.VERSION.SDK_INT >= 30) startForeground(ID, shown, types(call)) else startForeground(ID, shown)
+            visible = true
         } catch (_: RuntimeException) {
             // Interdit depuis l'arrière-plan : l'appel dure tant qu'Android laisse vivre l'app.
-            stopSelf()
+            // Déjà montré, il le reste.
+            if (!visible) stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        visible = false
+        super.onDestroy()
     }
 
     @RequiresApi(30)
@@ -51,6 +58,9 @@ class CallService : Service() {
         private const val CHANNEL = "calls"
         private const val HANG_UP = "fr.arthurp.messagerie.HANG_UP"
 
+        /** Android refuse cette notification-là sans le service. */
+        private var visible = false
+
         /** À appeler quand l'app est à l'écran, ou que l'appel est déjà montré. */
         fun show(context: Context) = try {
             val _ = context.startService(Intent(context, CallService::class.java))
@@ -60,6 +70,7 @@ class CallService : Service() {
 
         /** Change seulement ce qui est écrit. */
         fun update(context: Context, call: CallNow, name: String) {
+            if (!visible) return
             // Sinon Android ne montre rien, sans gêner l'appel.
             if (Build.VERSION.SDK_INT >= 33 &&
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

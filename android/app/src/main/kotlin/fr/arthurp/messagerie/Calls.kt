@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.content.edit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -96,24 +97,33 @@ class Calls(private val context: Context, private val session: Session, private 
     fun changed(call: CallNow?) {
         val before = now
         now = call
-        if (call == null || before?.conversation != call.conversation) folded = false
-        if (before == null && call != null) session.silence()
+        if (before?.id != call?.id) {
+            folded = false
+            if (call != null) session.silence()
+        }
         val stage = call?.stage
-        ring(
-            when (stage) {
-                Stage.RINGING -> Tune.Incoming
-                Stage.CALLING -> Tune.Outgoing
-                else -> null
-            },
-        )
+        tune()
         if (call != null && busy && stage != Stage.RINGING) {
-            // La caméra qui s'allume : le téléphone quitte l'oreille.
-            if (call.camera && before?.camera == false && sound.chooses) sound.choose(true)
-            sound.start(call.video || call.camera)
-            sound.showing(call.camera || call.friendCamera)
+            sound.follow(filmed = call.video || call.camera, images = call.camera || call.friendCamera)
         } else sound.stop()
         serve()
     }
+
+    /** L'app est à l'écran, ou non. */
+    var visible = false
+        set(value) {
+            field = value
+            tune()
+        }
+
+    private fun tune() = ring(
+        when (now?.stage) {
+            // Hors de l'app, rien ne permettrait de la faire taire.
+            Stage.RINGING -> Tune.Incoming.takeIf { visible }
+            Stage.CALLING -> Tune.Outgoing
+            else -> null
+        },
+    )
 
     private fun ring(tune: Tune?) {
         if (ringing?.first == tune) return
@@ -145,11 +155,10 @@ class Calls(private val context: Context, private val session: Session, private 
                     Manifest.permission.RECORD_AUDIO.takeIf { act.micro },
                     Manifest.permission.CAMERA.takeIf { act.camera },
                 ).filterNot(::allowed)
-                // Tant qu'à demander : sans cela, l'appel ne se voit pas hors de l'app.
-                val shown = if (Build.VERSION.SDK_INT >= 33) {
-                    Manifest.permission.POST_NOTIFICATIONS.takeUnless(::allowed)
-                } else null
-                if (needed.isEmpty()) answered() else asking = needed + listOfNotNull(shown)
+                val all = needed + listOfNotNull(toBeSeen())
+                // L'appel n'attend que ce qu'il lui faut.
+                if (needed.isEmpty()) answered()
+                asking = all.ifEmpty { null }
             }
             CallAct.Release -> {
                 opening = null
@@ -159,6 +168,15 @@ class Calls(private val context: Context, private val session: Session, private 
             CallAct.CloseCamera -> scope.launch { media?.closeCamera() }
             else -> scope.launch { run(act) }
         }
+    }
+
+    /** Sans cela, l'appel ne se voit pas hors de l'app. Demandé une seule fois. */
+    private fun toBeSeen(): String? {
+        if (Build.VERSION.SDK_INT < 33 || allowed(Manifest.permission.POST_NOTIFICATIONS)) return null
+        val asked = context.getSharedPreferences("asked", Context.MODE_PRIVATE)
+        if (asked.getBoolean("notifications", false)) return null
+        asked.edit { putBoolean("notifications", true) }
+        return Manifest.permission.POST_NOTIFICATIONS
     }
 
     /** La personne a répondu à Android, ou n'avait plus à le faire. */
@@ -199,7 +217,11 @@ class Calls(private val context: Context, private val session: Session, private 
             } catch (error: Exception) {
                 line.failed(error)
             }
-            is CallAct.Send -> line.send(act.micro, act.camera)
+            is CallAct.Send -> try {
+                line.send(act.micro, act.camera)
+            } catch (error: Exception) {
+                line.failed(error)
+            }
             is CallAct.Close -> {
                 val _ = lines.remove(act.call)
                 line.close()

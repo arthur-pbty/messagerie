@@ -243,6 +243,7 @@ class Session(
 
     fun setActive(active: Boolean) {
         this.active = active
+        calls.visible = active
         engine?.setActive(active)
     }
 
