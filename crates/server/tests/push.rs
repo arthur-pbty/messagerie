@@ -92,7 +92,7 @@ async fn a_call_says_so_only_to_the_device_and_while_it_rings() {
     let (mut lea, mut zoe, id) = friends(&server).await;
     zoe.app.subscribe(ZOE.to_owned()).await.unwrap();
     let call = MessageId::random();
-    let ring = CallSignal::Ring { video: false, sdp: "sdp".to_owned() };
+    let ring = CallSignal::Ring { video: false, sdp: "sdp".to_owned(), at: 5 };
     lea.app.signal(&id, &call, ring.clone()).await.unwrap();
     assert_eq!(woken(&server).await, [ZOE]);
     assert_eq!(why(&server, ZOE).await, (200, json!({ "call": true })));

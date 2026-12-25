@@ -41,6 +41,7 @@ afterEach(async () => {
 
 const open = () => tracks.filter(({ readyState }) => readyState === 'live').length;
 const seconds = (count: number) => vi.advanceTimersByTimeAsync(1_000 * count);
+const now = () => Date.now() / 1_000;
 const settle = () => vi.advanceTimersByTimeAsync(50);
 
 /** Une liaison qui s'établit dès que l'appelant a la réponse. */
@@ -394,7 +395,7 @@ test('signals in the wrong order or twice do nothing', async () => {
     signal,
   });
   const strange: CallSignal[] = [
-    { kind: 'ring', video: false, sdp: 'x' },
+    { kind: 'ring', video: false, sdp: 'x', at: now() },
     { kind: 'accept', sdp: 'x' },
     { kind: 'decline' },
     { kind: 'busy' },
@@ -606,13 +607,31 @@ test('a finished call does not ring again when the app reopens', async () => {
   // Le serveur garde une minute ce que Léa a dit. Son app, elle, a tout oublié.
   const reopened = new World().phone('zoe');
   const said: CallSignal[] = [
-    { kind: 'ring', video: false, sdp: 'sdp-1' },
+    { kind: 'ring', video: false, sdp: 'sdp-1', at: now() },
     { kind: 'taken', device: 'zoe' },
   ];
   reopened.calls.heard(
     said.map((signal) => ({ conversation: ID, call: id, device: 'lea', fromMe: false, signal })),
   );
   expect(reopened.call).toBeNull();
+});
+
+test('a hacked server cannot make an old call ring', async () => {
+  const world = new World();
+  const [lea, zoe] = [world.phone('lea'), world.phone('zoe')];
+  await lea.calls.start(ID, false);
+  await settle();
+  const { said } = world.last!;
+  const reopened = world.phone('zoe', 'tablette');
+  const again = () => reopened.calls.heard([{ ...said, fromMe: false, device: 'lea' }]);
+  vi.setSystemTime(Date.now() + 25 * 3_600_000);
+  again();
+  expect(reopened.stage).toBeNull();
+  // Une horloge mal réglée de quelques heures n'empêche pas d'appeler.
+  vi.setSystemTime(Date.now() - 37 * 3_600_000);
+  again();
+  expect(reopened.stage).toBe('ringing');
+  expect(zoe.stage).toBe('ringing');
 });
 
 /** Le navigateur demande l'autorisation, jusqu'à ce qu'on appelle ce qui est rendu. */

@@ -113,7 +113,8 @@ export type KeptCall = {
 
 /** Ce que deux apps se disent pour s'appeler. `sdp` décrit leur liaison. */
 export type CallSignal =
-  | { kind: 'ring'; video: boolean; sdp: string }
+  /** `at` : l'heure de l'appel, en secondes depuis 1970. */
+  | { kind: 'ring'; video: boolean; sdp: string; at: number }
   | { kind: 'accept'; sdp: string }
   /** De l'appelant : c'est cet appareil qui a répondu le premier. */
   | { kind: 'taken'; device: string }

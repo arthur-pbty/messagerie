@@ -242,7 +242,7 @@ impl<F: Fn(&mut Vec<Value>) + Send + Sync> Transport for Liar<F> {
 }
 
 fn ring() -> CallSignal {
-    CallSignal::Ring { video: false, sdp: "v=0".to_owned() }
+    CallSignal::Ring { video: false, sdp: "v=0".to_owned(), at: 5 }
 }
 
 #[tokio::test]
