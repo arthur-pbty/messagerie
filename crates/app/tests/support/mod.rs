@@ -211,6 +211,12 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// Ce message est arrivé ici.
+    pub fn has(&self, text: &str) -> bool {
+        let told = self.told.lock().unwrap();
+        told.iter().flat_map(|news| &news.messages).any(|told| told.message.text == text)
+    }
+
     fn wait(&self, shown: impl Fn(&News) -> bool) -> News {
         self.wait_all(|all| all.last().is_some_and(&shown));
         self.told.lock().unwrap().last().unwrap().clone()

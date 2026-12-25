@@ -18,7 +18,7 @@ use tokio::{
 use zeroize::Zeroizing;
 
 use crate::{
-    CallNow, CallProblem, Disk, Engine, Failure, LinkState, LinkTold, Listener,
+    CallNow, CallProblem, Disk, Engine, Failure, LinkState, LinkTold, Listener, Stage,
     calls::{Calls, Do, Event, KeptCall, Now},
     engine::{Inside, RUNTIME, conversation, finish},
     files::lock,
@@ -108,6 +108,10 @@ impl Line {
         self.changed.notify_one();
     }
 
+    pub fn busy(&self) -> bool {
+        lock(&self.state).shown.as_ref().is_some_and(|call| call.stage != Stage::Over)
+    }
+
     /// L'ami au bout de l'appel, s'il y en a un.
     pub fn conversation(&self) -> Option<String> {
         lock(&self.state).shown.as_ref().map(|call| call.conversation.clone())
@@ -128,7 +132,11 @@ fn millis(time: Duration) -> u64 {
 
 impl Inside {
     pub fn call(&self, event: Event) {
+        let before = self.line.busy();
         self.line.on(&*self.listener, event);
+        if before != self.line.busy() {
+            self.hurry();
+        }
     }
 
     pub fn heard(&self, heard: Vec<Heard>) {

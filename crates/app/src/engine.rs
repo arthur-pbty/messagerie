@@ -157,7 +157,7 @@ impl Engine {
     }
 
     /// L'app est à l'écran, ou non. En arrière-plan, le moteur finit ce qui est en
-    /// cours, puis ne demande plus rien.
+    /// cours, appel compris, puis ne demande plus rien.
     pub fn set_active(&self, active: bool) {
         if self.0.active.swap(active, Ordering::SeqCst) != active {
             // Après une veille, les vieilles connexions sont mortes sans le dire.
@@ -632,12 +632,17 @@ impl Inside {
         Ok(())
     }
 
+    /// Il faut guetter les nouveautés : l'app est à l'écran, ou en appel.
+    fn follows(&self) -> bool {
+        self.active.load(Ordering::SeqCst) || self.line.busy()
+    }
+
     /// Attend une nouveauté. Rend `true` si un signal attend.
     async fn wait(&self, pause: &CancellationToken) -> Result<bool, Error> {
         let http = self.aside(LONGEST_REQUEST);
         let waiter = self.core.lock().await.waiter(http);
         match waiter {
-            Some(waiter) if self.active.load(Ordering::SeqCst) => tokio::select! {
+            Some(waiter) if self.follows() => tokio::select! {
                 heard = waiter.wait() => heard,
                 () = pause.cancelled() => Ok(false),
             },
@@ -687,10 +692,10 @@ async fn follow(inside: Arc<Inside>) {
                     inside.publish(&*inside.core.lock().await, None, Vec::new());
                     let later = RETRIES[failures.min(RETRIES.len() - 1)];
                     failures += 1;
-                    let active = inside.active.load(Ordering::SeqCst);
+                    let follows = inside.follows();
                     tokio::select! {
                         () = pause.cancelled() => {}
-                        () = sleep(later), if active => {}
+                        () = sleep(later), if follows => {}
                     }
                 }
             }

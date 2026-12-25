@@ -3,7 +3,7 @@
 
 mod support;
 
-use std::time::Duration;
+use std::{sync::atomic::Ordering, time::Duration};
 
 use messagerie_app::{CallAct, Content, LinkState, LinkTold, Outcome, Reason, Stage};
 use support::{Phone, Server};
@@ -180,4 +180,29 @@ async fn a_dead_server_does_not_leave_a_call_hanging() {
     lea.engine.described(call, Some("offre".into()));
     lea.reaches(Stage::Over).await;
     assert_eq!(lea.screen.call.lock().unwrap().as_ref().unwrap().reason, Some(Reason::Failed));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_goes_on_in_the_background() {
+    let server = Server::start().await;
+    let (lea, tom, id, _dirs) = server.friends().await;
+    talk(&lea, &tom, &id).await;
+    lea.engine.set_active(false);
+    sleep(Duration::from_millis(500)).await;
+    tom.engine.hang_up();
+    lea.reaches(Stage::Over).await;
+    // Ensuite, elle ne demande plus rien.
+    sleep(Duration::from_millis(500)).await;
+    tom.engine.set_active(false);
+    sleep(Duration::from_millis(500)).await;
+    let before = server.requests.load(Ordering::SeqCst);
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(server.requests.load(Ordering::SeqCst), before);
+    tom.engine.set_active(true);
+    tom.write(&id, "tu es là ?").await;
+    sleep(Duration::from_millis(500)).await;
+    let told = |screen: &support::Screen| screen.has("tu es là ?");
+    assert!(!told(&lea.screen));
+    lea.engine.set_active(true);
+    lea.eventually("reçu au retour", told).await;
 }
