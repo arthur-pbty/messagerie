@@ -324,7 +324,8 @@ export class Session {
   setTimer = (id: string, lasts: number | null) =>
     this.#ask((client) => client.setTimer(id, lasts));
   settings = () => this.#ask((client) => client.settings());
-  setSettings = (settings: Settings) => this.#ask((client) => client.setSettings(settings));
+  changeSettings = (change: Partial<Settings>) =>
+    this.#ask((client) => client.changeSettings(change));
   readonly typing = new Typing((id) => this.#ask((client) => client.typing(id)));
   relay = () => this.#ask((client) => client.relay());
   logCall = (id: string, call: string, ended: CallEnd) =>

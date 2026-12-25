@@ -11,7 +11,7 @@ pub use self::{
     sync::Update,
 };
 
-use messagerie_proto::api::{ErrorCode, Settings, StorageUse};
+use messagerie_proto::api::{ChangeSettings, ErrorCode, Settings, StorageUse};
 
 use self::friends::Friends;
 use crate::{
@@ -91,10 +91,10 @@ impl<T: Transport, S: Storage> Client<T, S> {
     }
 
     /// Garder moins longtemps efface tout de suite.
-    pub async fn set_settings(&mut self, settings: Settings) -> Result<(), Error> {
+    pub async fn change_settings(&mut self, change: ChangeSettings) -> Result<(), Error> {
         let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
         let path = "/v1/account/settings";
-        let saved = session(&self.transport, state).post(path, &settings).await;
+        let saved = session(&self.transport, state).post(path, &change).await;
         self.forget_if_revoked(saved.map_err(Error::from)).await
     }
 

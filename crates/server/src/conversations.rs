@@ -36,14 +36,15 @@ pub fn befriend(
     let sql = "INSERT INTO conversations (id) VALUES (?1) ON CONFLICT DO NOTHING";
     db.execute(sql, [id.as_bytes()])?;
     let sql = "INSERT INTO participants (conversation_id, account_id, friend_id, status,
-            contact, card, sealed_secret, read_seq, version)
-        SELECT id, ?2, ?3, 'friends', ?4, ?5, ?6, last_seq, 0 FROM conversations WHERE id = ?1
+            contact, card, sealed_secret, read_seq, joined_seq, version)
+        SELECT id, ?2, ?3, 'friends', ?4, ?5, ?6, last_seq, last_seq, 0 FROM conversations WHERE id = ?1
         ON CONFLICT DO UPDATE SET
             status = 'friends',
             contact = coalesce(contact, excluded.contact),
             card = iif(contact IS NULL, excluded.card, NULL),
             sealed_secret = iif(contact IS NULL, excluded.sealed_secret, NULL),
-            read_seq = excluded.read_seq";
+            read_seq = iif(status = 'left', excluded.read_seq, read_seq),
+            joined_seq = iif(status = 'left', excluded.joined_seq, joined_seq)";
     let ReceivedCard { card, sealed_secret } = received;
     let (inviter_id, invited_id) = (inviter.to_string(), invited.to_string());
     let nothing: Option<&[u8]> = None;
@@ -193,7 +194,9 @@ pub fn changes(db: &Connection, account: &AccountId, since: u64) -> rusqlite::Re
                 WHERE theirs.conversation_id = id AND theirs.account_id = participants.friend_id
                     AND participants.status = 'friends'
                     AND 2 = (SELECT sum(presence) FROM accounts
-                        WHERE accounts.id IN (participants.account_id, participants.friend_id)))
+                        WHERE accounts.id IN (participants.account_id, participants.friend_id))),
+            (SELECT created_at FROM entries WHERE conversation_id = id AND kind = 'message'
+                AND about IS NULL AND seq > joined_seq ORDER BY seq DESC LIMIT 1)
          FROM participants JOIN conversations ON id = conversation_id
          WHERE account_id = ?1 AND version > ?2",
     )?;
@@ -229,6 +232,7 @@ fn listed(row: &Row<'_>) -> rusqlite::Result<ListedConversation> {
         scheduled: row.get(9)?,
         lasts: row.get(10)?,
         friend_read: row.get(11)?,
+        active_at: row.get(12)?,
         last: None,
     })
 }

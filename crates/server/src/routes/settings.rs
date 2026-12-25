@@ -3,7 +3,7 @@
 use axum::{extract::State, http::StatusCode};
 use messagerie_proto::{
     AccountId, ConversationId,
-    api::{ErrorCode, LONGEST_LIFE, Settings},
+    api::{ChangeSettings, ErrorCode, LONGEST_LIFE, Settings},
 };
 use rusqlite::{Connection, params};
 
@@ -26,15 +26,19 @@ pub async fn read(
 pub async fn write(
     session: Session,
     State(app): State<AppState>,
-    Json(new): Json<Settings>,
+    Json(change): Json<ChangeSettings>,
 ) -> Result<StatusCode, ApiError> {
-    if new.keep.is_some_and(|keep| keep == 0 || keep > LONGEST_LIFE) {
+    if change.keep.is_some_and(|keep| keep > LONGEST_LIFE) {
         return Err(ErrorCode::InvalidRequest.into());
     }
     let now = app.now();
     let written = app.db.call(move |db| {
         let (transaction, account) = (db.transaction()?, session.account_id);
         let old = settings(&transaction, &account)?;
+        let new = Settings {
+            presence: change.presence.unwrap_or(old.presence),
+            keep: change.keep.map_or(old.keep, |keep| (keep > 0).then_some(keep)),
+        };
         let sql = "UPDATE accounts SET presence = ?2, keep = ?3 WHERE id = ?1";
         transaction.execute(sql, params![account.to_string(), new.presence, new.keep])?;
         if new.presence != old.presence {

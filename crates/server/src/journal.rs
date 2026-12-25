@@ -14,7 +14,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::{
     amend,
     auth::Session,
-    conversations::{account_id, touch},
+    conversations::{account_id, show_presence, touch},
     error::ApiError,
     files,
 };
@@ -409,10 +409,12 @@ pub fn read(
     if db.execute(sql, params![id.as_bytes(), account.to_string(), seq])? > 0 {
         touch(db, id, account)?;
         let sql = "UPDATE participants SET shown_seq = ?3
-            WHERE conversation_id = ?1 AND account_id = ?2 AND status = 'friends'
-                AND (SELECT presence FROM accounts WHERE id = ?2) RETURNING friend_id";
+            WHERE conversation_id = ?1 AND account_id = ?2 AND status = 'friends' RETURNING friend_id";
         let place = params![id.as_bytes(), account.to_string(), seq];
-        if let Some(friend) = db.query_row(sql, place, |row| account_id(row, 0)).optional()? {
+        // Sinon, activer le réglage un instant dirait ce qui a été lu entre-temps.
+        if show_presence(db, id)?
+            && let Some(friend) = db.query_row(sql, place, |row| account_id(row, 0)).optional()?
+        {
             touch(db, id, &friend)?;
         }
     }

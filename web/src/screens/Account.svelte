@@ -48,10 +48,13 @@
   async function readSettings() {
     settingsFailure = '';
     try {
-      settings = await session.settings();
-      keep = settings.keep;
+      const read = await session.settings();
+      // Un choix en cours reste.
+      if (keep === (settings?.keep ?? null)) keep = read.keep;
+      settings = read;
     } catch (error) {
-      settingsFailure = messageFor(codeOf(error), 'other');
+      // Relus en revenant sur la page : les anciens restent.
+      if (!settings) settingsFailure = messageFor(codeOf(error), 'other');
     }
   }
   void readSettings();
@@ -61,9 +64,8 @@
   );
 
   async function save(change: Partial<Settings>) {
-    const next = { ...settings!, ...change };
-    await session.setSettings(next);
-    settings = next;
+    await session.changeSettings(change);
+    settings = { ...settings!, ...change };
   }
 
   async function saveKeep() {
@@ -90,7 +92,9 @@
   }
 
   function whenBack() {
-    if (document.visibilityState === 'visible') void refresh();
+    if (document.visibilityState !== 'visible') return;
+    void refresh();
+    void readSettings();
   }
 </script>
 

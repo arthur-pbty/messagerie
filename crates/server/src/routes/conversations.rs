@@ -89,10 +89,13 @@ pub async fn send(
 ) -> Result<Json<MessageAccepted>, ApiError> {
     let (id, now) = (conversation_id(&id)?, app.now());
     app.limits.check_account(Action::Write, &session.account_id, now)?;
+    let signals = app.clone();
     let accepted = app.db.call(move |db| {
         let transaction = db.transaction()?;
         let accepted = journal::send(&transaction, &id, &session, &message, now)?;
         transaction.commit()?;
+        // Avant que l'ami ne soit réveillé par cette écriture.
+        signals.signals.stop_typing(id, &session, now);
         Ok(accepted)
     });
     Ok(Json(accepted.await?))

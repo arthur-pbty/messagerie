@@ -123,6 +123,14 @@ pub struct Settings {
     pub keep: Option<u32>,
 }
 
+/// Ce qui n'y est pas ne change pas.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct ChangeSettings {
+    pub presence: Option<bool>,
+    /// 0 : toujours.
+    pub keep: Option<u32>,
+}
+
 /// Appareil connecté au compte, tel que le serveur le connaît.
 #[derive(Serialize, Deserialize)]
 pub struct ConnectedDevice {

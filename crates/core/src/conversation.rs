@@ -49,6 +49,8 @@ pub struct Conversation {
     /// Ce que le serveur sait de `lasts`.
     pub(crate) settled_lasts: Option<u32>,
     waiting: bool,
+    /// L'heure du dernier message, même effacé.
+    active_at: Option<i64>,
 }
 
 impl Conversation {
@@ -72,6 +74,7 @@ impl Conversation {
             lasts: listed.lasts,
             friend_read: listed.friend_read,
             verification_code,
+            active_at: listed.active_at,
             last: None,
             identity_key,
             history_key,
@@ -124,9 +127,13 @@ impl Conversation {
     /// Une nouvelle amie d'abord, puis la discussion la plus récente. Ce qui
     /// attend de partir n'a pas encore d'heure : il vient d'être écrit.
     pub(crate) fn rank(&self) -> (i64, &str) {
-        let rank = match &self.last {
-            None => i64::MIN,
-            Some(last) => last.at.map_or(i64::MIN + 1, |at| -at),
+        // Le dernier message a pu disparaître : sa place reste.
+        let rank = match (&self.last, self.active_at) {
+            (None, None) => i64::MIN,
+            (Some(last), _) if last.at.is_none() => i64::MIN + 1,
+            (last, active_at) => {
+                -last.as_ref().and_then(|last| last.at).max(active_at).unwrap_or(0)
+            }
         };
         (rank, self.shown_name())
     }

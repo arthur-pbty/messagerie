@@ -5,10 +5,13 @@
 mod support;
 
 use messagerie_core::{AttachmentKind, Body, CallSignal, Draft, Error, SendState};
-use messagerie_proto::{ConversationId, MessageId, api::Settings};
+use messagerie_proto::{
+    ConversationId, MessageId,
+    api::{ChangeSettings, Settings},
+};
 use support::{
     TestServer,
-    phone::{Phone, friends, settle},
+    phone::{Phone, befriend, friends, settle},
 };
 
 const HOUR: i64 = 3_600;
@@ -32,13 +35,13 @@ impl Phone {
     }
 
     async fn show_presence(&mut self, presence: bool) {
-        let settings = self.app.settings().await.unwrap();
-        self.app.set_settings(Settings { presence, ..settings }).await.unwrap();
+        let change = ChangeSettings { presence: Some(presence), keep: None };
+        self.app.change_settings(change).await.unwrap();
     }
 
     async fn keep(&mut self, keep: Option<u32>) {
-        let settings = self.app.settings().await.unwrap();
-        self.app.set_settings(Settings { keep, ..settings }).await.unwrap();
+        let change = ChangeSettings { presence: None, keep: Some(keep.unwrap_or(0)) };
+        self.app.change_settings(change).await.unwrap();
     }
 
     async fn vanish_after(&mut self, id: &ConversationId, lasts: Option<u32>) {
@@ -318,4 +321,88 @@ async fn keeping_less_only_concerns_oneself_and_what_was_read() {
     zoe.keep(None).await;
     later(&server, 30 * DAY).await;
     assert_eq!(zoe.left(&id).await, ["gardé"]);
+}
+
+#[tokio::test]
+async fn hiding_ones_own_reading_does_not_store_up_the_friends() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    lea.show_presence(false).await;
+    lea.send(&id, "un").await;
+    zoe.sync().await.unwrap();
+    zoe.read(&id).await;
+    lea.show_presence(true).await;
+    assert_eq!(lea.seen(&id).await.unwrap(), NOTHING);
+}
+
+#[tokio::test]
+async fn typing_ends_with_the_message() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    lea.app.typing(&id).await.unwrap();
+    lea.send(&id, "ok").await;
+    assert!(!zoe.hears_typing().await);
+}
+
+#[tokio::test]
+async fn typing_never_takes_the_place_of_a_call() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    let call = MessageId::random();
+    // À eux deux, ils remplissent la boîte sans atteindre leur limite.
+    for (phone, signals) in [(&mut lea, 60), (&mut zoe, 40)] {
+        for _ in 0..signals {
+            phone.app.signal(&id, &call, CallSignal::End).await.unwrap();
+        }
+    }
+    lea.app.typing(&id).await.unwrap();
+    let heard = zoe.app.signals().await.unwrap();
+    assert_eq!(heard.iter().filter(|one| one.signal == CallSignal::End).count(), 60);
+}
+
+#[tokio::test]
+async fn a_message_left_unread_survives_a_break_up() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    lea.vanish_after(&id, Some(3_600)).await;
+    lea.send(&id, "secret").await;
+    zoe.sync().await.unwrap();
+    lea.app.remove_friend(&id).await.unwrap();
+    befriend(&mut lea, &mut zoe).await;
+    zoe.sync().await.unwrap();
+    zoe.read(&id).await;
+    later(&server, HOUR).await;
+    assert_eq!(zoe.left(&id).await, ["[3600 s]"]);
+}
+
+#[tokio::test]
+async fn an_emptied_conversation_keeps_its_place() {
+    let server = TestServer::start();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    zoe.send(&id, "ancien").await;
+    zoe.keep(Some(86_400)).await;
+    later(&server, 2 * DAY).await;
+    let mut max = Phone::new_account(&server, "Max").await;
+    let other = befriend(&mut max, &mut zoe).await;
+    zoe.send(&other, "récent").await;
+    lea.sync().await.unwrap();
+    zoe.sync().await.unwrap();
+    let order: Vec<_> = zoe.app.conversations().iter().map(|one| one.id).collect();
+    assert!(zoe.app.conversations().iter().any(|one| one.id == id && one.last.is_none()));
+    assert_eq!(order, [other, id]);
+}
+
+#[tokio::test]
+async fn one_setting_does_not_undo_the_other() {
+    let server = TestServer::start();
+    let (_lea, mut zoe, _) = friends(&server).await;
+    let change = ChangeSettings { presence: Some(false), keep: None };
+    zoe.app.change_settings(change).await.unwrap();
+    let change = ChangeSettings { presence: None, keep: Some(86_400) };
+    zoe.app.change_settings(change).await.unwrap();
+    let both = Settings { presence: false, keep: Some(86_400) };
+    assert_eq!(zoe.app.settings().await.unwrap(), both);
+    let change = ChangeSettings { presence: None, keep: Some(0) };
+    zoe.app.change_settings(change).await.unwrap();
+    assert_eq!(zoe.app.settings().await.unwrap(), Settings { keep: None, ..both });
 }

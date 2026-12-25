@@ -165,14 +165,18 @@ const methods = {
 
   signal: (id: string, call: string, signal: CallSignal): Promise<void> =>
     core.signal(id, call, JSON.stringify(signal)),
-  typing: (id: string): Promise<void> => core.typing(id),
+  /** Sans importance : coupé dès qu'autre chose attend, et jamais refait. */
+  async typing(id: string): Promise<void> {
+    if (online) await unlessCut(() => core.typing(id));
+  },
   async setTimer(id: string, lasts: number | null): Promise<void> {
     await core.setTimer(id, lasts);
     pause.abort();
   },
   settings: async (): Answered<'settings'> => JSON.parse(await core.settings()),
-  async setSettings(settings: Settings): Promise<void> {
-    await core.setSettings(JSON.stringify(settings));
+  async changeSettings({ presence, keep }: Partial<Settings>): Promise<void> {
+    const forever = keep === null ? 0 : keep;
+    await core.changeSettings(JSON.stringify({ presence, keep: forever }));
     // Comme pour `deleteForMe`.
     pause.abort();
   },
@@ -251,11 +255,12 @@ const LOCAL: ReadonlySet<keyof Methods> = new Set([
   'unsent',
 ]);
 
-/** Celles-ci se servent du réseau, mais quelqu'un attend au bout. */
-const URGENT: ReadonlySet<keyof Methods> = new Set(['signal', 'typing']);
+/** Celle-ci se sert du réseau, mais quelqu'un attend au bout. */
+const URGENT: keyof Methods = 'signal';
 
 /** Coupées puis refaites après les autres, celles-ci donnent le même résultat. */
 const REPEATABLE: ReadonlySet<keyof Methods> = new Set([
+  'changeSettings',
   'deleteForMe',
   'devices',
   'find',
@@ -264,7 +269,6 @@ const REPEATABLE: ReadonlySet<keyof Methods> = new Set([
   'relay',
   'scheduled',
   'setNickname',
-  'setSettings',
   'settings',
   'storageUse',
 ]);
@@ -284,7 +288,7 @@ export type Answer =
 self.onmessage = ({ data }: MessageEvent<Call | Aside | Cancel>) => {
   if ('cancel' in data) running.get(data.cancel)?.abort();
   else if ('aside' in data) void aside(data);
-  else if (LOCAL.has(data.method) || URGENT.has(data.method)) void soon(() => answer(data));
+  else if (LOCAL.has(data.method) || data.method === URGENT) void soon(() => answer(data));
   else void alone(() => answer(data));
 };
 

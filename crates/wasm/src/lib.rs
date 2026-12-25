@@ -327,10 +327,11 @@ impl Core {
         Ok(json!(self.0.settings().await.map_err(code)?).to_string())
     }
 
-    #[wasm_bindgen(js_name = setSettings)]
-    pub async fn set_settings(&mut self, settings: String) -> Result<(), JsValue> {
-        let settings = serde_json::from_str(&settings).map_err(|_| code(Error::InvalidMessage))?;
-        self.0.set_settings(settings).await.map_err(code)
+    /// `{ presence?, keep? }` en JSON. `keep` à 0 : toujours.
+    #[wasm_bindgen(js_name = changeSettings)]
+    pub async fn change_settings(&mut self, change: String) -> Result<(), JsValue> {
+        let change = serde_json::from_str(&change).map_err(|_| code(Error::InvalidMessage))?;
+        self.0.change_settings(change).await.map_err(code)
     }
 
     /// Des `RTCIceServer` en JSON.

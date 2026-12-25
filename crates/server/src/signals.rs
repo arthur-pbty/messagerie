@@ -57,6 +57,12 @@ struct Waiting {
     signal: Signal,
 }
 
+impl Waiting {
+    fn is_typing(&self, id: ConversationId, session: &Session) -> bool {
+        self.typing && self.signal.device_id == session.device_id && self.signal.conversation == id
+    }
+}
+
 impl Mailboxes {
     /// Les numéros commencent à l'heure du démarrage, en millisecondes : ceux d'avant
     /// ne reviennent pas.
@@ -84,19 +90,26 @@ impl Mailboxes {
             };
             let mailbox = kept.accounts.entry(account).or_default();
             // Un seul « écrit… » par appareil : il ne pousse jamais un appel dehors.
-            mailbox.retain(|kept| {
-                !(typing
-                    && kept.typing
-                    && kept.signal.device_id == session.device_id
-                    && kept.signal.conversation == id)
-            });
+            if typing {
+                mailbox.retain(|kept| !kept.is_typing(id, session));
+            }
             if mailbox.len() == PER_ACCOUNT {
+                if typing {
+                    continue;
+                }
                 mailbox.pop_front();
             }
             mailbox.push_back(Waiting { until, typing, signal });
         }
         drop(kept);
         self.arrived.send_replace(());
+    }
+
+    /// Ce que cet appareil écrivait est arrivé.
+    pub fn stop_typing(&self, id: ConversationId, session: &Session, now: i64) {
+        for mailbox in self.lock(now).accounts.values_mut() {
+            mailbox.retain(|kept| !kept.is_typing(id, session));
+        }
     }
 
     /// Ceux d'après `after`, sauf les siens.

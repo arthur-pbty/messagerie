@@ -77,7 +77,7 @@ function client(connection: Connection): Client {
     typing: (id) => connection.call('typing', id),
     setTimer: (id, lasts) => connection.call('setTimer', id, lasts),
     settings: () => connection.call('settings'),
-    setSettings: (settings) => connection.call('setSettings', settings),
+    changeSettings: (change) => connection.call('changeSettings', change),
     relay: () => connection.call('relay'),
     logCall: (id, call, ended) => connection.call('logCall', id, call, ended),
     keepCall: (kept) => connection.call('keepCall', kept),

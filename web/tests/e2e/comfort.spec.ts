@@ -2,13 +2,16 @@
 
 import { expect, test, type Page } from './site.ts';
 import {
+  PASSWORD,
   button,
   choose,
   field,
   fits,
   heading,
+  join,
   link,
   log,
+  logIn,
   meet,
   message,
   messages,
@@ -171,6 +174,46 @@ test('a setting that could not be saved goes back', async ({ page, otherPage }) 
   await presence(page).click();
   await expect(page.getByRole('alert')).toContainText('Pas de connexion au serveur');
   await expect(presence(page)).toBeChecked();
+});
+
+test('news does not undo a choice being made', async ({ page, otherPage }) => {
+  await meet(page, otherPage);
+  await link(page, 'Fiche').click();
+  await timer(page).selectOption({ label: '1 jour' });
+  await say(otherPage, 'au fait');
+  await expect(page.getByRole('link', { name: /Zoé.*au fait/ })).toBeVisible();
+  await expect(timer(page).locator('option:checked')).toHaveText('1 jour');
+  await expect(button(page, 'Appliquer')).toBeVisible();
+});
+
+test('a slow network never keeps a message from leaving after typing', async ({
+  page,
+  otherPage,
+}) => {
+  await meet(page, otherPage);
+  // « Écrit… » ne reçoit jamais de réponse.
+  await page.route('**/v1/conversations/*/signals', () => {});
+  await field(page, 'Ton message').pressSequentially('vite');
+  await page.keyboard.press('Enter');
+  await expect(message(otherPage, 'vite')).toBeVisible({ timeout: 5_000 });
+});
+
+test('one device does not undo the setting of another', async ({ page, otherPage }) => {
+  const { id } = await join(page, 'Léa');
+  await logIn(otherPage, id, PASSWORD);
+  await openAccount(page);
+  await expect(presence(page)).toBeChecked();
+  await openAccount(otherPage);
+  await presence(otherPage).uncheck();
+  await otherPage.reload();
+  await expect(presence(otherPage)).not.toBeChecked();
+  await keep(page).selectOption({ label: '30 jours' });
+  await button(page, 'Appliquer').click();
+  await button(page, 'Effacer les anciens').click();
+  await expect(page.getByText("C'est fait.")).toBeVisible();
+  await otherPage.reload();
+  await expect(presence(otherPage)).not.toBeChecked();
+  await expect(keep(otherPage).locator('option:checked')).toHaveText('30 jours');
 });
 
 test('usable at 360 px, with keyboard only and a screen reader', async ({ page, otherPage }) => {

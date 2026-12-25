@@ -12,6 +12,7 @@ export class Typing {
   friends = $state.raw<ReadonlySet<string>>(new Set());
 
   readonly #ends = new Map<string, ReturnType<typeof setTimeout>>();
+  #telling = false;
   readonly #told = new Map<string, number>();
 
   /** `tell` peut échouer : ce n'est pas grave. */
@@ -29,10 +30,15 @@ export class Typing {
 
   /** À appeler à chaque touche. */
   wrote(id: string): void {
+    // Le réseau traîne : inutile d'en empiler.
+    if (this.#telling) return;
     const now = performance.now();
     if (now - (this.#told.get(id) ?? -Infinity) < TOLD_EVERY_MILLISECONDS) return;
     this.#told.set(id, now);
-    this.tell(id).catch(() => {});
+    this.#telling = true;
+    this.tell(id)
+      .catch(() => {})
+      .finally(() => (this.#telling = false));
   }
 
   /** Le message est parti : la suite est un nouveau message. */

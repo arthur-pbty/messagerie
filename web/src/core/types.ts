@@ -285,7 +285,7 @@ export interface Client {
   setTimer(id: string, lasts: number | null): Promise<void>;
   settings(): Promise<Settings>;
   /** Garder moins longtemps efface tout de suite. */
-  setSettings(settings: Settings): Promise<void>;
+  changeSettings(change: Partial<Settings>): Promise<void>;
   /** Par où passer si les deux appareils ne se joignent pas directement. */
   relay(): Promise<RTCIceServer[]>;
   /** Écrit la ligne d'un appel que nous avons passé. La redire ne la double pas. */

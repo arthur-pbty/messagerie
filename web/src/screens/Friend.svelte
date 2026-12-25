@@ -18,10 +18,12 @@
   let nickname = $state(untrack(() => conversation.nickname ?? ''));
 
   const HOUR = 3_600;
-  let lasts = $state(untrack(() => conversation.lasts));
+  /** À part : chaque nouveauté remplace `conversation`, et déferait un choix en cours. */
+  const known = $derived(conversation.lasts);
+  let lasts = $state(untrack(() => known));
   // L'ami, ou un autre appareil, vient de le changer.
   $effect(() => {
-    lasts = conversation.lasts;
+    lasts = known;
   });
 
   async function changeTimer() {
@@ -71,7 +73,7 @@
       choices={[HOUR, 24 * HOUR, 7 * 24 * HOUR, 30 * 24 * HOUR]}
       bind:value={lasts}
     />
-    {#if lasts !== conversation.lasts}
+    {#if lasts !== known}
       <button type="button" class="button small" onclick={changeTimer}>{text.friend.timerSave}</button>
     {/if}
   </section>

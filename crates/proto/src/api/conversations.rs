@@ -161,6 +161,8 @@ pub struct ListedConversation {
     pub lasts: Option<u32>,
     /// L'ami a lu jusqu'à cette entrée. Absent si l'un des deux ne le montre pas.
     pub friend_read: Option<u64>,
+    /// L'heure du dernier message, même effacé. Absente s'il n'y en a jamais eu.
+    pub active_at: Option<i64>,
     /// Le dernier message, sans son bloc MLS.
     pub last: Option<Entry>,
 }

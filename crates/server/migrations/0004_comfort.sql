@@ -20,6 +20,8 @@ CREATE INDEX copies_to_expire ON copies (expires_at) WHERE expires_at IS NOT NUL
 
 -- shown_seq : jusqu'où l'ami peut savoir que ce compte a lu.
 ALTER TABLE participants ADD COLUMN shown_seq INTEGER NOT NULL DEFAULT 0;
+-- joined_seq : ce qui précède date d'avant, quand ce compte avait quitté la discussion.
+ALTER TABLE participants ADD COLUMN joined_seq INTEGER NOT NULL DEFAULT 0;
 
 -- presence : montrer quand on lit et quand on écrit. keep : le temps, en secondes,
 -- que ce compte garde ses messages. Vide : toujours.
