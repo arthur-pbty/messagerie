@@ -27,7 +27,9 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::{
-    Clock, Config, cleanup,
+    Clock, Config,
+    arrivals::Arrivals,
+    cleanup,
     config::{Proxy, RelaySettings},
     db::Db,
     error::{ApiError, StartError},
@@ -36,7 +38,8 @@ use crate::{
     limits::Limits,
     push::{Courier, Pushes},
     routes::{
-        account, calls, changes, conversations, devices, files, invitations,
+        account, arrivals as arrival_routes, calls, changes, conversations, devices, files,
+        invitations,
         login::{self, Login, Ticket},
         push as push_routes,
         recover::{self, Recovery},
@@ -106,6 +109,9 @@ pub fn app(
         .route("/v1/login/finish", post(login::finish))
         .route("/v1/devices", get(devices::list).post(login::add_device))
         .route("/v1/devices/{id}", delete(devices::disconnect))
+        .route("/v1/arrivals", post(arrival_routes::open))
+        .route("/v1/arrivals/accept", post(arrival_routes::accept))
+        .route("/v1/arrivals/collect", post(arrival_routes::collect))
         .route("/v1/recover/start", post(recover::start))
         .route("/v1/recover/finish", post(recover::finish))
         .route("/v1/account/delete", post(account::delete))
@@ -173,6 +179,7 @@ pub struct Shared {
     pub(crate) logins: Expiring<Fixed<16>, Login>,
     pub(crate) tickets: Expiring<Fixed<32>, Ticket>,
     pub(crate) recoveries: Expiring<Fixed<32>, Recovery>,
+    pub(crate) arrivals: Arrivals,
     pub(crate) signals: Mailboxes,
     pub(crate) relay: Option<RelaySettings>,
     pub(crate) pushes: Pushes,
@@ -206,6 +213,7 @@ impl AppState {
             logins: Expiring::new(STEP_SECONDS),
             tickets: Expiring::new(STEP_SECONDS),
             recoveries: Expiring::new(STEP_SECONDS),
+            arrivals: Arrivals::default(),
             signals: Mailboxes::new(clock.now()),
             relay: config.relay.clone(),
             pushes,

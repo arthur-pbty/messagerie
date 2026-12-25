@@ -5,12 +5,13 @@ use messagerie_proto::{
     AccountId, Bytes, Fixed,
     api::{
         AddDevice, DeviceAdded, ErrorCode, LoginFinish, LoginFinished, LoginStart, LoginStarted,
+        NewDevice,
     },
     opaque::{Suite, login_parameters},
 };
 use opaque_ke::{CredentialFinalization, CredentialRequest, ServerLogin, ServerRegistration};
 use rand::rngs::OsRng;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{
     app::{AppState, ClientIp, Json},
@@ -102,14 +103,21 @@ pub async fn add_device(
     Json(AddDevice { ticket, device }): Json<AddDevice>,
 ) -> Result<Json<DeviceAdded>, ApiError> {
     let now = app.now();
-    let Ticket { account_id, opaque_record } =
-        app.tickets.take(&ticket, now).ok_or(ErrorCode::Expired)?;
-    let added = app.db.call(move |db| {
-        let sql = "SELECT identity_key FROM accounts WHERE id = ?1 AND opaque_record = ?2";
-        let account = params![account_id.to_string(), opaque_record];
-        let identity_key = db.query_row(sql, account, |row| row.get(0)).optional()?;
-        let identity_key = identity_key.ok_or(ErrorCode::Expired)?;
-        auth::add_device(db, &account_id, &identity_key, &device, now)
-    });
+    let ticket = app.tickets.take(&ticket, now).ok_or(ErrorCode::Expired)?;
+    let added = app.db.call(move |db| let_in(db, &ticket, &device, now));
     Ok(Json(added.await?))
+}
+
+/// Ajoute l'appareil au compte dont le mot de passe vient d'être vérifié.
+pub fn let_in(
+    db: &Connection,
+    Ticket { account_id, opaque_record }: &Ticket,
+    device: &NewDevice,
+    now: i64,
+) -> Result<DeviceAdded, ApiError> {
+    let sql = "SELECT identity_key FROM accounts WHERE id = ?1 AND opaque_record = ?2";
+    let account = params![account_id.to_string(), opaque_record];
+    let identity_key = db.query_row(sql, account, |row| row.get(0)).optional()?;
+    let identity_key = identity_key.ok_or(ErrorCode::Expired)?;
+    auth::add_device(db, account_id, &identity_key, device, now)
 }

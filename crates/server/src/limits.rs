@@ -18,6 +18,8 @@ pub enum Action {
     Register,
     Login,
     Recover,
+    /// Montrer un QR code pour connecter un appareil.
+    Arrive,
     OpenInvitation,
     Invite,
     /// Un message ou un changement de clés.
@@ -38,7 +40,7 @@ impl Action {
     fn rate(self) -> Rate {
         match self {
             Self::Register | Self::Invite => Rate { burst: 20, seconds: 300 },
-            Self::Login | Self::Recover => Rate { burst: 20, seconds: 60 },
+            Self::Login | Self::Recover | Self::Arrive => Rate { burst: 20, seconds: 60 },
             Self::OpenInvitation => Rate { burst: 60, seconds: 10 },
             Self::Write => Rate { burst: 100, seconds: 1 },
             Self::Call | Self::Type => Rate { burst: 60, seconds: 2 },

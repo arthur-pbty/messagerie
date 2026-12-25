@@ -3,14 +3,14 @@
 use messagerie_proto::{
     AccountId, Bytes, DeviceCertificate, Fixed,
     api::{
-        AddDevice, DeleteAccount, DeviceAdded, LoginFinish, LoginFinished, LoginStart,
-        LoginStarted, NewDevice, RecoverFinish, RecoverStart, RecoverStarted, RegisterFinish,
-        RegisterStart, RegisterStarted, RenewRecovery,
+        AcceptArrival, AddDevice, DeleteAccount, DeviceAdded, LoginFinish, LoginFinished,
+        LoginStart, LoginStarted, NewDevice, RecoverFinish, RecoverStart, RecoverStarted,
+        RegisterFinish, RegisterStart, RegisterStarted, RenewRecovery,
     },
 };
 
 use crate::{
-    DeviceKeys, DeviceState, Error, RecoveryCode, Transport, Vault,
+    Arriving, DeviceKeys, DeviceState, Error, RecoveryCode, Transport, Vault,
     device::device_name,
     name,
     password::{self, ExportKey, LoggingIn, Registering},
@@ -68,6 +68,26 @@ pub async fn login(
     let request = AddDevice { ticket, device: new_device };
     let added = visitor(transport).post("/v1/devices", &request).await?;
     Ok(connected(name, &vault, device, certificate, added))
+}
+
+/// Fait entrer un autre appareil dans ce compte.
+pub(crate) async fn welcome(
+    transport: &dyn Transport,
+    account_id: AccountId,
+    arriving: &Arriving,
+    password: &str,
+) -> Result<(), Error> {
+    let Unlocked { ticket, vault, name, .. } = unlock(transport, account_id, password).await?;
+    let certificate = vault.certify_key(&account_id, arriving.device_id, arriving.device_key);
+    let context = device_name(&arriving.device_id);
+    let sealed_name = seal_text(vault.account_key(), &context, &account_id, arriving.name());
+    let request = AcceptArrival {
+        slot: arriving.slot,
+        ticket,
+        device: NewDevice { certificate: certificate.clone(), name: Bytes(sealed_name) },
+        parcel: Bytes(arriving.seal(&vault, name, certificate)?),
+    };
+    Ok(visitor(transport).post("/v1/arrivals/accept", &request).await?)
 }
 
 /// Efface le compte, pour toujours.

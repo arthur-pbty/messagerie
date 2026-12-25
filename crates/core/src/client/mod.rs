@@ -16,7 +16,7 @@ use messagerie_proto::api::{ChangeSettings, ErrorCode, Settings, StorageUse};
 
 use self::friends::Friends;
 use crate::{
-    Device, DeviceState, Error, Record, Storage, Transfers, Transport, Waiter,
+    Arrival, Arriving, Device, DeviceState, Error, Record, Storage, Transfers, Transport, Waiter,
     account::{self, Renewal},
     device,
     invitation::Pending,
@@ -145,6 +145,26 @@ impl<T: Transport, S: Storage> Client<T, S> {
         let state = account::login(&self.transport, account_id, password, device_name).await?;
         self.enter(state).await;
         Ok(())
+    }
+
+    /// Montre cet appareil à un téléphone déjà connecté, qui le fera entrer.
+    pub async fn arrive(&self, device_name: &str) -> Result<Arrival, Error> {
+        let arrival = Arrival::new(device_name);
+        arrival.open(&self.transport).await?;
+        Ok(arrival)
+    }
+
+    /// Entre, si un téléphone nous a accueilli. À redemander tant que ce n'est pas le cas.
+    pub async fn collect(&mut self, arrival: &Arrival) -> Result<bool, Error> {
+        let Some(state) = arrival.collect(&self.transport).await? else { return Ok(false) };
+        self.enter(state).await;
+        Ok(true)
+    }
+
+    /// Fait entrer dans ce compte l'appareil dont on vient de lire le code.
+    pub async fn welcome(&mut self, arriving: &Arriving, password: &str) -> Result<(), Error> {
+        let state = self.state.as_ref().ok_or(Error::SessionRevoked)?;
+        account::welcome(&self.transport, state.account_id, arriving, password).await
     }
 
     /// Sert aussi à changer de mot de passe depuis un appareil déjà connecté.

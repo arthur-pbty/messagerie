@@ -3,6 +3,7 @@
 
 mod amend;
 mod app;
+mod arrivals;
 mod auth;
 mod cleanup;
 mod clock;

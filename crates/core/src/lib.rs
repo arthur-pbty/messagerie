@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod account;
+mod arrival;
 mod attachment;
 mod call;
 mod client;
@@ -29,6 +30,7 @@ mod vault;
 mod waiter;
 
 pub use account::{login, recover, register};
+pub use arrival::{Arrival, Arriving};
 pub use attachment::{Attachment, AttachmentKind, ImageFormat};
 pub use call::{CallSignal, Heard, Outcome};
 pub use client::{Client, Draft, Page, Update};

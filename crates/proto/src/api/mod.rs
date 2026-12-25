@@ -1,6 +1,7 @@
 //! Messages échangés entre les apps et le serveur, en JSON.
 
 mod account;
+mod arrivals;
 mod calls;
 mod conversations;
 mod files;
@@ -11,6 +12,7 @@ mod scheduled;
 use serde::{Deserialize, Serialize};
 
 pub use account::*;
+pub use arrivals::*;
 pub use calls::*;
 pub use conversations::*;
 pub use files::*;

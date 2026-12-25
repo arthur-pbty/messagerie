@@ -3,7 +3,7 @@
 use std::fmt;
 
 use ed25519_dalek::{Signer, SigningKey};
-use messagerie_proto::{AccountId, Bytes, DeviceCertificate, Fixed, SealedVault};
+use messagerie_proto::{AccountId, Bytes, DeviceCertificate, DeviceId, Fixed, SealedVault};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -80,11 +80,20 @@ impl Vault {
 
     /// Atteste qu'un appareil appartient à ce compte.
     pub fn certify(&self, account: &AccountId, device: &DeviceKeys) -> DeviceCertificate {
-        let device_key = device.public_key();
-        let message = DeviceCertificate::message(account, &device.id, &device_key);
+        self.certify_key(account, device.id, device.public_key())
+    }
+
+    /// Comme `certify`, pour un appareil dont on n'a que la clé publique.
+    pub(crate) fn certify_key(
+        &self,
+        account: &AccountId,
+        device_id: DeviceId,
+        device_key: [u8; 32],
+    ) -> DeviceCertificate {
+        let message = DeviceCertificate::message(account, &device_id, &device_key);
         DeviceCertificate {
             account_id: *account,
-            device_id: device.id,
+            device_id,
             device_key: Fixed(device_key),
             signature: Fixed(self.identity().sign(&message).to_bytes()),
         }
