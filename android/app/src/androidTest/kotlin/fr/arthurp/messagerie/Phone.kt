@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -314,6 +316,15 @@ class Phone : ExternalResource() {
 
     /** Montre aussi les écrans secrets sur les images. */
     fun unveil() = activity { it.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+
+    /** L'écran ne s'éteint pas tout seul. */
+    fun staysOn(): Boolean {
+        fun asks(view: View): Boolean =
+            view.keepScreenOn || view is ViewGroup && (0..<view.childCount).any { asks(view.getChildAt(it)) }
+        var on = false
+        activity { on = asks(it.window.decorView) }
+        return on
+    }
 
     fun isSecret(): Boolean {
         var secret = false

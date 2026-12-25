@@ -157,6 +157,10 @@ impl<T: Transport, S: Storage> Client<T, S> {
 
     /// Entre, si un téléphone nous a accueilli. À redemander tant que ce n'est pas le cas.
     pub async fn collect(&mut self, arrival: &Arrival) -> Result<bool, Error> {
+        // Déjà entré. Le refaire déconnecterait l'appareil qu'il croirait remplacer : lui-même.
+        if self.state.as_ref().is_some_and(|state| arrival.is_from(&state.device)) {
+            return Ok(true);
+        }
         let Some(state) = arrival.collect(&self.transport).await? else { return Ok(false) };
         self.enter(state).await;
         Ok(true)

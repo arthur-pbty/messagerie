@@ -65,9 +65,9 @@
     <string name="scan_busy">La caméra ne répond pas. Une autre app s\'en sert peut-être.</string>
     <string name="scan_calling">Termine ton appel pour utiliser la caméra ici.</string>
     <string name="scan_expired">Ce code a expiré ou a déjà servi. Affiches-en un nouveau sur l\'autre appareil, puis recommence.</string>
-    <string name="device_title">Connecter cet appareil\u00A0?</string>
+    <string name="device_title">Connecter un nouvel appareil\u00A0?</string>
     <string name="device_named">«\u00A0%1$s\u00A0» pourra lire tes messages et en envoyer à ta place.</string>
-    <string name="device_warning">Continue seulement si cet appareil est à toi et que tu l\'as devant toi. Si quelqu\'un t\'a envoyé ce code, c\'est un piège.</string>
+    <string name="device_warning">Continue seulement si «\u00A0%1$s\u00A0» est à toi et que tu l\'as sous les yeux. Si quelqu\'un t\'a envoyé ce code, c\'est un piège.</string>
     <string name="device_submit">Connecter</string>
     <string name="device_busy">Connexion…</string>
     <string name="device_done">«\u00A0%1$s\u00A0» est connecté à ton compte.</string>

@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -132,7 +133,7 @@ fun Arrival(session: Session) = Page(stringResource(R.string.arrival_title), ses
                 for (step in listOf(R.string.arrival_first, R.string.arrival_second, R.string.arrival_third)) Words(stringResource(step))
             }
             val centered = Modifier.align(Alignment.CenterHorizontally)
-            QrCode(made.squares, stringResource(R.string.arrival_qr), centered.padding(top = 24.dp, bottom = 12.dp))
+            QrCode(made.squares, stringResource(R.string.arrival_qr), centered.padding(top = 24.dp, bottom = 12.dp).keepScreenOn())
             Soft(LocalResources.current.remaining(((made.until - now + 999) / 1_000).toInt()), centered)
         }
     }
@@ -186,6 +187,7 @@ private fun Viewfinder(session: Session) {
     var tries by remember { mutableIntStateOf(0) }
     LifecycleStartEffect(tries) {
         lost = false
+        other = false
         val opened = Scanner(context, session.scope, onRead = { other = !session.scanned(it) }, onLost = { lost = true })
         scanner = opened
         onStopOrDispose {
@@ -198,7 +200,7 @@ private fun Viewfinder(session: Session) {
         PushButton(stringResource(R.string.retry), { tries++ }, look = Look.Primary)
         return
     }
-    Box(Modifier.fillMaxWidth().aspectRatio(1f).background(colors.gum)) {
+    Box(Modifier.fillMaxWidth().aspectRatio(1f).background(colors.gum).keepScreenOn()) {
         scanner?.let {
             key(it) { LiveImage(it.egl, it.image, stringResource(R.string.scan_image), Modifier.fillMaxSize(), fills = true) }
         }
@@ -231,7 +233,7 @@ fun NewDevice(session: Session, code: String) = Page(stringResource(R.string.dev
         }
     }
     Words(stringResource(R.string.device_named, name))
-    Words(stringResource(R.string.device_warning), Modifier.padding(top = 12.dp), Type.strong)
+    Words(stringResource(R.string.device_warning, name), Modifier.padding(top = 12.dp), Type.strong)
     Field(
         stringResource(R.string.password), password,
         error = form.errorOf(Entry.Password),

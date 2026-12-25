@@ -23,7 +23,7 @@ private const val HEIGHT = 720
 private const val PER_SECOND = 30
 
 /** Une caméra qui ne s'ouvre pas en ce temps, en millisecondes, est prise ou en panne. */
-private const val LONGEST_OPENING = 5_000L
+const val LONGEST_OPENING = 5_000L
 
 /** Une image en direct, que l'écran peut montrer ou non à tout moment. */
 class Live : VideoSink {

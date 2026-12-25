@@ -26,6 +26,7 @@ impl Arrivals {
     }
 
     /// Dépose dans une case encore vide ce que `prepare` rend. Sinon, ne l'appelle pas.
+    /// Le nouvel appareil a de nouveau tout son temps : il est peut-être en veille.
     pub fn fill<E: From<ErrorCode>>(
         &self,
         slot: &Fixed<16>,
@@ -36,6 +37,7 @@ impl Arrivals {
         let empty = slots.get_mut(slot).filter(|slot| slot.welcomed.is_none());
         let empty = empty.ok_or(ErrorCode::Expired)?;
         empty.welcomed = Some(prepare()?);
+        empty.expires_at = now + ARRIVAL_SECONDS;
         Ok(())
     }
 

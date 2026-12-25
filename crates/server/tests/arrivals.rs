@@ -99,6 +99,29 @@ async fn a_code_lasts_five_minutes() {
     assert_eq!(devices(&server), 1, "aucun appareil que personne ne viendra chercher");
 }
 
+/// Accueilli au dernier moment, il ne demandait peut-être plus rien : écran éteint, veille.
+#[tokio::test]
+async fn a_device_welcomed_at_the_last_moment_has_time_to_enter() {
+    let server = TestServer::start();
+    let mut phone = Phone::new_account(&server, "Léa").await;
+    let (mut laptop, arrival) = new_device(&server).await;
+    server.clock.advance(299);
+    welcome(&mut phone, &arrival, PASSWORD).await.unwrap();
+    server.clock.advance(299);
+    assert!(laptop.app.collect(&arrival).await.unwrap());
+}
+
+#[tokio::test]
+async fn asking_twice_enters_once() {
+    let server = TestServer::start();
+    let mut phone = Phone::new_account(&server, "Léa").await;
+    let (mut laptop, arrival) = new_device(&server).await;
+    welcome(&mut phone, &arrival, PASSWORD).await.unwrap();
+    assert!(laptop.app.collect(&arrival).await.unwrap());
+    assert!(laptop.app.collect(&arrival).await.unwrap());
+    assert_eq!(laptop.app.devices().await.unwrap().len(), 2);
+}
+
 #[tokio::test]
 async fn a_code_lets_a_single_device_in() {
     let server = TestServer::start();
@@ -159,7 +182,8 @@ async fn a_photo_of_the_code_opens_nothing() {
     let mut owner = open(server.visitor("203.0.113.1"), &Disk::default()).await;
     assert!(owner.collect(&arrival).await.unwrap());
     server.clock.advance(100);
-    assert_eq!(owner.collect(&arrival).await.unwrap_err(), Error::Expired);
+    let mut late = open(server.visitor("203.0.113.1"), &Disk::default()).await;
+    assert_eq!(late.collect(&arrival).await.unwrap_err(), Error::Expired);
 }
 
 #[tokio::test]

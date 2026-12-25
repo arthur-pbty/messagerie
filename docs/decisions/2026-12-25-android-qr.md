@@ -46,3 +46,17 @@ partie gauche, au milieu de la hauteur.
 
 De vrais téléphones, un code penché, loin, ou sur un écran sale, une tablette sans caméra de
 derrière.
+
+## Trouvé par la relecture et corrigé
+
+- Demander deux fois de suite si l'on était accueilli déconnectait l'appareil qui venait
+  d'entrer.
+- Accueilli dans les dernières secondes, un appareil en veille ne pouvait plus entrer, alors
+  que le téléphone annonçait un succès.
+- Fermer la caméra pendant qu'elle s'ouvrait pouvait figer l'écran ; en panne, elle pouvait
+  se rallumer derrière le message.
+- L'écran s'éteignait pendant que le code était affiché.
+- L'avertissement disait « cet appareil », qui pouvait se lire comme le téléphone lui-même.
+  Il nomme maintenant le nouveau.
+
+Le lecteur a reçu près de 13 000 images tordues ou abîmées sans planter.

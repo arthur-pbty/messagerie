@@ -64,6 +64,10 @@ impl Arrival {
         Ok(visitor(transport).post("/v1/arrivals", &request).await?)
     }
 
+    pub(crate) fn is_from(&self, device: &DeviceKeys) -> bool {
+        self.device.id == device.id
+    }
+
     /// `None` tant que personne ne nous a accueilli.
     pub(crate) async fn collect(
         &self,
@@ -232,6 +236,15 @@ mod tests {
         let (vault, arrival) = (Vault::generate(), Arrival::new("Firefox sur Linux"));
         let parcel = parcel_for(&arrival, &vault, &DeviceKeys::generate());
         assert!(arrival.enter(String::new(), &parcel).is_none());
+    }
+
+    #[test]
+    fn a_certificate_signed_by_another_account_is_refused() {
+        let (vault, arrival) = (Vault::generate(), Arrival::new("Firefox sur Linux"));
+        let arriving = Arriving::read(&arrival.text()).unwrap();
+        let forged = Vault::generate().certify(&account(), &arrival.device);
+        let parcel = arriving.seal(&vault, "Léa".to_owned(), forged).unwrap();
+        assert!(arrival.enter(String::new(), &Bytes(parcel)).is_none());
     }
 
     #[test]

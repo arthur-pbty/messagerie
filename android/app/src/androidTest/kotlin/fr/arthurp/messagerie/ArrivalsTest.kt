@@ -85,6 +85,7 @@ class ArrivalsTest {
         phone.tap("Me connecter avec un QR code")
         phone.seesNamed("QR code de cet appareil")
         phone.sees("Encore ")
+        assertTrue("l'écran s'éteindrait", phone.staysOn())
         var text: String? = null
         phone.until("un code lisible") {
             text = read(automation.takeScreenshot())
@@ -158,9 +159,28 @@ class ArrivalsTest {
         phone.comeBack()
         phone.sees("Ce n'est pas le bon code.")
         phone.until("la caméra rouverte") { busy.isNotEmpty() }
+        assertTrue("l'écran s'éteindrait", phone.staysOn())
         phone.tap("Retour")
         phone.sees("Cet appareil")
         phone.until("la caméra fermée") { busy.isEmpty() }
+    }
+
+    /** Fermée pendant qu'elle s'ouvre, elle ne doit ni figer l'écran ni rester allumée. */
+    @Test
+    fun a_hesitating_person_leaves_no_camera_open() {
+        phone.signUp("Léa")
+        phone.tap("Mon compte")
+        repeat(4) {
+            phone.sees("Cet appareil")
+            phone.onMain { phone.session.go(Screen.Scan) }
+            Thread.sleep(120L * it)
+            phone.onMain { phone.session.back() }
+        }
+        phone.sees("Cet appareil")
+        phone.until("la caméra fermée") { busy.isEmpty() }
+        openScanner()
+        phone.sees("Ce n'est pas le bon code.")
+        assertEquals(1, busy.size)
     }
 
     /** Les deux ne peuvent pas s'en servir à la fois. */
