@@ -116,7 +116,7 @@ async fn sending_twice_keeps_one_message() {
     let path = format!("/v1/conversations/{id}/messages");
     let body = message(&MessageId::random(), 1, [&lea, &zoe], "un");
     let first = lea.post(&path, body.clone()).await.unwrap();
-    assert_eq!(first, json!({ "seq": 2, "at": 1_800_000_000 }));
+    assert_eq!(first, json!({ "seq": 2, "at": 1_800_000_000, "lasts": null }));
 
     server.clock.advance(60);
     assert_eq!(lea.post(&path, body.clone()).await, Ok(first.clone()));

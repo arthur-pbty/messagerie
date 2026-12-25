@@ -30,13 +30,14 @@ use crate::{
     config::RelaySettings,
     db::Db,
     error::{ApiError, StartError},
+    expire,
     expiring::Expiring,
     limits::Limits,
     routes::{
         account, calls, changes, conversations, devices, files, invitations,
         login::{self, Login, Ticket},
         recover::{self, Recovery},
-        register, scheduled as scheduled_routes,
+        register, scheduled as scheduled_routes, settings,
     },
     scheduled,
     signals::Mailboxes,
@@ -61,13 +62,14 @@ impl App {
         let _ = self.state.db.call(move |db| Ok(cleanup::run(db, now)?)).await;
     }
 
-    /// Fait partir les messages programmés dont l'heure est venue. À faire souvent :
-    /// c'est leur précision.
+    /// Fait partir les messages programmés dont l'heure est venue, et disparaître les
+    /// messages éphémères. À faire souvent : c'est leur précision.
     pub async fn release(&self) {
         let now = self.state.now();
         let release = move |db: &mut Connection| {
             let transaction = db.transaction()?;
             scheduled::release(&transaction, now)?;
+            expire::vanish(&transaction, now)?;
             Ok(transaction.commit()?)
         };
         // Comme pour `cleanup`.
@@ -91,6 +93,7 @@ pub fn app(config: &Config, clock: Arc<dyn Clock>) -> Result<App, StartError> {
         .route("/v1/account/delete", post(account::delete))
         .route("/v1/account/recovery", post(account::renew_recovery))
         .route("/v1/account/storage", get(account::storage))
+        .route("/v1/account/settings", get(settings::read).post(settings::write))
         .route("/v1/invitations", post(invitations::create))
         .route("/v1/invitations/{id}", get(invitations::find))
         .route("/v1/invitations/{id}/accept", post(invitations::accept))

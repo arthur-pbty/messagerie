@@ -354,7 +354,8 @@ impl<S: Storage> Exchange<'_, S> {
             let message = match content {
                 Some(content) => {
                     let content = Content::from_bytes(&content);
-                    Some(Message::sent(id, entry.seq, entry.at, from_me, content))
+                    let message = Message::sent(id, entry.seq, entry.at, from_me, content);
+                    Some(Message { lasts: entry.lasts, ..message })
                 }
                 None => self.copies.message(entry),
             };
@@ -403,6 +404,10 @@ impl<S: Storage> Exchange<'_, S> {
                 copies: self.copies.seal(waiting.id, &waiting.content).ok_or(Failed::Unreadable)?,
                 about: waiting.content.about(),
                 file: waiting.content.file_id(),
+                timer: match waiting.content {
+                    Content::Timer { lasts } => Some(lasts.unwrap_or(0)),
+                    _ => None,
+                },
             };
             match self.server.post(&self.path("messages"), &message).await {
                 Ok(sent) => self.sent(waiting, sent),
@@ -437,7 +442,11 @@ impl<S: Storage> Exchange<'_, S> {
         }
     }
 
-    fn sent(&mut self, waiting: Waiting, MessageAccepted { seq, at }: MessageAccepted) {
+    fn sent(&mut self, waiting: Waiting, sent: MessageAccepted) {
+        let MessageAccepted { seq, at, lasts } = sent;
+        if let Content::Timer { lasts } = waiting.content {
+            self.conversation.settled_lasts = lasts;
+        }
         self.thread.forget(&waiting.id);
         // Sinon, quelqu'un d'autre a écrit juste avant : on relira les deux.
         if seq == self.thread.seq + 1 {
@@ -446,7 +455,10 @@ impl<S: Storage> Exchange<'_, S> {
         self.changed = true;
         match waiting.change() {
             Some(change) => self.apply(change),
-            None => self.show(Message::sent(waiting.id, seq, at, true, Some(waiting.content))),
+            None => {
+                let message = Message::sent(waiting.id, seq, at, true, Some(waiting.content));
+                self.show(Message { lasts, ..message });
+            }
         }
     }
 

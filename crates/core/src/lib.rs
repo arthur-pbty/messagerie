@@ -36,7 +36,7 @@ pub use device::{Device, DeviceKeys, devices, disconnect};
 pub use error::Error;
 pub use invitation::{Invitation, Invited, qr};
 pub use message::{Body, Change, Changed, Message, Reaction, SendState};
-pub use messagerie_proto::api::{Relay, Status, StorageUse};
+pub use messagerie_proto::api::{Relay, Settings, Status, StorageUse};
 pub use password::{WeakPassword, check as check_password};
 pub use recovery::RecoveryCode;
 pub use state::DeviceState;

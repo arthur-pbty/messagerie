@@ -161,10 +161,10 @@ pub async fn read(
     Path(id): Path<String>,
     Json(ReadUpTo { seq }): Json<ReadUpTo>,
 ) -> Result<StatusCode, ApiError> {
-    let id = conversation_id(&id)?;
+    let (id, now) = (conversation_id(&id)?, app.now());
     let read = app.db.call(move |db| {
         let transaction = db.transaction()?;
-        journal::read(&transaction, &id, &session.account_id, seq)?;
+        journal::read(&transaction, &id, &session.account_id, seq, now)?;
         Ok(transaction.commit()?)
     });
     read.await?;

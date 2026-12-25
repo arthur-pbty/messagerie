@@ -311,6 +311,28 @@ impl Core {
         Ok(json!(heard.iter().map(shown::heard).collect::<Vec<_>>()).to_string())
     }
 
+    /// Dit à l'ami que nous écrivons.
+    pub async fn typing(&mut self, id: String) -> Result<(), JsValue> {
+        self.0.typing(&conversation(&id)?).await.map_err(code)
+    }
+
+    /// Les messages suivants disparaîtront après ce temps, en secondes.
+    #[wasm_bindgen(js_name = setTimer)]
+    pub async fn set_timer(&mut self, id: String, lasts: Option<u32>) -> Result<(), JsValue> {
+        self.0.set_timer(&conversation(&id)?, lasts).await.map(drop).map_err(code)
+    }
+
+    /// `{ presence, keep }` en JSON.
+    pub async fn settings(&mut self) -> Result<String, JsValue> {
+        Ok(json!(self.0.settings().await.map_err(code)?).to_string())
+    }
+
+    #[wasm_bindgen(js_name = setSettings)]
+    pub async fn set_settings(&mut self, settings: String) -> Result<(), JsValue> {
+        let settings = serde_json::from_str(&settings).map_err(|_| code(Error::InvalidMessage))?;
+        self.0.set_settings(settings).await.map_err(code)
+    }
+
     /// Des `RTCIceServer` en JSON.
     pub async fn relay(&mut self) -> Result<String, JsValue> {
         let relay = self.0.relay().await.map_err(code)?;

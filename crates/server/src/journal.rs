@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use messagerie_proto::{
     AccountId, Bytes, ConversationId, DeviceId, MessageId,
     api::{
-        About, ChangeKind, Entries, Entry, EntryKind, ErrorCode, GroupState, History,
+        About, ChangeKind, Entries, Entry, EntryKind, ErrorCode, GroupState, History, LONGEST_LIFE,
         MessageAccepted, NewChange, NewMessage,
     },
 };
@@ -87,7 +87,7 @@ pub fn change(
     if *after != head.last_seq || (needs_a_group && head.last_change == 0) {
         return Err(ErrorCode::Outdated.into());
     }
-    let new = New { kind, message: None, about: None, mls: mls.as_ref() };
+    let new = New { kind, message: None, about: None, mls: mls.as_ref(), lasts: None };
     let seq = append(db, id, author(session), new, now)?;
     let sql = "UPDATE conversations SET last_change = ?2, group_info = ?3 WHERE id = ?1";
     db.execute(sql, params![id.as_bytes(), seq, group_info.0])?;
@@ -106,13 +106,13 @@ pub fn send(
     message: &NewMessage,
     now: i64,
 ) -> Result<MessageAccepted, ApiError> {
-    let NewMessage { message_id, last_change, mls, copies, about, file } = message;
+    let NewMessage { message_id, last_change, mls, copies, about, file, timer } = message;
     // Notre réponse s'est perdue, et l'app renvoie le même message.
-    let sql = "SELECT seq, created_at FROM entries
+    let sql = "SELECT seq, created_at, lasts FROM entries
         WHERE conversation_id = ?1 AND message_id = ?2 AND account_id = ?3";
     let account = session.account_id.to_string();
     let sent = db.query_row(sql, params![id.as_bytes(), message_id.as_bytes(), account], |row| {
-        Ok(MessageAccepted { seq: row.get(0)?, at: row.get(1)? })
+        Ok(MessageAccepted { seq: row.get(0)?, at: row.get(1)?, lasts: row.get(2)? })
     });
     if let Some(sent) = sent.optional()? {
         return Ok(sent);
@@ -123,24 +123,61 @@ pub fn send(
         return Err(ErrorCode::Outdated.into());
     }
     let carried_by_a_change = about.is_some() && file.is_some();
-    if carried_by_a_change || !participants(db, id)?.iter().eq(copies.keys()) {
+    let strange_timer =
+        timer.is_some_and(|timer| timer > LONGEST_LIFE || about.is_some() || file.is_some());
+    if carried_by_a_change || strange_timer || !participants(db, id)?.iter().eq(copies.keys()) {
         return Err(ErrorCode::InvalidRequest.into());
     }
-    let new =
-        New { kind: "message", message: Some(message_id), about: about.as_ref(), mls: Some(mls) };
+    let lasts = match (about, timer) {
+        (None, None) => lasts(db, id)?,
+        _ => None,
+    };
+    let about = about.as_ref();
+    let new = New { kind: "message", message: Some(message_id), about, mls: Some(mls), lasts };
     let seq = append(db, id, author(session), new, now)?;
     if let Some(about) = about {
         amend::apply(db, id, &session.account_id, seq, about, copies)?;
-        return Ok(MessageAccepted { seq, at: now });
+        return Ok(MessageAccepted { seq, at: now, lasts });
     }
     if let Some(file) = file {
         files::attach(db, id, &session.account_id, message_id, file)?;
     }
-    let mut insert = db.prepare("INSERT INTO copies VALUES (?1, ?2, ?3, ?4)")?;
+    if let Some(timer) = timer {
+        let sql = "UPDATE conversations SET lasts = nullif(?2, 0) WHERE id = ?1";
+        db.execute(sql, params![id.as_bytes(), timer])?;
+    }
+    let sql =
+        "INSERT INTO copies (conversation_id, seq, account_id, content) VALUES (?1, ?2, ?3, ?4)";
+    let mut insert = db.prepare(sql)?;
     for (account, copy) in copies {
         insert.execute(params![id.as_bytes(), seq, account.to_string(), copy.0])?;
     }
-    Ok(MessageAccepted { seq, at: now })
+    start_clock(db, id, &session.account_id, Some(seq), now)?;
+    Ok(MessageAccepted { seq, at: now, lasts })
+}
+
+/// Le temps que durent les messages d'à présent.
+fn lasts(db: &Connection, id: &ConversationId) -> rusqlite::Result<Option<u32>> {
+    let sql = "SELECT lasts FROM conversations WHERE id = ?1";
+    db.query_row(sql, [id.as_bytes()], |row| row.get(0))
+}
+
+/// Ce compte vient d'écrire le message `only`, ou de lire tous les autres jusqu'à
+/// `read_seq` : leur temps commence.
+fn start_clock(
+    db: &Connection,
+    id: &ConversationId,
+    account: &AccountId,
+    only: Option<u64>,
+    now: i64,
+) -> rusqlite::Result<()> {
+    let sql = "UPDATE copies SET since = ?4, expires_at = ?4 + (SELECT lasts FROM entries
+            WHERE entries.conversation_id = ?1 AND entries.seq = copies.seq)
+        WHERE conversation_id = ?1 AND account_id = ?2 AND since IS NULL
+            AND iif(?3 IS NULL, seq <= (SELECT read_seq FROM participants
+                WHERE conversation_id = ?1 AND account_id = ?2), seq = ?3)";
+    db.execute(sql, params![id.as_bytes(), account.to_string(), only, now])?;
+    Ok(())
 }
 
 /// Écrit un message programmé, à la place de son auteur. Sans bloc MLS, que lui seul
@@ -152,11 +189,14 @@ pub fn write_scheduled(
     message: &MessageId,
     now: i64,
 ) -> Result<(), ApiError> {
-    let new = New { kind: "message", message: Some(message), about: None, mls: None };
+    let lasts = lasts(db, id)?;
+    let new = New { kind: "message", message: Some(message), about: None, mls: None, lasts };
     let seq = append(db, id, author, new, now)?;
-    let sql = "INSERT INTO copies SELECT conversation_id, ?3, account_id, content
+    let sql = "INSERT INTO copies (conversation_id, seq, account_id, content)
+        SELECT conversation_id, ?3, account_id, content
         FROM scheduled_copies WHERE conversation_id = ?1 AND message_id = ?2";
     db.execute(sql, params![id.as_bytes(), message.as_bytes(), seq])?;
+    start_clock(db, id, author.0, Some(seq), now)?;
     Ok(())
 }
 
@@ -173,21 +213,23 @@ struct New<'a> {
     message: Option<&'a MessageId>,
     about: Option<&'a About>,
     mls: Option<&'a Bytes>,
+    lasts: Option<u32>,
 }
 
 fn append(
     db: &Connection,
     id: &ConversationId,
     (account, device): Author<'_>,
-    New { kind, message, about, mls }: New<'_>,
+    New { kind, message, about, mls, lasts }: New<'_>,
     now: i64,
 ) -> Result<u64, ApiError> {
     let sql = "UPDATE conversations SET last_seq = last_seq + 1 WHERE id = ?1 RETURNING last_seq";
     let seq: u64 = db.query_row(sql, [id.as_bytes()], |row| row.get(0))?;
     let added = db.execute(
         "INSERT INTO entries
-            (conversation_id, seq, kind, account_id, device_id, message_id, mls, created_at, about)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            (conversation_id, seq, kind, account_id, device_id, message_id, mls, created_at, about,
+             lasts)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT (conversation_id, message_id) DO NOTHING",
         params![
             id.as_bytes(),
@@ -199,6 +241,7 @@ fn append(
             mls.map(|mls| &mls.0),
             now,
             about.map(|about| about.message.as_bytes()),
+            lasts,
         ],
     )?;
     if added == 0 {
@@ -238,7 +281,7 @@ pub fn entries(
     let Head { last_seq, last_change, .. } = Head::read(db, id, account)?;
     let mut statement = db.prepare(
         "SELECT entries.seq, kind, entries.account_id, device_id, message_id, content, created_at,
-            about, mls FROM entries
+            about, mls, lasts FROM entries
          LEFT JOIN copies ON copies.conversation_id = entries.conversation_id
             AND copies.seq = entries.seq AND copies.account_id = ?2
          WHERE entries.conversation_id = ?1 AND entries.seq > ?3
@@ -294,7 +337,7 @@ pub fn latest(
 }
 
 const COPIED: &str = "SELECT entries.seq, kind, entries.account_id, device_id, message_id, content,
-        created_at, about, NULL FROM copies
+        created_at, about, NULL, lasts FROM copies
     JOIN entries USING (conversation_id, seq)
     WHERE conversation_id = ?1 AND copies.account_id = ?2";
 
@@ -347,6 +390,7 @@ fn entry(row: &Row<'_>) -> rusqlite::Result<Entry> {
         about: row.get::<_, Option<_>>(7)?.map(MessageId::from_bytes),
         mls: row.get::<_, Option<_>>(8)?.map(Bytes),
         reactions: Vec::new(),
+        lasts: row.get(9)?,
     })
 }
 
@@ -357,12 +401,20 @@ pub fn read(
     id: &ConversationId,
     account: &AccountId,
     seq: u64,
+    now: i64,
 ) -> Result<(), ApiError> {
     let seq = seq.min(Head::read(db, id, account)?.last_seq);
     let sql = "UPDATE participants SET read_seq = ?3
         WHERE conversation_id = ?1 AND account_id = ?2 AND read_seq < ?3";
     if db.execute(sql, params![id.as_bytes(), account.to_string(), seq])? > 0 {
         touch(db, id, account)?;
+        let sql = "UPDATE participants SET shown_seq = ?3
+            WHERE conversation_id = ?1 AND account_id = ?2 AND status = 'friends'
+                AND (SELECT presence FROM accounts WHERE id = ?2) RETURNING friend_id";
+        let place = params![id.as_bytes(), account.to_string(), seq];
+        if let Some(friend) = db.query_row(sql, place, |row| account_id(row, 0)).optional()? {
+            touch(db, id, &friend)?;
+        }
     }
-    Ok(())
+    Ok(start_clock(db, id, account, None, now)?)
 }

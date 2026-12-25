@@ -93,6 +93,17 @@ impl<T: Transport, S: Storage> Client<T, S> {
         self.post(id, Content::Deletion { to: *to }, None).await.map(drop)
     }
 
+    /// Les messages suivants, des deux côtés, disparaîtront après ce temps en secondes,
+    /// ou resteront. Écrit une ligne dans la discussion, sans réseau.
+    pub async fn set_timer(
+        &mut self,
+        id: &ConversationId,
+        lasts: Option<u32>,
+    ) -> Result<Message, Error> {
+        let waiting = self.post(id, Content::timer(lasts)?, None).await?;
+        Ok(waiting.shown().expect("c'est un nouveau message"))
+    }
+
     async fn post(
         &mut self,
         id: &ConversationId,

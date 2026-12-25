@@ -8,6 +8,13 @@ use rusqlite::{Connection, OptionalExtension, Row, params, types::Type};
 
 use crate::{files, journal};
 
+/// `true` si ces deux comptes montrent quand ils lisent et quand ils écrivent.
+pub fn show_presence(db: &Connection, id: &ConversationId) -> rusqlite::Result<bool> {
+    let sql = "SELECT min(presence) FROM participants JOIN accounts ON accounts.id = account_id
+        WHERE conversation_id = ?1";
+    db.query_row(sql, [id.as_bytes()], |row| row.get(0))
+}
+
 /// Deux comptes deviennent amis. S'ils le sont déjà, rien ne change.
 ///
 /// Si l'un d'eux a gardé une fiche de l'autre, elle reste : on y trouve le
@@ -131,7 +138,7 @@ fn erase_if_abandoned(db: &Connection, id: &ConversationId) -> rusqlite::Result<
     for sql in [
         "DELETE FROM entries WHERE conversation_id = ?1",
         "DELETE FROM group_members WHERE conversation_id = ?1",
-        "UPDATE conversations SET group_info = NULL, last_change = 0 WHERE id = ?1",
+        "UPDATE conversations SET group_info = NULL, last_change = 0, lasts = NULL WHERE id = ?1",
     ] {
         db.execute(sql, [id.as_bytes()])?;
     }
@@ -180,7 +187,13 @@ pub fn changes(db: &Connection, account: &AccountId, since: u64) -> rusqlite::Re
                 AND seq > read_seq AND entries.account_id != participants.account_id),
             revision,
             (SELECT count(*) FROM scheduled WHERE conversation_id = id AND state != 'cancelled'
-                AND scheduled.account_id = participants.account_id)
+                AND scheduled.account_id = participants.account_id),
+            lasts,
+            (SELECT shown_seq FROM participants AS theirs
+                WHERE theirs.conversation_id = id AND theirs.account_id = participants.friend_id
+                    AND participants.status = 'friends'
+                    AND 2 = (SELECT sum(presence) FROM accounts
+                        WHERE accounts.id IN (participants.account_id, participants.friend_id)))
          FROM participants JOIN conversations ON id = conversation_id
          WHERE account_id = ?1 AND version > ?2",
     )?;
@@ -214,6 +227,8 @@ fn listed(row: &Row<'_>) -> rusqlite::Result<ListedConversation> {
         unread: row.get(7)?,
         revision: row.get(8)?,
         scheduled: row.get(9)?,
+        lasts: row.get(10)?,
+        friend_read: row.get(11)?,
         last: None,
     })
 }

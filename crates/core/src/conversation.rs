@@ -26,6 +26,11 @@ pub struct Conversation {
     pub unread: u32,
     /// Nos messages programmés, avec ceux qui ne partiront pas.
     pub scheduled: u32,
+    /// Le temps que dureront les prochains messages, en secondes. Sans lui, ils restent.
+    pub lasts: Option<u32>,
+    /// L'ami a lu nos messages jusqu'à cette place. `None` si l'un des deux ne le
+    /// montre pas.
+    pub friend_read: Option<u64>,
     /// Le même chez l'ami si personne ne s'est glissé entre nous.
     pub verification_code: String,
     /// Le dernier message, même s'il attend encore de partir.
@@ -41,6 +46,8 @@ pub struct Conversation {
     pub(crate) revision: u64,
     /// Ceux que le serveur a.
     deposited: u32,
+    /// Ce que le serveur sait de `lasts`.
+    pub(crate) settled_lasts: Option<u32>,
     waiting: bool,
 }
 
@@ -62,6 +69,8 @@ impl Conversation {
             nickname,
             unread: listed.unread,
             scheduled: 0,
+            lasts: listed.lasts,
+            friend_read: listed.friend_read,
             verification_code,
             last: None,
             identity_key,
@@ -71,6 +80,7 @@ impl Conversation {
             seq: 0,
             revision: listed.revision,
             deposited: listed.scheduled,
+            settled_lasts: listed.lasts,
             waiting: false,
         };
         let copies = Copies::of(state, &conversation);
@@ -85,6 +95,7 @@ impl Conversation {
         self.waiting = thread.outbox.iter().any(Waiting::is_pending);
         let kept_here = u32::try_from(thread.scheduled().count()).unwrap_or(u32::MAX);
         self.scheduled = self.deposited.saturating_add(kept_here);
+        self.lasts = thread.timer().unwrap_or(self.settled_lasts);
         let waiting = thread.unsent().rev().find_map(Waiting::shown);
         self.last = waiting.or_else(|| self.last_sent.clone());
         if let Some(last) = &mut self.last {

@@ -9,6 +9,8 @@ use crate::{Error, sealed::encode};
 
 /// Répondre et refuser pèsent le même poids.
 const STEP: usize = 8 * 1024;
+/// Le serveur sait de toute façon que c'est « écrit… » : inutile de le cacher.
+const SMALL_STEP: usize = 128;
 const LARGEST: usize = 3 * STEP;
 const LARGEST_SDP: usize = 20 * 1024;
 /// Au-delà, l'app de l'autre raconte n'importe quoi.
@@ -32,6 +34,8 @@ pub enum CallSignal {
     Decline,
     Busy,
     End,
+    /// Pas un appel : cette personne est en train d'écrire.
+    Typing,
     /// Le réseau a changé : la liaison est à refaire.
     Restart {
         sdp: String,
@@ -83,7 +87,8 @@ struct Spoken {
 impl CallSignal {
     pub(crate) fn to_bytes(&self, device: DeviceId) -> Result<Zeroizing<Vec<u8>>, Error> {
         let mut bytes = encode(&Spoken { device, signal: self.clone() });
-        let length = bytes.len().next_multiple_of(STEP);
+        let step = if *self == Self::Typing { SMALL_STEP } else { STEP };
+        let length = bytes.len().next_multiple_of(step);
         if length > LARGEST || !self.is_sensible() {
             return Err(Error::InvalidMessage);
         }
@@ -128,6 +133,7 @@ mod tests {
             CallSignal::Decline,
             CallSignal::Busy,
             CallSignal::End,
+            CallSignal::Typing,
             CallSignal::Restart { sdp: sdp.clone() },
             CallSignal::Restarted { sdp },
         ] {

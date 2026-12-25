@@ -30,6 +30,9 @@ pub struct Message {
     pub reply_to: Option<MessageId>,
     /// Une par personne au plus, l'ami d'abord.
     pub reactions: Vec<Reaction>,
+    /// Le temps qu'il dure, en secondes : après son envoi pour son auteur, après sa
+    /// lecture pour l'autre.
+    pub lasts: Option<u32>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -47,6 +50,10 @@ pub enum Body {
     Call {
         video: bool,
         outcome: Outcome,
+    },
+    /// Les messages suivants disparaissent après ce temps, ou restent.
+    Timer {
+        lasts: Option<u32>,
     },
     /// Supprimé pour tous.
     Deleted,
@@ -98,6 +105,7 @@ impl Change {
             Content::Text { .. }
             | Content::File { .. }
             | Content::Call { .. }
+            | Content::Timer { .. }
             | Content::Unknown => return None,
             Content::Reaction { to, emoji } => (to, Changed::Reaction(emoji)),
             Content::Edit { to, text, .. } => (to, Changed::Edited(text)),
@@ -149,11 +157,22 @@ impl Message {
             }
             Some(Content::Deletion { to }) if to == id => (Body::Deleted, None),
             Some(Content::Call { video, outcome }) => (Body::Call { video, outcome }, None),
+            Some(Content::Timer { lasts }) => (Body::Timer { lasts }, None),
             Some(Content::Unknown) => (Body::Unknown, None),
             // Un changement mis à la place d'un autre message, ou une réaction.
             _ => (Body::Unreadable, None),
         };
-        Self { id, seq: None, from_me, at: None, body, state, reply_to, reactions: Vec::new() }
+        Self {
+            id,
+            seq: None,
+            from_me,
+            at: None,
+            body,
+            state,
+            reply_to,
+            reactions: Vec::new(),
+            lasts: None,
+        }
     }
 
     pub(crate) fn sent(
@@ -277,6 +296,7 @@ impl Copies {
         let copy = entry.copy.as_ref();
         let content = copy.and_then(|copy| self.open(Place::Message, id, entry.from, copy));
         let mut message = Message::sent(id, entry.seq, entry.at, entry.from == me, content);
+        message.lasts = entry.lasts;
         for reaction in &entry.reactions {
             let content = self.open(Place::Reaction, id, reaction.from, &reaction.copy);
             let change = content.and_then(|content| Change::new(content, reaction.from == me));

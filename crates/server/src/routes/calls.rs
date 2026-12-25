@@ -1,4 +1,4 @@
-//! Appels.
+//! Appels, et « écrit… ».
 
 use axum::{
     extract::{Path, State},
@@ -13,6 +13,7 @@ use super::conversations::After;
 use crate::{
     app::{AppState, Json, Query},
     auth::Session,
+    conversations,
     error::ApiError,
     limits::Action,
     relay, signals,
@@ -26,13 +27,17 @@ pub async fn signal(
 ) -> Result<StatusCode, ApiError> {
     let id: ConversationId = id.parse().map_err(|_| ErrorCode::NotFound)?;
     let now = app.now();
-    app.limits.check_account(Action::Call, &session.account_id, now)?;
+    let action = if new.typing { Action::Type } else { Action::Call };
+    app.limits.check_account(action, &session.account_id, now)?;
     let checked = app.db.call(move |db| {
         signals::check(db, &id, &session.account_id, &new)?;
-        Ok((session, new))
+        let heard = !new.typing || conversations::show_presence(db, &id)?;
+        Ok((session, new, heard))
     });
-    let (session, new) = checked.await?;
-    app.signals.deposit(id, &session, new, now);
+    let (session, new, heard) = checked.await?;
+    if heard {
+        app.signals.deposit(id, &session, new, now);
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -1,4 +1,4 @@
-//! Ce que deux apps se disent pour s'appeler. Le serveur le fait passer sans pouvoir
+//! Ce que deux apps se disent pour s'appeler, ou pour montrer qu'on écrit. Le serveur le fait passer sans pouvoir
 //! le lire, et n'en garde rien.
 
 use std::collections::BTreeMap;
@@ -16,6 +16,9 @@ pub struct NewSignal {
     pub call: MessageId,
     /// Une par compte, scellée pour lui seul.
     pub copies: BTreeMap<AccountId, Bytes>,
+    /// « Écrit… » : ne vaut que quelques secondes, et seulement pour la dernière fois.
+    #[serde(default)]
+    pub typing: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
