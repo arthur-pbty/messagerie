@@ -5,12 +5,14 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.LruCache
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +85,11 @@ class Session(
     /** L'app n'a pas pu s'ouvrir, plusieurs fois de suite. */
     var stuck by mutableStateOf(false)
         private set
+
+    /** La dernière version de l'app que le site propose. 0 : pas encore su. */
+    var newest by mutableIntStateOf(0)
+        internal set
+    private var askedNewest = 0L
 
     /** Les discussions où l'ami est en train d'écrire. */
     val typing = mutableStateMapOf<String, Job>()
@@ -214,6 +221,7 @@ class Session(
         wanted = null
         stage = Stage.Ready
         forgetGone()
+        if (active) lookForNewer()
         given?.let(::share)
         if (account != null) scope.launch { alerts.open() }
         else {
@@ -268,8 +276,17 @@ class Session(
         if (active) {
             notices.seen()
             alerts.look()
+            lookForNewer()
         }
         engine?.setActive(active)
+    }
+
+    /** Une fois par jour : l'app ne vient d'aucun magasin, personne d'autre ne le dira. */
+    private fun lookForNewer() {
+        val now = SystemClock.elapsedRealtime()
+        if (engine == null || newest > 0 && now - askedNewest < BETWEEN_VERSIONS) return
+        askedNewest = now
+        scope.launch { attempt { newest()?.let { newest = it.toInt() } } }
     }
 
     /** Google nous a réveillés. `patience` : le temps qu'Android laisse, en millisecondes. */
@@ -585,6 +602,7 @@ class Session(
         /** Moins que ce temps : tant qu'on écrit, l'ami le voit sans interruption. */
         const val TOLD_EVERY = 4_000L
         const val GLANCE = 50L
+        const val BETWEEN_VERSIONS = 24 * 3_600_000L
 
         /** Le temps de démarrer, gardé sur celui du réveil. */
         const val OPENING = 1_500L

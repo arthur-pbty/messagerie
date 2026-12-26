@@ -17,12 +17,14 @@ const PAGE: &str = "<!doctype html><title>Messagerie</title>";
 const SCRIPT: &str = "console.log('bonjour')";
 const COMPRESSED: &str = "le même script, en Brotli";
 
-const SITE: [(&str, &str); 5] = [
+const SITE: [(&str, &str); 7] = [
     ("index.html", PAGE),
     ("favicon.svg", "<svg/>"),
     ("assets/app-Dk3f.js", SCRIPT),
     ("assets/app-Dk3f.js.br", COMPRESSED),
     ("assets/core-9aBc.wasm", "wasm"),
+    ("android/messagerie.apk", "l'app"),
+    (".well-known/assetlinks.json", "[]"),
 ];
 
 struct Answer {
@@ -129,6 +131,27 @@ async fn unknown_pages_open_the_app_but_unknown_api_routes_are_404() {
         let answer = get(&server, path).await;
         assert_eq!(answer.status, StatusCode::NOT_FOUND, "{path}");
         assert_eq!(code(&answer.body), "not_found", "{path}");
+    }
+}
+
+/// L'app Android et Google lisent ces fichiers : la page du site, à leur place, les tromperait.
+#[tokio::test]
+async fn files_for_android_are_never_replaced_by_the_page() {
+    let server = TestServer::with_site(&SITE);
+    for (path, kind, body) in [
+        ("/android/messagerie.apk", "application/vnd.android.package-archive", "l'app"),
+        ("/.well-known/assetlinks.json", "application/json", "[]"),
+    ] {
+        let answer = get(&server, path).await;
+        assert_eq!(answer.status, StatusCode::OK, "{path}");
+        assert_eq!(answer.header("content-type"), kind, "{path}");
+        assert_eq!(answer.header("cache-control"), "no-cache", "{path}");
+        assert_eq!(answer.body, body.as_bytes(), "{path}");
+    }
+    for path in ["/android/version.txt", "/.well-known/autre", "/android/../../messagerie.db"] {
+        let answer = get(&server, path).await;
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(answer.header("cache-control"), "no-cache", "{path}");
     }
 }
 

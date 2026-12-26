@@ -11,7 +11,10 @@ use std::{
     time::Duration,
 };
 
-use messagerie_core::{Body, CallSignal, Changed, Client, Error, RecoveryCode, Update, Waiter};
+use messagerie_core::{
+    Body, CallSignal, Changed, Client, Error, Method, RecoveryCode, Request, Transport, Update,
+    Waiter,
+};
 use messagerie_proto::{ConversationId, MessageId};
 use tokio::{
     pin,
@@ -188,6 +191,17 @@ impl Engine {
         self.0.hurry();
         self.0.returned.notify_waiters();
         self.0.call(Event::NetworkBack);
+    }
+
+    /// La dernière version de l'app, si le serveur en propose une.
+    pub async fn newest(&self) -> Option<u32> {
+        let http = self.0.aside(LONGEST_REQUEST);
+        let path = "/android/version.txt".to_owned();
+        let asked =
+            Request { method: Method::Get, path, token: None, body: Vec::new(), binary: false };
+        let work = async move { http.send(asked).await.map_err(|_| Error::Network) };
+        let answer = finish(work).await.ok().filter(|answer| answer.status == 200)?;
+        str::from_utf8(&answer.body).ok()?.trim().parse().ok()
     }
 
     pub async fn account(&self) -> Option<Account> {

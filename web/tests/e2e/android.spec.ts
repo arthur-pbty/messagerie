@@ -1,6 +1,9 @@
 //! Le site et l'app Android ensemble. Lancé par `android/tests.sh`, qui a installé l'app.
 
 import { execFile } from 'node:child_process';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join as path } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { calling, hears, ringing, timer, watch } from './calls.ts';
 import { expect, test } from './site.ts';
@@ -11,6 +14,10 @@ test.skip(!adb, "pas de téléphone virtuel : c'est `make android-test` qui lanc
 
 // L'un après l'autre : il n'y a qu'un téléphone.
 test.describe.configure({ mode: 'default' });
+
+/** Ce que le site propose aux téléphones Android. */
+const ANDROID = fileURLToPath(new URL('../../dist/android', import.meta.url));
+test.afterEach(() => rm(ANDROID, { recursive: true, force: true }));
 
 /** L'autre moitié de l'essai, dans `SiteTest.kt`. Rend ce qu'elle en dit. */
 async function onPhone(half: string, baseURL: string, site: string): Promise<string> {
@@ -79,26 +86,31 @@ test('the final app spends an evening with the site', async ({ page: zoe, baseUR
   await watch(zoe.context());
   await join(zoe, 'Zoé');
   const secret = new URL(await createLink(zoe)).hash;
+  // Bien plus récente que celle-ci.
+  await mkdir(ANDROID, { recursive: true });
+  await writeFile(path(ANDROID, 'version.txt'), '2000000000');
   await promisify(execFile)(adb!, ['reverse', 'tcp:8490', `tcp:${new URL(baseURL!).port}`]);
   const phone = tell(
     `am instrument -w -e site '${secret}' fr.arthurp.messagerie.trial.test/androidx.test.runner.AndroidJUnitRunner`,
   );
+  const site = async () => {
+    await expect(zoe.getByText('Vous êtes amis.')).toBeVisible({ timeout: 60_000 });
+    await say(zoe, 'Bienvenue');
+    await expect(message(zoe, 'Bonsoir')).toBeVisible({ timeout: 60_000 });
+    await expect(messages(zoe).last().locator('img')).toBeVisible({ timeout: 60_000 });
+    await say(zoe, 'Belle photo');
 
-  await expect(zoe.getByText('Vous êtes amis.')).toBeVisible({ timeout: 60_000 });
-  await say(zoe, 'Bienvenue');
-  await expect(message(zoe, 'Bonsoir')).toBeVisible({ timeout: 60_000 });
-  await expect(messages(zoe).last().locator('img')).toBeVisible({ timeout: 60_000 });
-  await say(zoe, 'Belle photo');
-
-  await expect(ringing(zoe)).toContainText("Léa t'appelle en visio", { timeout: 60_000 });
-  await button(zoe, 'Répondre').click();
-  await expect(timer(zoe)).toBeVisible();
-  await Promise.all([hears(zoe), hears(zoe, 'video')]);
-  await button(zoe, 'Raccrocher').click();
-  await expect(calling(zoe, 'Léa')).toHaveCount(0);
-  await button(zoe, 'Appeler').click();
-  await expect(timer(zoe)).toBeVisible();
-  await hears(zoe);
-  await button(zoe, 'Raccrocher').click();
-  expect(await phone).toContain('OK (1 test)');
+    await expect(ringing(zoe)).toContainText("Léa t'appelle en visio", { timeout: 60_000 });
+    await button(zoe, 'Répondre').click();
+    await expect(timer(zoe)).toBeVisible();
+    await Promise.all([hears(zoe), hears(zoe, 'video')]);
+    await button(zoe, 'Raccrocher').click();
+    await expect(calling(zoe, 'Léa')).toHaveCount(0);
+    await button(zoe, 'Appeler').click();
+    await expect(timer(zoe)).toBeVisible();
+    await hears(zoe);
+    await button(zoe, 'Raccrocher').click();
+  };
+  // Le premier qui échoue arrête l'autre, et dit pourquoi.
+  await Promise.all([site(), phone.then((said) => expect(said).toContain('OK (1 test)'))]);
 });

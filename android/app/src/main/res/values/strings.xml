@@ -398,6 +398,9 @@
     <string name="error_invalid_file">Ce fichier a changé pendant l\'envoi. Choisis-le de nouveau.</string>
     <string name="error_storage_full">Tu n\'as plus de place. Supprime des photos ou des fichiers pour tous, puis réessaie.</string>
 
+    <string name="newer">Une nouvelle version de l\'app est prête. Télécharge-la, puis ouvre le fichier.</string>
+    <string name="newer_download">Télécharger</string>
+
     <string name="share_title">À qui l\'envoyer\u00A0?</string>
     <string name="share_no_friend">Ajoute d\'abord un ami.</string>
     <string name="share_no_account">Connecte-toi, puis partage-le de nouveau.</string>

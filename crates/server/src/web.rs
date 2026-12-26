@@ -51,13 +51,18 @@ pub async fn secured(mut response: Response) -> Response {
     response
 }
 
-/// Une adresse inconnue ouvre l'app, qui sait quoi en faire.
+/// Une adresse inconnue ouvre l'app, qui sait quoi en faire. Sauf là où Android et Google
+/// cherchent un fichier : s'il manque, ils doivent le savoir.
 pub fn site(dir: &Path) -> Router {
     let page = ServeFile::new(dir.join("index.html")).precompressed_br();
     let files = ServeDir::new(dir).precompressed_br().fallback(page);
     let assets = ServeDir::new(dir.join("assets")).precompressed_br();
+    let android = ServeDir::new(dir.join("android"));
+    let well_known = ServeDir::new(dir.join(".well-known"));
     Router::new()
         .fallback_service(files)
+        .nest_service("/android", android)
+        .nest_service("/.well-known", well_known)
         .layer(map_response(checked_every_time))
         .nest_service("/assets", Router::new().fallback_service(assets).layer(map_response(kept)))
 }

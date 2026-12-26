@@ -6,6 +6,10 @@ plugins {
 /** Ce que `make` prépare : le moteur en Rust, et de quoi lui parler. */
 val engine = rootDir.resolve("../target/android")
 
+/** Le nombre de changements enregistrés : chaque version publiée a un numéro plus grand que l'autre. */
+val revision = providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
+    .standardOutput.asText.get().trim().toInt()
+
 android {
     namespace = "fr.arthurp.messagerie"
     compileSdk {
@@ -20,8 +24,8 @@ android {
         // À 37, Android 17 bloque le réseau de la maison : deux personnes sous le même toit,
         // ou un serveur chez soi, ne se joignent plus sans une autorisation de plus.
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = revision
+        versionName = "1.$revision"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SERVER", "\"https://messagerie.arthurp.fr\"")
         manifestPlaceholders["host"] = "messagerie.arthurp.fr"

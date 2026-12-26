@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -157,7 +158,17 @@ fun Whole(session: Session) {
             Column(Modifier.heightIn(max = tallest).verticalScroll(rememberScrollState())) {
                 session.notice?.let { Banner(stringResource(it.text, it.argument ?: "")) }
                 if (account?.unsaved == true) Banner(stringResource(R.string.unsaved))
-                if (account?.recoveryInDoubt == true && (screen == Screen.Conversations || screen == Screen.Account)) {
+                val calm = account?.unconfirmedCode == null && (screen == Screen.Conversations || screen == Screen.Account)
+                if (calm && session.newest > BuildConfig.VERSION_CODE) {
+                    val browser = LocalUriHandler.current
+                    Banner(stringResource(R.string.newer)) {
+                        TextLink(stringResource(R.string.newer_download), {
+                            // Sans navigateur, il n'y a rien à ouvrir.
+                            val _ = runCatching { browser.openUri("${BuildConfig.SERVER}/android/messagerie.apk") }
+                        })
+                    }
+                }
+                if (calm && account?.recoveryInDoubt == true) {
                     Banner(stringResource(R.string.recovery_in_doubt)) {
                         TextLink(stringResource(R.string.account_renew_code), { session.go(Screen.RenewCode) })
                     }

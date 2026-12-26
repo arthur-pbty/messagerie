@@ -71,6 +71,7 @@ class TrialTest {
         // Fermée puis rouverte, elle relit ce qu'elle a chiffré.
         val _ = phone.executeShellCommand("am force-stop $APP")
         open(Intent(Intent.ACTION_MAIN))
+        sees("Une nouvelle version de l'app est prête.")
         tap("Zoé")
         sees("Belle photo")
         sees("Bonsoir")

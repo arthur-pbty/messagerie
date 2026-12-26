@@ -33,16 +33,18 @@ pub struct Server {
     pub slowness: Arc<AtomicUsize>,
     /// Les pages de messages ne répondent plus.
     pub no_pages: Arc<AtomicBool>,
-    _data: TempDir,
+    data: TempDir,
 }
 
 impl Server {
     pub async fn start() -> Self {
         let data = TempDir::new().unwrap();
+        std::fs::create_dir(data.path().join("site")).unwrap();
+        std::fs::write(data.path().join("site/index.html"), "<!doctype html>").unwrap();
         let config = Config {
             data_dir: data.path().to_owned(),
             listen: ([127, 0, 0, 1], 0).into(),
-            web_dir: None,
+            web_dir: Some(data.path().join("site")),
             proxy: Proxy::None,
             account_bytes: 1 << 30,
             reserve_bytes: 0,
@@ -78,7 +80,7 @@ impl Server {
             requests,
             slowness,
             no_pages,
-            _data: data,
+            data,
         };
         server.come_back().await;
         server
@@ -86,6 +88,13 @@ impl Server {
 
     pub fn url(&self) -> String {
         format!("http://{}", self.address)
+    }
+
+    /// Met ce fichier sur le site.
+    pub fn publish(&self, name: &str, content: &str) {
+        let file = self.data.path().join("site").join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
     }
 
     /// Plus personne ne répond, et les connexions ouvertes tombent.

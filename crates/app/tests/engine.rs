@@ -251,3 +251,17 @@ async fn coming_back_does_not_break_what_is_asked() {
         assert_eq!(code(asked.await.unwrap()), "aucune erreur", "après {wait}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_newest_version_is_known_when_the_server_tells_it() {
+    let mut server = Server::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let phone = server.open(dir.path()).await;
+    assert_eq!(phone.engine.newest().await, None);
+    server.publish("android/version.txt", "412\n");
+    assert_eq!(phone.engine.newest().await, Some(412));
+    server.publish("android/version.txt", "<!doctype html>");
+    assert_eq!(phone.engine.newest().await, None);
+    server.go_away().await;
+    assert_eq!(phone.engine.newest().await, None);
+}

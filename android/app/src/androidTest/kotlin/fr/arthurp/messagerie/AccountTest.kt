@@ -1,5 +1,8 @@
 package fr.arthurp.messagerie
 
+import android.app.Instrumentation
+import android.content.Intent
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -136,5 +139,40 @@ class AccountTest {
         phone.tap("Continuer")
         phone.sees("Il n'y a encore personne ici.")
         phone.until("capture permise") { !phone.isSecret() }
+    }
+
+    @Test
+    fun a_newer_version_is_offered_and_opens_in_the_browser() {
+        phone.onMain { phone.session.newest = BuildConfig.VERSION_CODE + 1 }
+        phone.tap("Créer un compte")
+        phone.write("Ton nom", "Léa")
+        phone.write("Mot de passe", PASSWORD)
+        phone.tap("Créer mon compte")
+        // Rien ne détourne du code de secours.
+        phone.sees("Note ton ID et ton code de secours")
+        phone.seesNot("Une nouvelle version de l'app est prête.")
+        phone.tap("J'ai noté mon ID et mon code de secours")
+        phone.tap("Continuer")
+        phone.sees("Une nouvelle version de l'app est prête.")
+        phone.onMain { phone.session.newest = BuildConfig.VERSION_CODE }
+        phone.seesNot("Une nouvelle version de l'app est prête.")
+        phone.onMain { phone.session.newest = BuildConfig.VERSION_CODE + 1 }
+        phone.sees("Une nouvelle version de l'app est prête.")
+        val tools = InstrumentationRegistry.getInstrumentation()
+        var asked: Intent? = null
+        val browser = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent) =
+                Instrumentation.ActivityResult(0, null).takeIf { intent.action == Intent.ACTION_VIEW }?.also { asked = intent }
+        }
+        tools.addMonitor(browser)
+        try {
+            phone.tap("Télécharger")
+            phone.until("navigateur") { asked?.dataString == "https://messagerie.arthurp.fr/android/messagerie.apk" }
+        } finally {
+            tools.removeMonitor(browser)
+        }
+        // Elle ne gêne pas ailleurs.
+        phone.tap("Ajouter un ami")
+        phone.seesNot("Une nouvelle version de l'app est prête.")
     }
 }
