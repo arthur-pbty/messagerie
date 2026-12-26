@@ -52,6 +52,9 @@ public sealed partial class Envelope : UserControl
         Grow(wanted);
     }
 
+    /// <param name="paper">La couleur de ce qui est dessous.</param>
+    public void Above(string paper) => Below.Fill = App.Of<Brush>(paper);
+
     private void Grow(double wanted)
     {
         if (body == wanted) return;

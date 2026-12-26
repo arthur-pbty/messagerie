@@ -28,6 +28,7 @@
                 <parts:Sign Kind="Cross" />
             </Button>
         </Grid>
+        <parts:Selection x:Name="Chosen" Refused="Refuse" Removed="Remove" />
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -44,6 +45,8 @@
                 ToolTipService.ToolTip="{x:Bind w:Words.Attach}">
                 <Button.Flyout>
                     <MenuFlyout Placement="TopEdgeAlignedLeft">
+                        <MenuFlyoutItem Click="{x:Bind PickPictures}" Text="{x:Bind w:Words.AttachPictures}" />
+                        <MenuFlyoutItem Click="{x:Bind PickFiles}" Text="{x:Bind w:Words.AttachFiles}" />
                         <MenuFlyoutItem Click="{x:Bind Plan}" Text="{x:Bind w:Words.Schedule}" />
                     </MenuFlyout>
                 </Button.Flyout>

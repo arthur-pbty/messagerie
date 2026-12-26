@@ -1,0 +1,123 @@
+<UserControl
+    x:Class="Messagerie.Screens.ViewerPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    AutomationProperties.LandmarkType="Main"
+    IsTabStop="False">
+    <UserControl.Resources>
+        <!-- Une barre claire, sur ce fond toujours sombre. -->
+        <StaticResource x:Key="SliderTrackValueFill" ResourceKey="OnOver" />
+        <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="OnOver" />
+        <StaticResource x:Key="SliderTrackValueFillPressed" ResourceKey="OnOver" />
+        <StaticResource x:Key="SliderThumbBackground" ResourceKey="OnOver" />
+        <StaticResource x:Key="SliderThumbBackgroundPointerOver" ResourceKey="OnOver" />
+        <StaticResource x:Key="SliderThumbBackgroundPressed" ResourceKey="OnOver" />
+        <StaticResource x:Key="SliderOuterThumbBackground" ResourceKey="Over" />
+        <StaticResource x:Key="SliderTrackFill" ResourceKey="OverLine" />
+        <StaticResource x:Key="SliderTrackFillPointerOver" ResourceKey="OverLine" />
+        <StaticResource x:Key="SliderTrackFillPressed" ResourceKey="OverLine" />
+    </UserControl.Resources>
+    <Grid Background="{ThemeResource Over}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid Padding="20,4,20,6">
+            <Button
+                x:Name="Closing"
+                Click="{x:Bind Return}"
+                Content="{x:Bind w:Words.Close}"
+                Style="{StaticResource OverLink}" />
+            <Button
+                x:Name="Saving"
+                HorizontalAlignment="Right"
+                Click="{x:Bind Save}"
+                Content="{x:Bind w:Words.Save}"
+                Style="{StaticResource OverLink}" />
+        </Grid>
+        <Grid x:Name="Stage" Grid.Row="1">
+            <ScrollViewer
+                x:Name="Zoom"
+                HorizontalScrollBarVisibility="Auto"
+                HorizontalScrollMode="Auto"
+                IsTabStop="True"
+                KeyDown="Press"
+                MaxZoomFactor="5"
+                MinZoomFactor="1"
+                UseSystemFocusVisuals="True"
+                FocusVisualMargin="-3"
+                FocusVisualPrimaryBrush="{ThemeResource OnOver}"
+                FocusVisualSecondaryBrush="{ThemeResource Over}"
+                VerticalScrollBarVisibility="Auto"
+                Visibility="Collapsed"
+                ZoomMode="Enabled">
+                <Image x:Name="Photo" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </ScrollViewer>
+            <MediaPlayerElement x:Name="Film" AreTransportControlsEnabled="False" Visibility="Collapsed" />
+            <StackPanel
+                MaxWidth="400"
+                Margin="20"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="10">
+                <TextBlock
+                    x:Name="Saying"
+                    HorizontalAlignment="Center"
+                    AutomationProperties.LiveSetting="Polite"
+                    Foreground="{ThemeResource OnOver}"
+                    TextAlignment="Center" />
+                <Button
+                    x:Name="Again"
+                    HorizontalAlignment="Center"
+                    Click="{x:Bind Load}"
+                    Content="{x:Bind w:Words.Retry}"
+                    Style="{StaticResource OverLink}" />
+                <Button
+                    x:Name="Stopping"
+                    HorizontalAlignment="Center"
+                    Click="{x:Bind Stop}"
+                    Content="{x:Bind w:Words.Cancel}"
+                    Style="{StaticResource OverLink}" />
+            </StackPanel>
+        </Grid>
+        <StackPanel Grid.Row="2" MaxWidth="776" Padding="20,4,20,10">
+            <Grid x:Name="Controls" ColumnSpacing="12" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button
+                    x:Name="Playing"
+                    Click="{x:Bind Toggle}"
+                    FocusVisualPrimaryBrush="{ThemeResource OnOver}"
+                    FocusVisualSecondaryBrush="{ThemeResource Over}"
+                    Style="{StaticResource IconButton}">
+                    <parts:Sign x:Name="Drawn" Ink="{ThemeResource OnOver}" />
+                </Button>
+                <Slider
+                    x:Name="Bar"
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="{x:Bind w:Words.SoundSeek}"
+                    FocusVisualPrimaryBrush="{ThemeResource OnOver}"
+                    FocusVisualSecondaryBrush="{ThemeResource Over}"
+                    IsThumbToolTipEnabled="False"
+                    LargeChange="10"
+                    SmallChange="1"
+                    StepFrequency="0.1"
+                    ValueChanged="Move" />
+                <TextBlock
+                    x:Name="Clock"
+                    Grid.Column="2"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource OnOver}"
+                    Style="{StaticResource Small}" />
+            </Grid>
+            <TextBlock x:Name="Told" Foreground="{ThemeResource OnOver}" HorizontalAlignment="Center" />
+        </StackPanel>
+    </Grid>
+</UserControl>

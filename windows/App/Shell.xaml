@@ -29,7 +29,7 @@
                 </StackPanel>
             </Grid>
         </ScrollViewer>
-        <Grid Grid.Row="2">
+        <Grid x:Name="Under" Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="Room" Width="0" />
                 <ColumnDefinition />
@@ -57,5 +57,12 @@
                 VerticalContentAlignment="Stretch"
                 IsTabStop="False" />
         </Grid>
+        <!-- Une photo en grand recouvre tout, sans rien déplacer dessous. -->
+        <ContentControl
+            x:Name="Over"
+            Grid.Row="2"
+            HorizontalContentAlignment="Stretch"
+            VerticalContentAlignment="Stretch"
+            IsTabStop="False" />
     </Grid>
 </UserControl>

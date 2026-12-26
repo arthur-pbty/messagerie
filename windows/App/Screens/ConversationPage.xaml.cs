@@ -54,6 +54,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         List.GettingFocus += Land;
         List.Loaded += (_, _) => Watch();
         Loaded += (_, _) => Mark();
+        Accept();
         Introduce();
         discussion.Load();
     }
@@ -70,6 +71,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
     {
         gone = true;
         stop();
+        session.Unshelve(id);
         minute.Stop();
         Writes.Close();
         discussion.PropertyChanged -= Read;
@@ -79,6 +81,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
 
     public void Enter()
     {
+        if (Resume()) return;
         if (Writes.Visibility == Visibility.Visible) Writes.Enter();
         else List.Focus(FocusState.Programmatic);
     }
@@ -138,7 +141,8 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         // Ce qui attend l'envoi d'un fichier vient après tout le reste.
         var sending = session.Sending.Where(one => one.Conversation == id).Select(Shown.Of);
         Lists.Settle(
-            Balloons, Rows.Of([.. discussion.Messages, .. sending], now, Dates.Now, session.Online, discussion.Quote),
+            Balloons, Rows.Of([.. discussion.Messages, .. sending], now, Dates.Now, session.Online, discussion.Quote,
+                shown => session.Shelf(id, shown.Message)),
             balloon => balloon.Shown.Key, (key, balloon) => new(key, balloon));
         var empty = Balloons.Count == 0;
         // Sans réseau, le haut de l'écran le dit déjà.
@@ -148,6 +152,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         Nothing.Visibility = See.If(empty && !discussion.Loading && failure == null && now.AreFriends());
         Arrive(name);
         Reach();
+        Leave();
     }
 
     /// <summary>Un nouveau message : on le suit si on est en bas, ou si c'est le nôtre.</summary>

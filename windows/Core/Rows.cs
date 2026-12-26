@@ -63,8 +63,11 @@ public enum Deeds
 /// <param name="Quote">Ce à quoi il répond.</param>
 /// <param name="Leaves">Quand il partira, s'il est programmé.</param>
 /// <param name="Offline">Rien ne part pour le moment.</param>
+/// <param name="Friends">Sinon, on ne réagit plus.</param>
+/// <param name="Shelf">Son fichier, s'il en a un.</param>
 public sealed record Balloon(
-    Shown Shown, string Friend, string? Day, bool Last, bool Read, Quote? Quote = null, string? Leaves = null, bool Offline = false)
+    Shown Shown, string Friend, string? Day, bool Last, bool Read, Quote? Quote = null, string? Leaves = null, bool Offline = false,
+    bool Friends = true, Shelved? Shelf = null)
 {
     /// <summary>Pour ces erreurs, le même fichier serait refusé de nouveau.</summary>
     private static readonly string[] Hopeless = ["invalid_file", "file_too_large", "not_friends"];
@@ -123,17 +126,17 @@ public sealed record Balloon(
         }
     }
 
-    /// <param name="friends">Sinon, il ne reste qu'à copier, enregistrer et effacer pour soi.</param>
-    public Deeds Deeds(bool friends)
+    /// <summary>Entre anciens amis, il ne reste qu'à copier, enregistrer et effacer pour soi.</summary>
+    public Deeds Deeds()
     {
         // Le serveur ne l'a pas encore : il n'y a rien à en faire.
         if (Message.Seq == null) return Messagerie.Deeds.None;
         var content = Message.Content;
-        var alive = friends && content is not Content.Deleted;
+        var alive = Friends && content is not Content.Deleted;
         var can = Messagerie.Deeds.Delete;
         if (alive && content is not (Content.Call or Content.Timer)) can |= Messagerie.Deeds.Answer;
         if (Message.Text.Length > 0) can |= Messagerie.Deeds.Copy;
-        if (friends && Mine && content is Content.Text) can |= Messagerie.Deeds.Edit;
+        if (Friends && Mine && content is Content.Text) can |= Messagerie.Deeds.Edit;
         if (File != null) can |= Messagerie.Deeds.Save;
         if (alive && Mine) can |= Messagerie.Deeds.DeleteForAll;
         return can;
@@ -165,8 +168,10 @@ public static class Rows
 
     /// <summary>Les messages d'une discussion.</summary>
     /// <param name="quote">Ce qu'on montre de ce message, quand un autre y répond.</param>
+    /// <param name="shelf">Le fichier d'un message, toujours le même pour un même message.</param>
     public static Balloon[] Of(
-        IReadOnlyList<Shown> messages, Conversation with, long now, bool online = true, Func<string, string, Quote>? quote = null)
+        IReadOnlyList<Shown> messages, Conversation with, long now, bool online = true, Func<string, string, Quote>? quote = null,
+        Func<Shown, Shelved>? shelf = null)
     {
         var friend = with.ShownName();
         long At(Shown shown) => shown.Message.At ?? now;
@@ -183,7 +188,7 @@ public static class Rows
                     shown, friend, i > 0 && days[i - 1] == days[i] ? null : days[i], !together, ReferenceEquals(shown, read),
                     shown.Message.ReplyTo is { } to ? quote?.Invoke(to, friend) : null,
                     shown.Outgoing?.At is { } leaves ? Words.WillLeave(Dates.Moment(leaves, now)) : null,
-                    !online);
+                    !online, with.AreFriends(), shown.Message.Content is Content.File ? shelf?.Invoke(shown) : null);
             }),
         ];
     }

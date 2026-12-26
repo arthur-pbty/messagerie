@@ -103,6 +103,92 @@ internal sealed class Desk : IDisposable
         else button.AsButton().Invoke();
     }
 
+    public static void Click(AutomationElement button) => Invoke(button);
+
+    /// <summary>Tout ce qui porte ce nom.</summary>
+    public AutomationElement[] All(string name) => Window.FindAllDescendants(one => one.ByName(name));
+
+    /// <summary>La barre qui avance avec un son.</summary>
+    public AutomationElement Bar(string name) => Until(
+        $"la barre {name}", () => Window.FindFirstDescendant(one => one.ByName(name).And(one.ByControlType(ControlType.Slider))));
+
+    /// <summary>Choisit ces fichiers dans la fenêtre de Windows.</summary>
+    public void Attach(string action, params string[] paths)
+    {
+        Click(Words.Attach);
+        Choose(action);
+        var all = string.Join(" ", paths.Select(one => $"\"{one}\""));
+        // La fenêtre vide ce champ quand elle finit de s'ouvrir.
+        var name = Until("le choix des fichiers", () =>
+        {
+            if (automation.FocusedElement() is not { } on || on.Properties.AutomationId.ValueOrDefault != "1148") return null;
+            var field = on.AsTextBox();
+            if (field.Text == all) return field;
+            field.Text = all;
+            Thread.Sleep(300);
+            return null;
+        });
+        name.Focus();
+        Press(VirtualKeyShort.ENTER);
+        Until("l'app de retour", () => IsFront ? this : null);
+    }
+
+    /// <summary>Fait ceci sur un fil comme en veut le presse-papiers.</summary>
+    public static void Alone(Action work)
+    {
+        var thread = new Thread(() => work());
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+    }
+
+    /// <summary>Tire ceci d'une autre fenêtre jusqu'à la discussion.</summary>
+    /// <param name="above">Juste avant de lâcher.</param>
+    public void Drop(System.Windows.Forms.DataObject what, Action? above = null)
+    {
+        using var ready = new ManualResetEventSlim();
+        System.Windows.Forms.Form? from = null;
+        var thread = new Thread(() =>
+        {
+            from = new()
+            {
+                FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, StartPosition = System.Windows.Forms.FormStartPosition.Manual,
+                Bounds = new(0, 0, 60, 60), TopMost = true, ShowInTaskbar = false,
+            };
+            from.Shown += (_, _) => ready.Set();
+            from.MouseDown += (_, _) =>
+            {
+                from.DoDragDrop(what, System.Windows.Forms.DragDropEffects.Copy);
+                from.Close();
+            };
+            System.Windows.Forms.Application.Run(from);
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        ready.Wait();
+        Mouse.Position = new(30, 30);
+        Mouse.Down();
+        try
+        {
+            var at = See(Words.Messages).BoundingRectangle;
+            for (var i = 1; i <= 10; i++)
+            {
+                Mouse.Position = new(30 + (at.Left + at.Width / 2 - 30) * i / 10, 30 + (at.Top + at.Height / 2 - 30) * i / 10);
+                Thread.Sleep(30);
+            }
+            Thread.Sleep(150);
+            above?.Invoke();
+        }
+        finally
+        {
+            Mouse.Up();
+        }
+        thread.Join();
+    }
+
+    /// <summary>Tous les fichiers de l'app.</summary>
+    public IEnumerable<string> Files() => Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories);
+
     /// <summary>Le premier de ces boutons qui existe : ce qu'on propose dépend du jour.</summary>
     public void Click(params string[] names) => Click(Until(
         $"un de ces boutons : {string.Join(", ", names)}", () => names.FirstOrDefault(name => Find(name) is { IsEnabled: true })));
@@ -253,6 +339,14 @@ internal sealed class Desk : IDisposable
             .GroupBy(one => one).MaxBy(one => one.Count())!.Key;
     }
 
+    /// <summary>La couleur d'un point de cet élément.</summary>
+    public Color Seen(AutomationElement at, double across, double down)
+    {
+        var place = at.BoundingRectangle;
+        using var picture = Capture.Rectangle(new(place.Left + (int)(place.Width * across), place.Top + (int)(place.Height * down), 1, 1));
+        return picture.Bitmap.GetPixel(0, 0);
+    }
+
     public T Until<T>(string what, Func<T?> found) where T : class
     {
         var end = DateTime.UtcNow + Longest;
@@ -266,10 +360,14 @@ internal sealed class Desk : IDisposable
             catch (Exception change) when (change is System.Runtime.InteropServices.COMException or FlaUI.Core.Exceptions.FlaUIException or TimeoutException)
             {
             }
+            if (File.Exists(Path.Combine(dir, "arret.txt")))
+            {
+                Assert.Fail($"en attendant {what}, l'app s'est arrêtée : {File.ReadAllText(Path.Combine(dir, "arret.txt"))}");
+            }
             if (DateTime.UtcNow > end)
             {
                 Picture($"echec-{TestContext.Current.TestMethod?.MethodName}");
-                Assert.Fail($"jamais vu : {what}. À la place : {string.Join(" | ", Texts())}. Le clavier : {Focused}");
+                Assert.Fail($"jamais vu : {what}. Le clavier : {Focused}. À la place : {string.Join(" | ", Texts())}");
             }
             Thread.Sleep(50);
         }

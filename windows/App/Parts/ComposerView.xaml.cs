@@ -50,6 +50,7 @@ public sealed partial class ComposerView : UserControl
         gone = true;
         writing.PropertyChanged -= Changed;
         discussion.PropertyChanged -= Found;
+        Chosen.Show([], false);
     }
 
     public void Enter() => Entry.Focus(FocusState.Programmatic);
@@ -122,6 +123,8 @@ public sealed partial class ComposerView : UserControl
         AutomationProperties.SetName(Stopping, stop);
         ToolTipService.SetToolTip(Stopping, stop);
         Attach.Visibility = See.If(editing == null);
+        Chosen.Visibility = See.If(editing == null);
+        Chosen.Show(writing.Chosen, writing.Leaving);
         Sending.Content = editing != null ? Words.FriendSave : Words.Send;
         Sending.IsEnabled = editing != null || !writing.Leaving;
     }
@@ -170,11 +173,26 @@ public sealed partial class ComposerView : UserControl
     /// <summary>Entrée envoie, Maj + Entrée va à la ligne.</summary>
     private void Press(object sender, KeyRoutedEventArgs press)
     {
+        if (press.Key == VirtualKey.V && IsDown(VirtualKey.Control) && !IsDown(VirtualKey.Menu) && Clipped.HasFiles())
+        {
+            press.Handled = true;
+            Paste();
+            return;
+        }
         if (press.Key != VirtualKey.Enter) return;
-        var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
-        if (shift.HasFlag(CoreVirtualKeyStates.Down)) return;
+        if (IsDown(VirtualKey.Shift)) return;
         press.Handled = true;
         Send();
+    }
+
+    private static bool IsDown(VirtualKey key) =>
+        InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
+
+    private async void Paste()
+    {
+        var (files, folder) = await Clipped.Files();
+        if (files.Count > 0) Take(files);
+        if (folder) Object(Words.FolderRefused);
     }
 
     private async void Send()
@@ -201,6 +219,49 @@ public sealed partial class ComposerView : UserControl
         // La modification revient, si la personne n'en a pas commencé une autre.
         if (error != null && !gone && editing == null) Edit(message, text);
         Tell(error);
+    }
+
+    private void PickPictures() => Pick(pictures: true);
+
+    private void PickFiles() => Pick(pictures: false);
+
+    private async void Pick(bool pictures)
+    {
+        var picked = await Given.Pick(pictures);
+        if (picked.Length > 0) Take(picked, asIs: !pictures);
+    }
+
+    /// <summary>Joint ces fichiers, choisis, collés ou déposés.</summary>
+    /// <param name="asIs">Sans alléger les photos.</param>
+    internal void Take(IReadOnlyList<Given> all, bool asIs = false)
+    {
+        // L'ami a pu nous retirer pendant le choix.
+        if (gone) return;
+        if (editing != null) Stop();
+        Trouble.Text = null;
+        foreach (var one in all)
+        {
+            if (writing.Add(() => new(one.Name, session, engine => one.Prepare(engine, asIs)))) continue;
+            Tell("too_many_files");
+            break;
+        }
+        Enter();
+    }
+
+    /// <summary>Dit pourquoi cela ne peut pas être joint.</summary>
+    public void Object(string why) => Trouble.Text = why;
+
+    private void Remove(Chosen one)
+    {
+        writing.Remove(one);
+        Enter();
+    }
+
+    private void Refuse(Chosen one)
+    {
+        if (gone || !writing.Chosen.Contains(one)) return;
+        writing.Remove(one);
+        Tell(one.Failure);
     }
 
     private void Plans() => session.Go(new Screen.Scheduled(id));

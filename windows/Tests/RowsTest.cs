@@ -93,7 +93,8 @@ public class RowsTest
     [Fact]
     public void WhatCanBeDoneWithAMessage()
     {
-        Deeds Can(Message one, bool friends = true) => Balloons(one)[0].Deeds(friends);
+        Deeds Can(Message one, bool friends = true) => Rows.Of(
+            [new Shown(one)], With("Léa") with { Friendship = friends ? Friendship.Friends : Friendship.Removed }, Now)[0].Deeds();
         Assert.Equal(Deeds.Answer | Deeds.Copy | Deeds.Delete, Can(Message(1)));
         Assert.Equal(Deeds.Answer | Deeds.Copy | Deeds.Edit | Deeds.Delete | Deeds.DeleteForAll, Can(Message(1, fromMe: true)));
         Assert.Equal(Deeds.Copy | Deeds.Delete, Can(Message(1, fromMe: true), friends: false));

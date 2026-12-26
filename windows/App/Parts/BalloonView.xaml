@@ -96,6 +96,8 @@
                             </StackPanel>
                         </Grid>
                     </Button>
+                    <!-- Sa photo, sa vidéo ou son fichier, s'il en a. -->
+                    <Border x:Name="Holder" Visibility="Collapsed" />
                     <TextBlock
                         x:Name="Said"
                         Margin="11,5,11,6"

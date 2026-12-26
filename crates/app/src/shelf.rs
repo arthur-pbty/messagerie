@@ -68,9 +68,13 @@ impl Shelf {
     /// Écrit un nouveau fichier, ou reprend celui-ci après son dernier bloc entier.
     pub fn writer(&self, id: &str, place: Place) -> Result<Writer, Error> {
         let path = self.path(id, place);
-        let file = OpenOptions::new().create(true).append(true).open(&path).map_err(failed)?;
+        // Pas en ajout seul : Windows refuserait d'en couper la fin.
+        let mut options = OpenOptions::new();
+        let options = options.create(true).truncate(false).write(true);
+        let mut file = options.open(&path).map_err(failed)?;
         let blocks = file.metadata().map_err(failed)?.len() / SEALED as u64;
         file.set_len(blocks * SEALED as u64).map_err(failed)?;
+        file.seek(SeekFrom::End(0)).map_err(failed)?;
         let blocks = u32::try_from(blocks).map_err(|_| Error::FileTooLarge)?;
         Ok(Writer { cipher: self.cipher.clone(), id: id.to_owned(), file, blocks })
     }
@@ -78,7 +82,8 @@ impl Shelf {
     /// De quoi lire ce fichier de `size` octets. `None` s'il n'est pas là en entier.
     pub fn reader(&self, id: &str, size: u64) -> Option<Reader> {
         [Place::Received, Place::Brief, Place::Leaving].into_iter().find_map(|place| {
-            let file = File::open(self.path(id, place)).ok()?;
+            // En écriture aussi : sinon, Windows refuserait d'en changer la date.
+            let file = OpenOptions::new().read(true).write(true).open(self.path(id, place)).ok()?;
             (file.metadata().ok()?.len() == sealed_size(size)).then(|| {
                 // Le dernier à avoir servi part en dernier.
                 let _ = file.set_modified(SystemTime::now());
@@ -366,8 +371,9 @@ mod tests {
     fn the_oldest_leave_first() {
         let (_dir, shelf) = shelf();
         for (id, place) in [
-            ("old", Place::Received),
+            // Le premier arrivé, mais le dernier à servir.
             ("used", Place::Received),
+            ("old", Place::Received),
             ("leaving", Place::Leaving),
             ("dropped", Place::Leaving),
             ("brief", Place::Brief),

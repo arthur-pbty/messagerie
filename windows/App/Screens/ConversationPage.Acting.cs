@@ -12,10 +12,19 @@ namespace Messagerie.Screens;
 /// <summary>Ce qu'on fait d'un message.</summary>
 public sealed partial class ConversationPage
 {
-    /// <summary>Échap arrête d'abord de répondre ou de modifier.</summary>
-    private void Escape(object sender, KeyRoutedEventArgs press)
+    private void Press(object sender, KeyRoutedEventArgs press)
     {
-        if (press.Key == VirtualKey.Escape && Writes.Stop()) press.Handled = true;
+        switch (press.Key)
+        {
+            // Arrête d'abord de répondre ou de modifier.
+            case VirtualKey.Escape when Writes.Stop():
+                press.Handled = true;
+                break;
+            case VirtualKey.Enter when press.OriginalSource is ListViewItem { ContentTemplateRoot: BalloonView view }:
+                press.Handled = true;
+                view.Act();
+                break;
+        }
     }
 
     /// <summary>Clic droit, touche Menu, Maj + F10, ou appui long.</summary>
@@ -40,8 +49,8 @@ public sealed partial class ConversationPage
 
     private void Open(BalloonView view, Point? where)
     {
-        if (view.Balloon is not { } balloon || Now is not { } now) return;
-        var can = balloon.Deeds(now.AreFriends());
+        if (view.Balloon is not { } balloon) return;
+        var can = balloon.Deeds();
         if (can == Deeds.None) return;
         var message = balloon.Message;
         var menu = new Choices();
@@ -52,6 +61,7 @@ public sealed partial class ConversationPage
             menu.Add(Words.Reply, () => Writes.Reply(message));
         }
         if (can.HasFlag(Deeds.Copy)) menu.AddCopy(view.Selected is { Length: > 0 } part ? part : message.Text);
+        if (can.HasFlag(Deeds.Save) && balloon.Shelf is { } shelf) menu.Add(Words.Save, () => Downloads.Save(shelf));
         if (can.HasFlag(Deeds.Edit)) menu.Add(Words.Edit, () => Writes.Edit(message));
         menu.Add(Words.Delete, () => Delete(message, can.HasFlag(Deeds.DeleteForAll)), danger: true);
         menu.Open(view.Place, where);
@@ -102,7 +112,8 @@ public sealed partial class ConversationPage
     private async void Discard(object? sender, Balloon balloon)
     {
         Writes.Tell(await composer.Discard(balloon.Shown));
-        Hold();
+        // Son texte est revenu : on le reprend là. Sinon, Windows donne le clavier au bouton d'à côté.
+        if (!gone) Enter();
     }
 
     private async void TryAgain(object? sender, Balloon balloon) => Writes.Tell(await composer.Retry(balloon.Shown.Outgoing!));

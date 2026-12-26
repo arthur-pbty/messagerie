@@ -58,6 +58,7 @@ public sealed partial class Shell : UserControl
 
     private void Changed(object? sender, PropertyChangedEventArgs change)
     {
+        if (change.PropertyName == nameof(Session.Account) && session.Account == null) Images.Forget();
         if (change.PropertyName is nameof(Session.Stage) or nameof(Session.Account) or nameof(Session.Invitation)
             or nameof(Session.Busy) or nameof(Session.Accepting) or nameof(Session.Conversations) or nameof(Session.Stuck)) Later();
     }
@@ -76,10 +77,11 @@ public sealed partial class Shell : UserControl
 
     private void Settle()
     {
-        var screen = session.Screens[^1];
         var account = session.Account;
         // Ce qui passe avant tout le reste.
         object? first = session.Stage != Session.Stages.Ready ? session.Stage : account?.UnconfirmedCode;
+        var viewer = first == null ? session.Screens[^1] as Screen.Viewer : null;
+        var screen = session.Screens.Last(one => one is not Screen.Viewer);
         var beside = first == null && ActualWidth >= Wide && screen is Screen.Conversations or Screen.OfFriend;
 
         foreach (var gone in open.Keys.Where(one => !one.Equals(first) && !(one is Screen kept && session.Screens.Contains(kept))).ToArray())
@@ -111,7 +113,12 @@ public sealed partial class Shell : UserControl
         var calm = first == null && screen is Screen.Conversations or Screen.Account;
         Doubt.Text = calm && account?.RecoveryInDoubt == true ? Words.RecoveryInDoubt : null;
 
-        if (moved && (main ?? list) is IEntered next) Enter(next);
+        var over = viewer == null ? null : View(viewer);
+        var viewed = !ReferenceEquals(Over.Content, over);
+        Over.Content = over;
+        Under.Visibility = See.If(over == null);
+        Flap.Above(over == null ? "Paper" : "Over");
+        if ((over ?? main ?? list) is IEntered next && (viewed || (moved && over == null))) Enter(next);
     }
 
     /// <summary>Le clavier suit, une fois l'écran dessiné.</summary>
@@ -154,6 +161,7 @@ public sealed partial class Shell : UserControl
             Screen.DeleteAccount => new DeleteAccountPage(),
             Screen.Conversation { Id: var id } => new ConversationPage(id),
             Screen.Scheduled { Id: var id } => new ScheduledPage(id),
+            Screen.Viewer { Id: var id, Message: var message } => new ViewerPage(id, message),
             Screen.Friend { Id: var id } when session.Conversations.FirstOrDefault(one => one.Id == id) is { } friend => new FriendPage(friend),
             _ => null,
         };

@@ -23,6 +23,7 @@ public sealed partial class BalloonView : UserControl
     private readonly DispatcherQueueTimer halo;
     private IReadOnlyList<Mark> marks = [];
     private bool friends = true;
+    private FileView? held;
 
     /// <summary>Il attend depuis assez longtemps pour le montrer : un envoi normal ne change pas d'aspect deux fois.</summary>
     private bool late;
@@ -52,6 +53,9 @@ public sealed partial class BalloonView : UserControl
     /// <summary>Le message cité, à montrer.</summary>
     public event EventHandler<string>? Followed;
 
+    /// <summary>Sa photo ou sa vidéo, à montrer en grand.</summary>
+    public event EventHandler<Balloon>? Opened;
+
     /// <summary>L'emoji touché, sous le message.</summary>
     public event EventHandler<Mark>? Marked;
 
@@ -78,15 +82,10 @@ public sealed partial class BalloonView : UserControl
         }
     }
 
-    /// <summary>Sinon, on ne réagit plus.</summary>
-    public bool Friends
+    /// <summary>La touche Entrée : ouvre son fichier, ou l'enregistre.</summary>
+    public void Act()
     {
-        get => friends;
-        set
-        {
-            friends = value;
-            foreach (var one in Marks.Children.Cast<Control>()) one.IsHitTestVisible = one.IsTabStop = value;
-        }
+        if (Balloon?.Shelf != null) held?.Act();
     }
 
     /// <summary>Ce qui est surligné dedans.</summary>
@@ -122,6 +121,8 @@ public sealed partial class BalloonView : UserControl
         if (double.IsFinite(availableSize.Width))
         {
             Paper.MaxWidth = Math.Max(1, Math.Min(Widest, Math.Min(availableSize.Width * Share, availableSize.Width - Beside)));
+            held?.Fit(Paper.MaxWidth - 4);
+            Settle();
         }
         return base.MeasureOverride(availableSize);
     }
@@ -135,13 +136,15 @@ public sealed partial class BalloonView : UserControl
         Line.HorizontalAlignment = Marks.HorizontalAlignment = Under.HorizontalAlignment = Trouble.HorizontalAlignment =
             Choices.HorizontalAlignment = side;
         Grid.SetColumn(More, balloon.Mine ? 0 : 2);
-        More.Visibility = See.If(balloon.Deeds(friends: true) != Deeds.None);
+        More.Visibility = See.If(balloon.Deeds() != Deeds.None);
         Whole.Margin = new(0, 0, 0, balloon.Last || balloon.Stuck ? 14 : 3);
 
         (Day.Text, Day.Visibility) = (balloon.Day ?? "", See.Any(balloon.Day));
         Cite(balloon.Quote);
-        Write(Words.Summary(balloon.Message));
-        Mark(balloon.Marks);
+        Hold(balloon);
+        Write(balloon.Text);
+        Said.Visibility = See.Any(balloon.Text);
+        Mark(balloon.Marks, balloon.Friends);
         var under = balloon.Waiting && !late ? null : balloon.Under;
         (Told.Text, Told.Visibility) = (under ?? "", See.Any(under));
         Read.Visibility = See.If(balloon.Read);
@@ -162,11 +165,29 @@ public sealed partial class BalloonView : UserControl
         AutomationProperties.SetName(Cited, quote.Author is { } author ? Words.InReplyTo(author, quote.Said) : quote.Said);
     }
 
-    private void Mark(IReadOnlyList<Mark> now)
+    private void Hold(Balloon balloon)
+    {
+        Holder.Visibility = See.If(balloon.Shelf != null);
+        if (held == null)
+        {
+            if (balloon.Shelf == null) return;
+            held = new();
+            held.Opened += () => Opened?.Invoke(this, Balloon!);
+            held.Withdrawn += () => Discarded?.Invoke(this, Balloon!);
+            Holder.Child = held;
+        }
+        held.Show(balloon, Said.Foreground);
+        Settle();
+    }
+
+    /// <summary>Sous une image, le texte ne la dépasse pas.</summary>
+    private void Settle() => Said.MaxWidth = held?.Wide is > 0 and var wide && Balloon?.Shelf != null ? Math.Max(220, wide) : double.PositiveInfinity;
+
+    private void Mark(IReadOnlyList<Mark> now, bool friendly)
     {
         Marks.Visibility = See.If(now.Count > 0);
-        if (marks.SequenceEqual(now)) return;
-        marks = now;
+        if (friends == friendly && marks.SequenceEqual(now)) return;
+        (marks, friends) = (now, friendly);
         var here = Marks.Children.Any(one => ((Control)one).FocusState != FocusState.Unfocused);
         Marks.Children.Clear();
         foreach (var one in now)

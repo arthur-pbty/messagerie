@@ -34,11 +34,13 @@ uniffi.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-messagerie-server = { path = "../server" }
-
 axum.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+
+# Le serveur ne tourne que sur Linux. Les essais qui s'en passent tournent aussi sous Windows.
+[target.'cfg(unix)'.dev-dependencies]
+messagerie-server = { path = "../server" }
 
 [lints]
 workspace = true

@@ -36,6 +36,9 @@ public abstract record Screen
     public sealed record Friend(string Id) : OfFriend(Id);
 
     public sealed record Scheduled(string Id) : OfFriend(Id);
+
+    /// <summary>Une photo ou une vidéo en grand.</summary>
+    public sealed record Viewer(string Id, Message Message) : OfFriend(Id);
 }
 
 /// <summary>Un lien d'ami reçu.</summary>
@@ -110,11 +113,11 @@ public sealed class Session(string dir, string server, string device, Vault vaul
     /// <summary>Ce qui attend l'envoi d'un fichier, dans toutes les discussions.</summary>
     public IReadOnlyList<Outgoing> Sending { get; private set; } = [];
 
-    /// <summary>Ce fichier avance. Voir `ProgressOf`.</summary>
-    public event Action<string>? Progressed;
-
     /// <summary>De 0 à 1, par fichier en route.</summary>
     private readonly Dictionary<string, float> progress = [];
+
+    /// <summary>Les fichiers des discussions ouvertes. Avant d'être envoyé, un message en a un autre.</summary>
+    private readonly Dictionary<(string Message, bool Sent), Shelved> shelves = [];
 
     public Received? Invitation { get; private set => Set(ref field, value); }
 
@@ -288,11 +291,24 @@ public sealed class Session(string dir, string server, string device, Vault vaul
     {
         if (done < 1) progress[file] = done;
         else progress.Remove(file);
-        Progressed?.Invoke(file);
+        foreach (var one in shelves.Values.Where(one => one.File.Id == file)) one.Done = ProgressOf(file);
     }
 
     /// <summary>Où en est l'envoi ou la réception de ce fichier, de 0 à 1.</summary>
     public float ProgressOf(string file) => progress.GetValueOrDefault(file);
+
+    /// <summary>Le fichier de ce message, le même pour tous les écrans.</summary>
+    public Shelved Shelf(string conversation, Message message)
+    {
+        var key = (message.Id, message.Seq != null);
+        return shelves.TryGetValue(key, out var kept) ? kept : shelves[key] = new(this, conversation, message);
+    }
+
+    /// <summary>Cette discussion se ferme.</summary>
+    public void Unshelve(string conversation)
+    {
+        foreach (var (key, _) in shelves.Where(one => one.Value.Conversation == conversation).ToArray()) shelves.Remove(key);
+    }
 
     /// <summary>De quoi lire un fichier de cet ordinateur, à refermer. `null` : il n'est pas ici.</summary>
     public Contents? Contents(Native.File file) => engine?.Contents(file);
@@ -310,7 +326,13 @@ public sealed class Session(string dir, string server, string device, Vault vaul
         if (engine == null && Stage == Stages.Ready) return;
         Known = news.Known;
         Conversations = news.Conversations;
+        var back = !Online && news.Online;
         Online = news.Online;
+        // Une photo qui n'a pas pu arriver faute de réseau revient avec lui.
+        if (back)
+        {
+            foreach (var one in shelves.Values.Where(one => one is { Light: true, Failure: not null }).ToArray()) Launch(one.Load());
+        }
         foreach (var id in news.Typing) ShowTyping(id);
         // Ce qu'il écrivait est arrivé.
         foreach (var one in news.Messages.Where(one => !one.Message.FromMe)) HideTyping(one.Conversation);

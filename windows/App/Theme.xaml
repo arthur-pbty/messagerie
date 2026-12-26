@@ -20,6 +20,10 @@
             <Color x:Key="MarkerColor">#FFF07A</Color>
             <Color x:Key="OnMarkerColor">#161E5C</Color>
             <Color x:Key="RedColor">#B4231A</Color>
+            <!-- Autour et par-dessus une image, quelles que soient ses couleurs. -->
+            <Color x:Key="OverColor">#10174A</Color>
+            <Color x:Key="OnOverColor">#FFFFFF</Color>
+            <Color x:Key="OverLineColor">#7480C4</Color>
             <!-- La couleur que Windows donne à ses contrôles. -->
             <Color x:Key="SystemAccentColor">#2236A8</Color>
             <Color x:Key="SystemAccentColorDark1">#2236A8</Color>
@@ -41,6 +45,9 @@
             <Color x:Key="MarkerColor">#F5E465</Color>
             <Color x:Key="OnMarkerColor">#161E5C</Color>
             <Color x:Key="RedColor">#FFA79D</Color>
+            <Color x:Key="OverColor">#10174A</Color>
+            <Color x:Key="OnOverColor">#FFFFFF</Color>
+            <Color x:Key="OverLineColor">#7480C4</Color>
             <Color x:Key="SystemAccentColor">#DBE2FF</Color>
             <Color x:Key="SystemAccentColorLight1">#DBE2FF</Color>
             <Color x:Key="SystemAccentColorLight2">#DBE2FF</Color>
@@ -62,6 +69,9 @@
             <StaticResource x:Key="MarkerColor" ResourceKey="SystemColorHighlightColor" />
             <StaticResource x:Key="OnMarkerColor" ResourceKey="SystemColorHighlightTextColor" />
             <StaticResource x:Key="RedColor" ResourceKey="SystemColorWindowTextColor" />
+            <StaticResource x:Key="OverColor" ResourceKey="SystemColorWindowColor" />
+            <StaticResource x:Key="OnOverColor" ResourceKey="SystemColorWindowTextColor" />
+            <StaticResource x:Key="OverLineColor" ResourceKey="SystemColorGrayTextColor" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
@@ -79,6 +89,9 @@
     <SolidColorBrush x:Key="Marker" Color="{ThemeResource MarkerColor}" />
     <SolidColorBrush x:Key="OnMarker" Color="{ThemeResource OnMarkerColor}" />
     <SolidColorBrush x:Key="Red" Color="{ThemeResource RedColor}" />
+    <SolidColorBrush x:Key="Over" Color="{ThemeResource OverColor}" />
+    <SolidColorBrush x:Key="OnOver" Color="{ThemeResource OnOverColor}" />
+    <SolidColorBrush x:Key="OverLine" Color="{ThemeResource OverLineColor}" />
     <SolidColorBrush x:Key="Clear" Color="Transparent" />
 
     <!-- Les contrôles de Windows, à nos couleurs. Le cadre d'un champ est dessiné par Field. -->
@@ -399,6 +412,21 @@
                 </DataTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+    <Style x:Key="OverLink" TargetType="Button" BasedOn="{StaticResource LinkButton}">
+        <Setter Property="Foreground" Value="{ThemeResource OnOver}" />
+        <Setter Property="FocusVisualPrimaryBrush" Value="{ThemeResource OnOver}" />
+        <Setter Property="FocusVisualSecondaryBrush" Value="{ThemeResource Over}" />
+    </Style>
+    <!-- Posé sur une image. -->
+    <Style x:Key="OverButton" TargetType="Button" BasedOn="{StaticResource BareButton}">
+        <Setter Property="Background" Value="{ThemeResource Over}" />
+        <Setter Property="Foreground" Value="{ThemeResource OnOver}" />
+        <Setter Property="Padding" Value="12,6,12,7" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="FocusVisualPrimaryBrush" Value="{ThemeResource OnOver}" />
+        <Setter Property="FocusVisualSecondaryBrush" Value="{ThemeResource Over}" />
+        <Setter Property="FocusVisualMargin" Value="-3" />
     </Style>
     <Style x:Key="BackButton" TargetType="Button" BasedOn="{StaticResource BareButton}">
         <!-- Le trait s'aligne sur le texte de la page, pas le bord du bouton. -->

@@ -1,0 +1,103 @@
+<UserControl
+    x:Class="Messagerie.Parts.FileView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    IsTabStop="False">
+    <StackPanel>
+        <!-- À sa taille finale avant même d'arriver : rien ne bouge ensuite. -->
+        <Grid x:Name="Frame" HorizontalAlignment="Left" Background="{ThemeResource Gum}">
+            <Button
+                x:Name="Opening"
+                Padding="0"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
+                VerticalContentAlignment="Stretch"
+                FocusVisualMargin="1"
+                Style="{StaticResource BareButton}">
+                <Grid>
+                    <Image
+                        x:Name="Blur"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        AutomationProperties.AccessibilityView="Raw"
+                        Stretch="UniformToFill" />
+                    <Image
+                        x:Name="Photo"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        AutomationProperties.AccessibilityView="Raw"
+                        Stretch="UniformToFill" />
+                    <Border
+                        x:Name="Round"
+                        Width="48"
+                        Height="48"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Background="{ThemeResource Over}"
+                        CornerRadius="24">
+                        <parts:Sign x:Name="Told" Ink="{ThemeResource OnOver}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <Border
+                        x:Name="Pill"
+                        Margin="6"
+                        Padding="8,1,8,2"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Bottom"
+                        Background="{ThemeResource Over}"
+                        CornerRadius="4">
+                        <TextBlock x:Name="Weight" Foreground="{ThemeResource OnOver}" Style="{StaticResource Small}" />
+                    </Border>
+                </Grid>
+            </Button>
+            <Button
+                x:Name="Stopping"
+                Margin="6"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                Click="{x:Bind Stop}"
+                Content="{x:Bind w:Words.Cancel}"
+                Style="{StaticResource OverButton}" />
+        </Grid>
+        <TextBlock x:Name="Trouble" Margin="11,6,11,4" />
+        <Button
+            x:Name="Again"
+            Margin="11,0,11,6"
+            Click="{x:Bind Retry}"
+            Content="{x:Bind w:Words.Retry}"
+            Style="{StaticResource LinkButton}" />
+        <Button
+            x:Name="Card"
+            Padding="11,8,11,8"
+            HorizontalContentAlignment="Left"
+            Click="{x:Bind Save}"
+            FocusVisualMargin="1"
+            Style="{StaticResource BareButton}">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <parts:Sign x:Name="Leaf" Kind="File" />
+                <StackPanel Grid.Column="1">
+                    <TextBlock
+                        x:Name="Named"
+                        MaxLines="3"
+                        Style="{StaticResource Strong}"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="Wrap" />
+                    <TextBlock x:Name="Detail" Style="{StaticResource Small}" />
+                </StackPanel>
+            </Grid>
+        </Button>
+        <Button
+            x:Name="Halting"
+            Margin="11,0,11,4"
+            Click="{x:Bind Stop}"
+            Content="{x:Bind w:Words.Cancel}"
+            Style="{StaticResource LinkButton}" />
+        <TextBlock x:Name="Saved" Margin="11,4,11,6" Style="{StaticResource Small}" />
+    </StackPanel>
+</UserControl>

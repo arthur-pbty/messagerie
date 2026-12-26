@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Compile et essaie l'app sur la machine Windows, pilotée par SSH.
 #   run.sh app            compile l'app et ses essais à l'écran
+#   run.sh engine         les essais du moteur sur ce disque ; voir make windows-engine-test
 #   run.sh core           les essais de la logique, sous Windows
 #   run.sh screens        les essais à l'écran ; leurs images vont dans target/windows/pictures
 #   run.sh release        construit la version finale et vérifie qu'elle s'ouvre
@@ -28,7 +29,7 @@ send() {
 	powershell 'Get-Process | Where-Object Path -like C:\messagerie\target\* | Stop-Process -Force
 New-Item -ItemType Directory -Force C:\messagerie\target\windows\engine | Out-Null
 if (Test-Path C:\messagerie\windows) { Remove-Item -Recurse -Force C:\messagerie\windows }'
-	tar -cz windows target/windows/engine/messagerie.cs target/windows/engine/messagerie_app.dll |
+	tar -cz windows android/app/src/androidTest/assets target/windows/engine/messagerie.cs target/windows/engine/messagerie_app.dll |
 		"${link[@]}" "$machine" 'tar -xzf - -C C:\messagerie'
 }
 
@@ -83,6 +84,11 @@ app)
 	build App
 	build Screens
 	;;
+engine)
+	"${link[@]}" "$machine" 'New-Item -ItemType Directory -Force C:\messagerie\target\windows | Out-Null'
+	tar -cz -C target/windows engine-tests.exe | "${link[@]}" "$machine" 'tar -xzf - -C C:\messagerie\target\windows'
+	powershell "C:\messagerie\target\windows\engine-tests.exe ${*:2}; exit \$LASTEXITCODE"
+	;;
 core)
 	send
 	build Tests
@@ -127,7 +133,7 @@ sh)
 	powershell "$2"
 	;;
 *)
-	sed -n '2,8s/^# \?//p' windows/run.sh
+	sed -n '2,9s/^# \?//p' windows/run.sh
 	exit 2
 	;;
 esac

@@ -19,6 +19,10 @@ public sealed partial class App : Application
         InitializeComponent();
         // Theme.xaml suit déjà les couleurs du contraste élevé : rien à ajouter derrière les textes.
         HighContrastAdjustment = ApplicationHighContrastAdjustment.None;
+#if DEBUG
+        // Le journal de Windows ne dit pas pourquoi l'app s'est arrêtée : les essais lisent ce fichier.
+        UnhandledException += (_, broken) => File.WriteAllText(Path.Combine(Place.Data, "arret.txt"), $"{broken.Message}\n{broken.Exception}");
+#endif
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)

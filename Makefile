@@ -8,7 +8,10 @@ BINDGEN_CS := v0.12.1+v0.32.2
 export ANDROID_HOME ?= $(HOME)/Android/Sdk
 export ANDROID_NDK_HOME ?= $(ANDROID_HOME)/ndk/30.0.16248370
 
-.PHONY: android android-engine android-publish android-test build dev help relay setup test wasm windows-engine windows-test
+XWIN = PATH="$(CURDIR)/target/windows/llvm:$(CURDIR)/.tools/bin:$$PATH" XWIN_ARCH=x86_64 AWS_LC_SYS_PREBUILT_NASM=1 \
+	CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static" cargo xwin
+
+.PHONY: android android-engine android-publish android-test build dev help relay setup test wasm windows-engine windows-engine-test windows-test
 
 help: ## Affiche cette aide
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -78,17 +81,22 @@ windows-engine: .tools/cargo-xwin-$(CARGO_XWIN) .tools/uniffi-bindgen-cs-$(BINDG
 	mkdir -p target/windows/llvm target/windows/engine
 	ln -sf $(LLVM)/clang target/windows/llvm/clang-cl
 	for tool in lld-link llvm-lib llvm-rc llvm-ar; do ln -sf $(LLVM)/$$tool target/windows/llvm/; done
-	PATH="$(CURDIR)/target/windows/llvm:$(CURDIR)/.tools/bin:$$PATH" XWIN_ARCH=x86_64 AWS_LC_SYS_PREBUILT_NASM=1 \
-		CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static" \
-		cargo xwin build --target x86_64-pc-windows-msvc --package messagerie-app --profile $(PROFILE)
+	$(XWIN) build --target x86_64-pc-windows-msvc --package messagerie-app --profile $(PROFILE)
 	# Un Windows neuf n'a pas les bibliothèques de Visual C++ : le moteur doit s'en passer.
 	! $(LLVM)/llvm-objdump --private-headers target/x86_64-pc-windows-msvc/$(PROFILE:dev=debug)/messagerie_app.dll | grep -i vcruntime
 	cp target/x86_64-pc-windows-msvc/$(PROFILE:dev=debug)/messagerie_app.dll target/windows/engine/
 	.tools/bin/uniffi-bindgen-cs --library --no-format --config crates/app/uniffi.toml \
 		--out-dir target/windows/engine target/windows/engine/messagerie_app.dll
 
+# Ses essais sans serveur : le disque de Windows n'obéit pas aux mêmes règles.
+windows-engine-test: windows-engine
+	$(XWIN) test --no-run --target x86_64-pc-windows-msvc --package messagerie-app --lib --message-format=json | \
+		jq -r 'select(.executable != null) | .executable' | xargs -I{} cp {} target/windows/engine-tests.exe
+	windows/run.sh engine
+
 windows-test: windows-engine ## Vérifie l'app Windows : ici, puis sur la machine Windows, qui doit être allumée
 	windows/core.sh
+	$(MAKE) windows-engine-test
 	windows/run.sh core
 	windows/run.sh screens
 
