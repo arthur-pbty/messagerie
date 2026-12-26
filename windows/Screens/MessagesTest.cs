@@ -45,11 +45,15 @@ public class MessagesTest
         using var friend = new Computer();
         using var desk = await Talk.With(friend);
         desk.Write(Words.Write, "Je voulais te dire");
+        desk.Until("le texte écrit", () => desk.Field(Words.Write).Text == "Je voulais te dire" ? desk : null);
         desk.Close();
         desk.Open();
         desk.See(Words.Conversations);
         desk.Until("la discussion", () => desk.Lines().FirstOrDefault()).Click();
         desk.Until("le texte gardé", () => desk.Field(Words.Write).Text == "Je voulais te dire" ? desk : null);
+        // On reprend là où on en était, pas au début.
+        desk.Write(Words.Write, " bonjour");
+        desk.Until("la suite", () => desk.Field(Words.Write).Text == "Je voulais te dire bonjour" ? desk : null);
     }
 
     /// <summary>Réduite, elle reçoit et envoie toujours.</summary>
@@ -185,7 +189,9 @@ public class MessagesTest
         desk.See(Words.Add);
         desk.Picture("liste-etroite");
         desk.Inside();
-        desk.Lines()[0].Click();
+        // En grandes lettres, la question prend toute la place avant la liste.
+        desk.Click(Words.NotifyLater);
+        desk.Until("la discussion", () => desk.Lines() is [{ IsOffscreen: false } first, ..] ? first : null).Click();
         desk.Click(Words.Card);
         desk.See(Words.FriendCode);
         // On la lit du début, même si son premier champ est plus bas.

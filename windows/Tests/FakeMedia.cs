@@ -15,6 +15,8 @@ internal sealed class FakeMedia(Calling calls) : ICallMedia
 
     public int Closed { get; private set; }
 
+    public bool Open { get; private set; }
+
     /// <summary>Tout marche.</summary>
     public static string? Willing(JsonElement order) => order.GetProperty("do").GetString() switch
     {
@@ -27,10 +29,22 @@ internal sealed class FakeMedia(Calling calls) : ICallMedia
     public void Tell(string order)
     {
         Orders.Add(order);
+        Open = true;
         var context = SynchronizationContext.Current!;
-        if (Missing) context.Post(_ => calls.Broken(), null);
+        if (Missing) context.Post(_ => Break(), null);
         else if (Answers(JsonDocument.Parse(order).RootElement) is { } answer) context.Post(_ => calls.Heard(answer), null);
     }
 
-    public void Close() => Closed++;
+    /// <summary>Elle s'arrête d'un coup.</summary>
+    public void Break()
+    {
+        Open = false;
+        calls.Broken();
+    }
+
+    public void Close()
+    {
+        Closed++;
+        Open = false;
+    }
 }

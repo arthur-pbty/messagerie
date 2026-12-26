@@ -7,7 +7,7 @@ namespace Messagerie.Tests;
 /// <summary>Deux amis, chacun devant son ordinateur. Un serveur accepte peu de comptes de la même adresse.</summary>
 public sealed class Pair : IAsyncLifetime
 {
-    private static readonly string Server = Environment.GetEnvironmentVariable("MESSAGERIE_SERVER_FOR_CALLS") ?? Computer.Server;
+    internal static readonly string Server = Environment.GetEnvironmentVariable("MESSAGERIE_SERVER_FOR_CALLS") ?? Computer.Server;
 
     internal Computer Lea { get; } = new(Server);
 
@@ -53,12 +53,13 @@ public sealed class CallingTest : IClassFixture<Pair>, IDisposable
 
     public void Dispose()
     {
-        foreach (var one in new[] { lea, tom })
+        foreach (var (one, media) in new[] { (lea, hers), (tom, his) })
         {
             one.Do(session => session.Calls.HangUp());
             one.Until("la ligne libre", session => session.Calls.Now is null or { Stage: Stage.Over });
             one.Do(session => session.Calls.Dismiss());
-            one.Until("plus rien", session => session.Calls.Now == null);
+            // Sinon l'essai suivant la verrait se fermer.
+            one.Until("sa page fermée", _ => !media.Open);
         }
     }
 
@@ -199,7 +200,7 @@ public sealed class CallingTest : IClassFixture<Pair>, IDisposable
         hers.Missing = false;
         Talk();
         // Elle s'arrête en pleine conversation : l'ami n'attend pas.
-        lea.Do(session => session.Calls.Broken());
+        lea.Do(_ => hers.Break());
         Stands(lea, Stage.Over);
         Stands(tom, Stage.Over);
     }
@@ -212,7 +213,7 @@ public sealed class CallingTest : IClassFixture<Pair>, IDisposable
         lea.Do(session => session.Calls.Start(id, true));
         lea.Until("la demande", _ => hers.Orders.Count == 1);
         hers.Answers = FakeMedia.Willing;
-        lea.Do(session => session.Calls.Broken());
+        lea.Do(_ => hers.Break());
         Stands(lea, Stage.Over);
         Assert.Equal((Reason.Failed, null), lea.Get(session => (session.Calls.Now!.Reason, session.Calls.Now.Problem)));
         Assert.Single(lea.Get(_ => hers.Orders.ToArray()));

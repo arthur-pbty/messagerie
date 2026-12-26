@@ -48,8 +48,10 @@ public sealed partial class ComposerView : UserControl
     {
         (id, discussion, writing) = (conversation, open, session.Draft(conversation));
         composer = new(session, open, conversation);
-        Entry.Text = writing.Text;
+        Fill(writing.Text);
         writing.PropertyChanged += Changed;
+        // La fenêtre se ferme peut-être.
+        App.Window.WatchedChanged += Note;
         discussion.PropertyChanged += Found;
         Show();
         discussion.Answers(writing.ReplyTo);
@@ -62,6 +64,7 @@ public sealed partial class ComposerView : UserControl
         Put();
         gone = true;
         writing.PropertyChanged -= Changed;
+        App.Window.WatchedChanged -= Note;
         discussion.PropertyChanged -= Found;
         Chosen.Show([], false);
     }

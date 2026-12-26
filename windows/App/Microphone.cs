@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 
 namespace Messagerie;
 
@@ -22,6 +23,9 @@ internal sealed unsafe partial class Microphone : IDisposable
     /// <summary>Ce que Windows garde si on tarde à lire, en dixièmes de microseconde.</summary>
     private const long Room = 5_000_000;
     private const uint Silent = 2;
+    private const string Devices = "A95664D2-9614-4F35-A746-DE8DB63617E6";
+    private const string Client = "1CB9AD4C-DBFA-4C32-B178-C2F568A703B2";
+    private const string Capture = "C8ADBD64-E71E-48A0-A4DE-185C395CD317";
     private readonly IAudioClient client;
     private readonly IAudioCaptureClient capture;
 
@@ -29,18 +33,14 @@ internal sealed unsafe partial class Microphone : IDisposable
     /// <param name="rate">Mesures par seconde, sur une seule voie.</param>
     public Microphone(int rate)
     {
-        var all = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+        Marshal.ThrowExceptionForHR(CoCreateInstance(new("BCDE0395-E52F-467C-8E3D-C4579291692E"), 0, 23, new(Devices), out var all));
         // Celui des conversations : un casque, s'il y en a un.
         Marshal.ThrowExceptionForHR(all.GetDefaultAudioEndpoint(flow: 1, role: 2, out var device));
-        var kind = typeof(IAudioClient).GUID;
-        Marshal.ThrowExceptionForHR(device.Activate(ref kind, 23, 0, out var made));
-        client = (IAudioClient)made;
+        Marshal.ThrowExceptionForHR(device.Activate(new(Client), 23, 0, out client));
         // Des nombres à virgule, de -1 à 1.
         var format = new Format { Tag = 3, Channels = 1, Rate = (uint)rate, Bytes = (uint)rate * 4, Block = 4, Bits = 32 };
-        Marshal.ThrowExceptionForHR(client.Initialize(0, Converted, Room, 0, ref format, 0));
-        kind = typeof(IAudioCaptureClient).GUID;
-        Marshal.ThrowExceptionForHR(client.GetService(ref kind, out var service));
-        capture = (IAudioCaptureClient)service;
+        Marshal.ThrowExceptionForHR(client.Initialize(0, Converted, Room, 0, format, 0));
+        Marshal.ThrowExceptionForHR(client.GetService(new(Capture), out capture));
         Marshal.ThrowExceptionForHR(client.Start());
     }
 
@@ -49,7 +49,8 @@ internal sealed unsafe partial class Microphone : IDisposable
     {
         while (true)
         {
-            var result = capture.GetBuffer(out var first, out var count, out var about, out _, out _);
+            float* first;
+            var result = capture.GetBuffer(&first, out var count, out var about, out _, out _);
             Marshal.ThrowExceptionForHR(result);
             // Rien de neuf.
             if (result != 0) return true;
@@ -63,24 +64,24 @@ internal sealed unsafe partial class Microphone : IDisposable
     public void Dispose()
     {
         client.Stop();
-        Marshal.FinalReleaseComObject(capture);
-        Marshal.FinalReleaseComObject(client);
+        ((ComObject)(object)capture).FinalRelease();
+        ((ComObject)(object)client).FinalRelease();
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 2)]
-    private struct Format
+    internal struct Format
     {
         public ushort Tag, Channels;
         public uint Rate, Bytes;
         public ushort Block, Bits, Extra;
     }
 
-    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-    private class MMDeviceEnumerator;
+    [LibraryImport("ole32.dll")]
+    private static partial int CoCreateInstance(in Guid made, nint outer, int context, in Guid kind, out IMMDeviceEnumerator all);
 
     // Les fonctions dont on ne se sert pas gardent la place des autres.
-    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMMDeviceEnumerator
+    [GeneratedComInterface, Guid(Devices)]
+    internal partial interface IMMDeviceEnumerator
     {
         void Unused();
 
@@ -88,18 +89,18 @@ internal sealed unsafe partial class Microphone : IDisposable
         int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
     }
 
-    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMMDevice
+    [GeneratedComInterface, Guid("D666063F-1587-4E43-81F1-B948E807363F")]
+    internal partial interface IMMDevice
     {
         [PreserveSig]
-        int Activate(ref Guid kind, int context, nint settings, [MarshalAs(UnmanagedType.IUnknown)] out object made);
+        int Activate(in Guid kind, int context, nint settings, [MarshalUsing(typeof(UniqueComInterfaceMarshaller<IAudioClient>))] out IAudioClient made);
     }
 
-    [ComImport, Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IAudioClient
+    [GeneratedComInterface, Guid(Client)]
+    internal partial interface IAudioClient
     {
         [PreserveSig]
-        int Initialize(int mode, uint flags, long room, long period, ref Format format, nint session);
+        int Initialize(int mode, uint flags, long room, long period, in Format format, nint session);
 
         void Unused1();
 
@@ -124,14 +125,14 @@ internal sealed unsafe partial class Microphone : IDisposable
         void Unused8();
 
         [PreserveSig]
-        int GetService(ref Guid kind, [MarshalAs(UnmanagedType.IUnknown)] out object service);
+        int GetService(in Guid kind, [MarshalUsing(typeof(UniqueComInterfaceMarshaller<IAudioCaptureClient>))] out IAudioCaptureClient service);
     }
 
-    [ComImport, Guid("C8ADBD64-E71E-48A0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IAudioCaptureClient
+    [GeneratedComInterface, Guid(Capture)]
+    internal partial interface IAudioCaptureClient
     {
         [PreserveSig]
-        int GetBuffer(out float* first, out uint count, out uint about, out ulong position, out ulong time);
+        int GetBuffer(float** first, out uint count, out uint about, out ulong position, out ulong time);
 
         [PreserveSig]
         int ReleaseBuffer(uint count);

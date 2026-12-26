@@ -45,7 +45,8 @@ public sealed partial class AddFriendPage : UserControl, IEntered, IDisposable
             known ??= [.. session.Conversations.Where(one => one.AreFriends()).Select(one => one.Id)];
             until = DateTime.UtcNow.AddSeconds(made.ExpiresIn);
             var link = $"{session.Server}/#ami/{made.Secret}";
-            Link.Text = Copying.Copied = Squares.Link = link;
+            Link.Text = Copying.Copied = link;
+            Code.Squares = MessagerieMethods.Qr(link);
             Show(Ready);
             Count();
             second.Start();

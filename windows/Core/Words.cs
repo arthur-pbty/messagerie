@@ -72,6 +72,18 @@ public static class Words
     public static string LoginBusy => "Connexion…";
     public static string LoginForgotten => "Mot de passe oublié\u00A0?";
 
+    // Se connecter en montrant un QR code à son téléphone.
+    public static string ArrivalOpen => "Me connecter avec un QR code";
+    public static string ArrivalTitle => "Te connecter avec un QR code";
+    public static string ArrivalFirst => "1. Ouvre Messagerie sur ton téléphone Android déjà connecté.";
+    public static string ArrivalSecond => "2. Dans «\u00A0Mon compte\u00A0», touche «\u00A0Connecter un appareil\u00A0».";
+    public static string ArrivalThird => "3. Vise ce code avec sa caméra.";
+    public static string ArrivalBusy => "Création du code…";
+    public static string ArrivalQr => "QR code de cet ordinateur";
+    public static string ArrivalExpired => "Ce code a expiré.";
+    public static string ArrivalAgain => "Montrer un nouveau code";
+
+
     public static string RecoverTitleForgotten => "Choisir un nouveau mot de passe";
     public static string RecoverTitleChange => "Changer de mot de passe";
     public static string RecoverIntro => "Il te faut le code de secours noté à la création du compte. Il restera valable après. Tes autres appareils seront déconnectés.";
@@ -135,6 +147,8 @@ public static class Words
 
     /// <summary>« Léa : Salut »</summary>
     public static string Said(string who, string what) => $"{who}\u00A0: {what}";
+
+    public static string NewMessage => "Nouveau message";
 
     public static string Unread(uint count) => count < 2 ? $"{count} message non lu" : $"{count} messages non lus";
 
@@ -210,6 +224,18 @@ public static class Words
         $"Les prochains messages disparaîtront pour vous deux\u00A0: les tiens après ce temps, ceux de {name} quand tu les auras lus depuis ce temps. {name} peut aussi changer ce réglage.";
 
     public static string Vanishing(string duration) => $"Messages effacés {duration} après lecture";
+
+    public static string Notify => "Notifications";
+    public static string NotifyOffer => "Être prévenu quand un ami t'écrit ou t'appelle, même si la fenêtre est fermée\u00A0?";
+    public static string NotifyHint => "Même si la fenêtre est fermée\u00A0: l'app s'ouvre avec Windows et reste à côté de l'heure. Une notification dit qui t'écrit, jamais quoi.";
+    public static string NotifyOn => "Cet ordinateur te prévient des messages et des appels, même si la fenêtre est fermée. L'app reste alors à côté de l'heure\u00A0: un clic droit sur son icône permet de la quitter.";
+    public static string NotifyBlocked => "Windows bloque les notifications de l'app. Pour en recevoir, autorise-les dans ses réglages.";
+    public static string NotifyTurnOn => "Me prévenir sur cet ordinateur";
+    public static string NotifyLater => "Plus tard";
+    public static string NotifyTurnOff => "Ne plus me prévenir";
+    public static string NotifySettings => "Ouvrir les réglages";
+    public static string Open => "Ouvrir";
+    public static string Quit => "Quitter";
 
     public static string Privacy => "Confidentialité";
     public static string Presence => "Montrer quand je lis et quand j'écris";
@@ -466,6 +492,21 @@ public static class Words
         CallProblem.MicroBusy => "Le micro ne répond pas. Branche-le, ou ferme l'app qui l'utilise, puis réessaie.",
         _ => "L'app n'a pas accès à la caméra\u00A0: l'appel continue sans elle. Autorise-la dans les paramètres de Windows, ou ferme l'app qui l'utilise.",
     };
+
+    public static string UpdateOffer => "Une nouvelle version de l'app est prête.";
+    public static string UpdateTake => "Mettre à jour";
+    public static string UpdateFetching => "Téléchargement de la nouvelle version…";
+    public static string UpdateInstalling => "L'app va se fermer, puis se rouvrir.";
+
+    public static string UpdateFailed(string code) => code switch
+    {
+        "invalid_file" => "La nouvelle version est arrivée abîmée. Réessaie dans quelques minutes.",
+        "blocked" => "Windows n'a pas voulu ouvrir la nouvelle version. Ton antivirus la bloque peut-être.",
+        _ => Error(code),
+    };
+
+    public static string CallNeedsWebView => "Il manque à Windows un composant gratuit de Microsoft, WebView2. Installe-le, puis rappelle.";
+    public static string CallGetWebView => "Télécharger WebView2 chez Microsoft";
 
     /// <summary>« 1 heure », « 3 heures ». « mois » ne change pas.</summary>
     internal static string Count(long count, string word, char space = ' ') =>

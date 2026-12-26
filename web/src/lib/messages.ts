@@ -24,14 +24,24 @@ export const text = {
     login: "J'ai déjà un compte",
   },
 
-  android: {
-    title: "L'app pour ton téléphone",
+  apps: {
     why: "Elle sonne quand on t'appelle, même fermée.",
     download: "Télécharger l'app",
-    steps: [
-      'Ouvre le fichier téléchargé.',
-      "Android demande si ton navigateur a le droit d'installer des apps : accepte.",
-    ],
+    android: {
+      title: "L'app pour ton téléphone",
+      steps: [
+        'Ouvre le fichier téléchargé.',
+        "Android demande si ton navigateur a le droit d'installer des apps : accepte.",
+      ],
+    },
+    windows: {
+      title: "L'app pour ton ordinateur",
+      steps: [
+        "Ton navigateur ne connaît pas encore cette app et peut la retenir. Dans Edge : passe la souris sur le fichier, clique sur « … », « Conserver », « Afficher plus », puis « Conserver quand même ».",
+        'Ouvre le fichier téléchargé.',
+        "Windows peut l'arrêter aussi : clique sur « Informations complémentaires », puis sur « Exécuter quand même ».",
+      ],
+    },
     again: (name: string) => `Ouvre de nouveau le lien de ${name}, il dure 10 minutes.`,
   },
 

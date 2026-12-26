@@ -38,6 +38,11 @@
                 <parts:Late x:Name="Offline">
                     <TextBlock Style="{StaticResource Soft}" Text="{x:Bind w:Words.Offline}" />
                 </parts:Late>
+                <parts:AlertsChoice
+                    x:Name="Offer"
+                    Margin="0,8,0,12"
+                    Offer="True"
+                    Visibility="Collapsed" />
                 <TextBlock x:Name="Nobody" Margin="0,8,0,0" Text="{x:Bind w:Words.ConversationsEmpty}" Visibility="Collapsed" />
                 <parts:Late x:Name="Searching">
                     <TextBlock Margin="0,8,0,0" Text="{x:Bind w:Words.ConversationsLoading}" />

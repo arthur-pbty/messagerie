@@ -658,6 +658,30 @@ test('hanging up while the browser asks for the microphone tells the friend', as
   expect(open()).toBe(0);
 });
 
+test('hanging up before our answer leaves tells the friend', async () => {
+  // La personne raccroche, ou la liaison ne se prépare pas.
+  for (const fails of [false, true]) {
+    const world = new World();
+    const [lea, zoe, tablet] = [world.phone('lea'), world.phone('zoe'), world.phone('zoe', 'b')];
+    await lea.calls.start(ID, false);
+    await settle();
+    let [resolve, reject] = [(_: string) => {}, (_: Error) => {}];
+    const prepared = new Promise<string>((...both) => ([resolve, reject] = both));
+    vi.spyOn(FakePeer.prototype, 'answer').mockReturnValueOnce(prepared);
+    void zoe.call!.answer(false);
+    await settle();
+    if (fails) reject(new Error('liaison refusée'));
+    else zoe.call!.hangUp();
+    await settle();
+    expect(zoe.said).toEqual(['decline']);
+    expect([lea.stage, lea.call!.reason, tablet.call]).toEqual(['over', 'declined', null]);
+    resolve('trop tard');
+    await settle();
+    expect(zoe.said).toEqual(['decline']);
+    expect(open()).toBe(0);
+  }
+});
+
 test("a friend's call rings if ours fails before it rings", async () => {
   for (const how of ['refused', 'hung up'] as const) {
     const world = new World();

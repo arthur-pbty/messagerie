@@ -928,6 +928,31 @@ fn hanging_up_while_android_asks_for_the_microphone_tells_the_friend() {
 }
 
 #[test]
+fn hanging_up_before_our_answer_leaves_tells_the_friend() {
+    // La personne raccroche, ou la liaison ne se prépare pas.
+    for fails in [false, true] {
+        let mut world = World::new(&["lea", "zoe", "zoe"]);
+        let call = world.start(LEA, "zoe", false);
+        world.settle();
+        world.answer(ZOE, false);
+        let ask = world.queue.iter().position(|(_, phone, _)| *phone == ZOE).unwrap();
+        let (_, _, opened) = world.queue.remove(ask).unwrap();
+        world.on(ZOE, opened);
+        world.queue.clear();
+        if fails {
+            world.on(ZOE, Event::Described { call, sdp: None });
+        } else {
+            world.hang_up(ZOE);
+        }
+        world.settle();
+        assert_eq!(world.phones[ZOE].said, ["decline"]);
+        assert_eq!(world.ending(LEA), (Stage::Over, Some(Reason::Declined)));
+        assert_eq!(world.now(2), None);
+        assert_eq!(world.open(), 0);
+    }
+}
+
+#[test]
 fn a_friends_call_rings_if_ours_fails_before_it_rings() {
     for refused in [true, false] {
         let mut world = World::new(&["lea", "zoe"]);

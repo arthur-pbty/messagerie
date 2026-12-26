@@ -4,8 +4,11 @@
 #   run.sh engine         les essais du moteur sur ce disque ; voir make windows-engine-test
 #   run.sh core           les essais de la logique, sous Windows
 #   run.sh screens        les essais à l'écran ; leurs images vont dans target/windows/pictures
+#                         avec TRIMMED=1, sur l'app allégée comme la version finale
 #   run.sh site           l'app et le site, dans Chrome sur cet ordinateur, qui s'appellent
-#   run.sh release        construit la version finale et vérifie qu'elle s'ouvre
+#   run.sh package        construit la version finale et son installateur, dans target/windows
+#   run.sh release        la même, puis l'essaie : elle s'installe, se met à jour et se désinstalle
+#   run.sh setup          refait l'installateur seul, avec l'app finale déjà construite, et l'essaie
 #   run.sh sh 'commande'  une commande PowerShell
 # Pour l'allumer : ssh root@pve0 qm start 210
 set -euo pipefail
@@ -33,7 +36,7 @@ foreach ($old in "windows", "target\windows\call") { if (Test-Path C:\messagerie
 	# Un fichier modifié pendant une construction y paraîtrait déjà compilé.
 	[ ! -e target/windows/sent ] || find windows -type f -newer target/windows/sent -exec touch {} +
 	touch target/windows/sent
-	tar -cz windows android/app/src/androidTest/assets target/windows/engine/messagerie.cs target/windows/engine/messagerie_app.dll target/windows/call |
+	tar -cz windows android/app/src/androidTest/assets target/windows/engine/messagerie.cs target/windows/engine/messagerie_app.dll target/windows/call target/windows/messagerie-setup.exe |
 		"${link[@]}" "$machine" 'tar -xzf - -C C:\messagerie'
 }
 
@@ -105,7 +108,13 @@ C:\messagerie\target\windows\bin\Tests\Debug\net10.0\Tests.exe ${*:2}; exit \$LA
 	;;
 screens)
 	send
-	build App
+	app='Debug\net10.0-windows10.0.26100.0\win-x64'
+	if [ -n "${TRIMMED:-}" ]; then
+		powershell 'Set-Location C:\messagerie\windows; dotnet publish App -c Debug --verbosity quiet --nologo; exit $LASTEXITCODE'
+		app+='\publish'
+	else
+		build App
+	fi
 	build Screens
 	run='$root\bin\Screens\Debug\net10.0-windows\Screens.exe'
 	ports=($port)
@@ -120,7 +129,7 @@ screens)
 		done
 	fi
 	serve "${ports[@]}"
-	watch 'Debug\net10.0-windows10.0.26100.0\win-x64' "$parts"
+	watch "$app" "$parts"
 	;;
 site)
 	send
@@ -137,24 +146,37 @@ half)
 	watch 'Debug\net10.0-windows10.0.26100.0\win-x64' "@set MESSAGERIE_LINK=$4
 @\$root\bin\Screens\Debug\net10.0-windows\Screens.exe -method *.SiteTest.$2 >> \$root\screens.txt 2>&1 || set failed=1"
 	;;
-release)
+package | release | setup)
 	send
-	build Screens
-	powershell 'Set-Location C:\messagerie\windows
+	# Le nombre de changements enregistrés, comme pour Android.
+	version=$(git rev-list --count HEAD)
+	final='Release\net10.0-windows10.0.26100.0\win-x64\publish'
+	[ "$1" = setup ] || powershell "Set-Location C:\messagerie\windows
 Remove-Item C:\messagerie\target\windows\bin\App\Release -Recurse -Force -ErrorAction SilentlyContinue
-dotnet publish App -c Release --verbosity quiet --nologo; if ($LASTEXITCODE) { exit $LASTEXITCODE }
-$files = Get-ChildItem C:\messagerie\target\windows\bin\App\Release\net10.0-windows10.0.26100.0\win-x64\publish -Recurse -File
-"{0} fichiers, {1:N0} Mo" -f $files.Count, (($files | Measure-Object Length -Sum).Sum / 1MB)
-# Elle ne connaît que le vrai serveur, que cette machine ne doit pas pouvoir joindre.
-if ((Resolve-DnsName messagerie.arthurp.fr).IPAddress -notcontains "127.0.0.1") { throw "messagerie.arthurp.fr doit mener ici, dans le fichier hosts" }'
-	watch 'Release\net10.0-windows10.0.26100.0\win-x64\publish' \
-		"@\$root\bin\Screens\Debug\net10.0-windows\Screens.exe -method *OpensOnTheWelcome >> \$root\screens.txt 2>&1 || set failed=1"
+dotnet publish App -c Release -p:Version=1.0.$version --verbosity quiet --nologo; exit \$LASTEXITCODE"
+	if [ "$1" != setup ]; then
+		rm -rf target/windows/app
+		mkdir -p target/windows/app
+		"${link[@]}" "$machine" "tar -cf - -C C:\messagerie\target\windows\bin\App\\$final ." | tar -xf - -C target/windows/app
+	fi
+	cargo run --quiet --release --package messagerie-setup --bin messagerie-pack -- \
+		target/windows/messagerie-setup.exe target/windows/app "$version" target/windows/Messagerie-installer.exe
+	echo "Version $version : $(du -sm target/windows/app | cut -f1) Mo installée, $(du -m target/windows/Messagerie-installer.exe | cut -f1) Mo à télécharger"
+	[ "$1" != package ] || exit 0
+	build Screens
+	tar -cf - -C target/windows Messagerie-installer.exe | "${link[@]}" "$machine" 'tar -xf - -C C:\messagerie\target\windows'
+	# Elle ne connaît que le vrai serveur, que cette machine ne doit pas pouvoir joindre.
+	powershell 'if ((Resolve-DnsName messagerie.arthurp.fr).IPAddress -notcontains "127.0.0.1") { throw "messagerie.arthurp.fr doit mener ici, dans le fichier hosts" }'
+	run='$root\bin\Screens\Debug\net10.0-windows\Screens.exe'
+	watch "$final" "@set MESSAGERIE_INSTALLER=\$root\Messagerie-installer.exe
+@$run -method *OpensOnTheWelcome >> \$root\screens.txt 2>&1 || set failed=1
+@$run -class *.SetupTest ${*:2} >> \$root\screens.txt 2>&1 || set failed=1"
 	;;
 sh)
 	powershell "$2"
 	;;
 *)
-	sed -n '2,10s/^# \?//p' windows/run.sh
+	sed -n '2,12s/^# \?//p' windows/run.sh
 	exit 2
 	;;
 esac

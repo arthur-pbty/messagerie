@@ -9,7 +9,9 @@ internal sealed class Wire : IDisposable
 {
     private static readonly Uri Real = new(Computer.Server);
     private readonly TcpListener listener = new(IPAddress.Loopback, 0);
+    private readonly List<TcpClient> carried = [];
     private volatile bool frozen;
+    private bool cut;
 
     public Wire()
     {
@@ -25,9 +27,37 @@ internal sealed class Wire : IDisposable
         set => frozen = value;
     }
 
+    /// <summary>Plus de réseau : tout se coupe, et rien ne passe.</summary>
+    public bool Cut
+    {
+        set
+        {
+            lock (carried)
+            {
+                cut = value;
+                if (!cut) return;
+                foreach (var one in carried) one.Dispose();
+                carried.Clear();
+            }
+        }
+    }
+
     private async Task Accept()
     {
-        while (true) _ = Carry(await listener.AcceptTcpClientAsync());
+        while (true)
+        {
+            var app = await listener.AcceptTcpClientAsync();
+            lock (carried)
+            {
+                if (cut)
+                {
+                    app.Dispose();
+                    continue;
+                }
+                carried.Add(app);
+            }
+            _ = Carry(app);
+        }
     }
 
     private async Task Carry(TcpClient app)

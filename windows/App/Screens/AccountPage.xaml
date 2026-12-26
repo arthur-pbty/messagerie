@@ -55,6 +55,10 @@
                     Style="{StaticResource SmallButton}"
                     Visibility="Collapsed" />
             </StackPanel>
+            <StackPanel x:Name="Alerting">
+                <TextBlock Style="{StaticResource SectionText}" Text="{x:Bind w:Words.Notify}" />
+                <parts:AlertsChoice Margin="0,6,0,0" />
+            </StackPanel>
             <StackPanel>
                 <TextBlock Style="{StaticResource SectionText}" Text="{x:Bind w:Words.Privacy}" />
                 <StackPanel x:Name="Settings" Visibility="Collapsed">

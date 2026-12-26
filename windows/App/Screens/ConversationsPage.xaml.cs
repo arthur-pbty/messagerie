@@ -23,6 +23,9 @@ public sealed partial class ConversationsPage : UserControl, IEntered, IDisposab
     {
         InitializeComponent();
         session.PropertyChanged += Changed;
+        App.Alerts.PropertyChanged += Changed;
+        // Le bouton touché s'en va : le clavier va à la suite.
+        Offer.Answered += Enter;
         minute = DispatcherQueue.CreateTimer();
         minute.Interval = TimeSpan.FromMinutes(1);
         minute.Tick += (_, _) => Show();
@@ -57,6 +60,7 @@ public sealed partial class ConversationsPage : UserControl, IEntered, IDisposab
     public void Dispose()
     {
         session.PropertyChanged -= Changed;
+        App.Alerts.PropertyChanged -= Changed;
         minute.Stop();
     }
 
@@ -70,7 +74,7 @@ public sealed partial class ConversationsPage : UserControl, IEntered, IDisposab
 
     private void Changed(object? sender, PropertyChangedEventArgs change)
     {
-        if (change.PropertyName is nameof(Session.Conversations) or nameof(Session.Typing) or nameof(Session.Known) or nameof(Session.Online)) Show();
+        if (change.PropertyName is nameof(Session.Conversations) or nameof(Session.Typing) or nameof(Session.Known) or nameof(Session.Online) or nameof(Alerts.State)) Show();
     }
 
     private void Show()
@@ -79,6 +83,7 @@ public sealed partial class ConversationsPage : UserControl, IEntered, IDisposab
         // Une ligne déplacée perd sa sélection.
         Current = Current;
         Offline.On = !session.Online;
+        Offer.Visibility = See.If(App.Alerts.Offered && Lines.Count > 0);
         Nobody.Visibility = See.If(session.Known && Lines.Count == 0);
         Searching.On = !session.Known && Lines.Count == 0;
     }

@@ -16,6 +16,9 @@ public abstract record Screen
 
     public sealed record Recover : Screen;
 
+    /// <summary>Attend d'être connecté depuis un téléphone.</summary>
+    public sealed record Arrival : Screen;
+
     public sealed record Invited : Screen;
 
     public sealed record Conversations : Screen;
@@ -288,8 +291,12 @@ public sealed class Session(string dir, string server, string device, Vault vaul
         Changed(nameof(Sending));
     }
 
+    /// <summary>Un fichier avance, ou la mise à jour de l'app.</summary>
+    internal event Action<string, float>? Advancing;
+
     private void Advanced(string file, float done)
     {
+        Advancing?.Invoke(file, done);
         if (done < 1) progress[file] = done;
         else progress.Remove(file);
         foreach (var one in shelves.Values.Where(one => one.File.Id == file)) one.Done = done;

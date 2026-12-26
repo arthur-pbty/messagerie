@@ -10,7 +10,7 @@ using Path = Microsoft.UI.Xaml.Shapes.Path;
 
 namespace Messagerie.Parts;
 
-/// <summary>Un lien à scanner. Toujours sombre sur blanc : certains téléphones ne lisent pas l'inverse.</summary>
+/// <summary>Un code à viser avec un téléphone. Toujours sombre sur blanc : certains téléphones ne lisent pas l'inverse.</summary>
 public sealed partial class QrCode : UserControl
 {
     private const int Side = 4;
@@ -22,19 +22,17 @@ public sealed partial class QrCode : UserControl
     {
         IsTabStop = false;
         HorizontalAlignment = HorizontalAlignment.Center;
-        AutomationProperties.SetName(this, Words.AddQr);
         AutomationProperties.SetAutomationControlType(this, AutomationControlType.Image);
     }
 
-    public string? Link
+    public string Label
     {
-        get;
-        set
-        {
-            if (field == value) return;
-            field = value;
-            Content = value == null ? null : Drawn(MessagerieMethods.Qr(value));
-        }
+        set => AutomationProperties.SetName(this, value);
+    }
+
+    public bool[][]? Squares
+    {
+        set => Content = value == null ? null : Drawn(value);
     }
 
     private static Border Drawn(bool[][] squares)

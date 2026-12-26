@@ -233,17 +233,24 @@ public sealed class VoicesTest
         using var wire = new Wire();
         using var friend = new Computer();
         using var desk = await Talk.With(friend, ["On mange ?"], wire: wire);
-        // Une réaction que le serveur tarde à prendre.
+        // Un nouveau code de secours, que le serveur tarde à prendre.
         wire.Frozen = true;
-        desk.Menu("On mange ?");
-        desk.Click("👍");
+        desk.Click(Words.Account);
+        desk.Click(Words.AccountRenewCode);
+        desk.Write(Words.Password, Computer.Password);
+        Desk.Press(VirtualKeyShort.ENTER);
+        desk.See(Words.Changing);
+        desk.Click(Words.Back);
+        desk.See(Words.AccountRenewCode);
+        desk.Click(Words.Back);
+        desk.Until("la discussion", () => desk.Lines().FirstOrDefault()).Click();
         desk.Click(Words.VoiceRecord);
         desk.Until("le micro ouvert", () => Desk.Hears ? desk : null);
         desk.Window.Close();
         desk.Until("le micro rendu", () => Desk.Hears ? null : desk);
         Assert.False(desk.IsOver, "l'app était déjà fermée : cet essai n'a rien montré");
         wire.Frozen = false;
-        desk.Until("la fin", () => desk.IsOver ? desk : null);
+        desk.Over();
     }
 
     [Fact]

@@ -18,6 +18,7 @@ mod line;
 mod outbox;
 mod shelf;
 mod shown;
+mod updates;
 
 pub use arrivals::{Arrival, new_device_name, scan};
 pub use calls::{CallAct, CallNow, CallProblem, LinkState, LinkTold, Reason, Stage};
@@ -30,6 +31,7 @@ pub use shown::{
     Invitation, Invited, Message, News, Opened, Outcome, Outgoing, Page, Post, Posted, Prepared,
     Reaction, Settings, State, StorageUse, Stored, Told, ToldChange, What,
 };
+pub use updates::Update;
 
 uniffi::setup_scaffolding!("messagerie");
 

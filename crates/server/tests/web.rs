@@ -17,13 +17,14 @@ const PAGE: &str = "<!doctype html><title>Messagerie</title>";
 const SCRIPT: &str = "console.log('bonjour')";
 const COMPRESSED: &str = "le même script, en Brotli";
 
-const SITE: [(&str, &str); 7] = [
+const SITE: [(&str, &str); 8] = [
     ("index.html", PAGE),
     ("favicon.svg", "<svg/>"),
     ("assets/app-Dk3f.js", SCRIPT),
     ("assets/app-Dk3f.js.br", COMPRESSED),
     ("assets/core-9aBc.wasm", "wasm"),
     ("android/messagerie.apk", "l'app"),
+    ("windows/Messagerie-installer.exe", "l'installateur"),
     (".well-known/assetlinks.json", "[]"),
 ];
 
@@ -140,6 +141,7 @@ async fn files_for_android_are_never_replaced_by_the_page() {
     let server = TestServer::with_site(&SITE);
     for (path, kind, body) in [
         ("/android/messagerie.apk", "application/vnd.android.package-archive", "l'app"),
+        ("/windows/Messagerie-installer.exe", "application/octet-stream", "l'installateur"),
         ("/.well-known/assetlinks.json", "application/json", "[]"),
     ] {
         let answer = get(&server, path).await;
@@ -148,7 +150,12 @@ async fn files_for_android_are_never_replaced_by_the_page() {
         assert_eq!(answer.header("cache-control"), "no-cache", "{path}");
         assert_eq!(answer.body, body.as_bytes(), "{path}");
     }
-    for path in ["/android/version.txt", "/.well-known/autre", "/android/../../messagerie.db"] {
+    for path in [
+        "/android/version.txt",
+        "/windows/annonce.txt",
+        "/.well-known/autre",
+        "/android/../../messagerie.db",
+    ] {
         let answer = get(&server, path).await;
         assert_eq!(answer.status, StatusCode::NOT_FOUND, "{path}");
         assert_eq!(answer.header("cache-control"), "no-cache", "{path}");

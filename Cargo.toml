@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/proto", "crates/core", "crates/server", "crates/wasm", "crates/app", "crates/bindgen"]
+members = ["crates/proto", "crates/core", "crates/server", "crates/wasm", "crates/app", "crates/bindgen", "crates/setup"]
 # Le site et le serveur se construisent sans les outils des apps installées.
 default-members = ["crates/proto", "crates/core", "crates/server", "crates/app"]
 
@@ -28,6 +28,7 @@ sha1_smol = "1.0.1"
 sha2 = "0.10"
 
 async-trait = "0.1"
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "macros", "query", "tokio"] }
 base64 = "0.22"
 bytes = "1"

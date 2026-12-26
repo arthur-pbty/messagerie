@@ -29,6 +29,7 @@
                 <StackPanel MaxWidth="472">
                     <parts:Banner Text="{x:Bind w:App.Session.Notice, Mode=OneWay}" />
                     <parts:Banner x:Name="Unsaved" />
+                    <parts:Banner x:Name="Newer" Followed="{x:Bind Update}" />
                     <parts:Banner x:Name="Doubt" Followed="{x:Bind Renew}" Link="{x:Bind w:Words.AccountRenewCode}" />
                 </StackPanel>
             </Grid>

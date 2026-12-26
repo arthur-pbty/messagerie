@@ -145,7 +145,20 @@ internal sealed class CallMedia(Panel place, Calling calls) : ICallMedia
         // Il manque, ou il est abîmé : cela peut échouer de mille façons.
         catch (Exception)
         {
-            Break(mine);
+            Break(mine, missing: !IsHere());
+        }
+    }
+
+    /// <summary>Windows 11 l'a toujours. Un Windows 10 ancien, pas forcément.</summary>
+    private static bool IsHere()
+    {
+        try
+        {
+            return !string.IsNullOrEmpty(CoreWebView2Environment.GetAvailableBrowserVersionString());
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 
@@ -204,11 +217,11 @@ internal sealed class CallMedia(Panel place, Calling calls) : ICallMedia
     }
 
     /// <summary>Elle ne marche plus. Dit plus tard : un ordre est peut-être en train de partir.</summary>
-    private void Break(WebView2 mine) => screen.TryEnqueue(() =>
+    private void Break(WebView2 mine, bool missing = false) => screen.TryEnqueue(() =>
     {
         if (view != mine) return;
         Close();
-        calls.Broken();
+        calls.Broken(missing);
     });
 
     /// <summary>Efface ce qu'une fois précédente a laissé. Après une panne, il peut y avoir un bout d'appel.</summary>

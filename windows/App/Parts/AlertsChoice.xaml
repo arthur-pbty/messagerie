@@ -1,0 +1,28 @@
+<UserControl
+    x:Class="Messagerie.Parts.AlertsChoice"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    IsTabStop="False">
+    <StackPanel>
+        <TextBlock x:Name="Told" Style="{StaticResource Body}" />
+        <parts:Problem x:Name="Trouble" Margin="0,8,0,0" />
+        <parts:Wrap Margin="0,10,0,0" Gap="10" LineGap="10">
+            <Button
+                x:Name="Turning"
+                Click="{x:Bind Turn}"
+                Style="{StaticResource SmallButton}" />
+            <Button
+                x:Name="Settings"
+                Click="{x:Bind Open}"
+                Content="{x:Bind w:Words.NotifySettings}"
+                Style="{StaticResource SmallButton}" />
+            <Button
+                x:Name="Waiting"
+                Click="{x:Bind Wait}"
+                Content="{x:Bind w:Words.NotifyLater}"
+                Style="{StaticResource SmallButton}" />
+        </parts:Wrap>
+    </StackPanel>
+</UserControl>
