@@ -40,9 +40,10 @@ internal sealed class Desk : IDisposable
         Open();
     }
 
-    public Process Launch()
+    /// <param name="hidden">Comme à l'ouverture de Windows.</param>
+    public Process Launch(bool hidden = false)
     {
-        var start = new ProcessStartInfo(Exe)
+        var start = new ProcessStartInfo(Exe, hidden ? "--discret" : "")
         {
             UseShellExecute = false,
             Environment = { ["MESSAGERIE_DIR"] = dir, ["MESSAGERIE_SERVER"] = server },
@@ -51,9 +52,10 @@ internal sealed class Desk : IDisposable
         return Process.Start(start)!;
     }
 
-    public void Open()
+    public void Open(bool hidden = false)
     {
-        process = Launch();
+        process = Launch(hidden);
+        if (hidden) return;
         // Un ami peut avoir la sienne à côté.
         Window = Until("la fenêtre", () => Windows().FirstOrDefault(one => one.Properties.ProcessId.Value == process.Id));
         Front();
@@ -87,6 +89,82 @@ internal sealed class Desk : IDisposable
         Window.Close();
         Assert.True(process!.WaitForExit(Longest), "l'app ne se ferme pas");
     }
+
+    /// <summary>Ferme la fenêtre, mais pas l'app.</summary>
+    public void Shut()
+    {
+        Window.Close();
+        Until("la fenêtre fermée", () => IsShut ? this : null);
+        Thread.Sleep(500);
+        Assert.False(IsOver, "l'app s'est fermée avec sa fenêtre");
+    }
+
+    /// <summary>L'app n'a plus de fenêtre à l'écran.</summary>
+    public bool IsShut => !Windows().Any(one => one.Properties.ProcessId.Value == process!.Id);
+
+    /// <summary>La fenêtre est revenue, devant les autres.</summary>
+    public void Reopened()
+    {
+        Window = Until("la fenêtre de retour", () => Windows().FirstOrDefault(one => one.Properties.ProcessId.Value == process!.Id));
+        Until("la fenêtre devant les autres", () => IsFront ? this : null);
+    }
+
+    /// <summary>L'app se ferme d'elle-même.</summary>
+    public void Over() => Assert.True(process!.WaitForExit(Longest), "l'app ne se ferme pas");
+
+    /// <summary>Ce que Windows ouvre par-dessus tout : les notifications, et ce qui ne tient pas à côté de l'heure.</summary>
+    private AutomationElement? Above(string text) => automation.GetDesktop()
+        .FindAllChildren(one => one.ByClassName("Windows.UI.Core.CoreWindow").Or(one.ByClassName("TopLevelWindowForOverflowXamlIsland")))
+        .Select(one => one.FindFirstDescendant(below => below.ByName(text))).FirstOrDefault(one => one is { IsOffscreen: false });
+
+    /// <summary>Ce texte, ou ce bouton, dans une notification affichée.</summary>
+    public AutomationElement Toast(string text) => Until($"la notification « {text} »", () =>
+    {
+        // Elle entre en glissant.
+        var before = Above(text)?.BoundingRectangle;
+        Thread.Sleep(200);
+        return Above(text) is { } found && found.BoundingRectangle == before ? found : null;
+    });
+
+    public bool IsToasted(string text) => Above(text) != null;
+
+    /// <summary>Tout ce que disent les notifications affichées.</summary>
+    private IEnumerable<string> Toasts() => automation.GetDesktop()
+        .FindAllChildren(one => one.ByClassName("Windows.UI.Core.CoreWindow"))
+        .SelectMany(one => one.FindAllDescendants(below => below.ByControlType(ControlType.Text))).Select(one => one.Name);
+
+    public void Untoasted(string text) => Until($"la notification « {text} » partie", () => IsToasted(text) ? null : this);
+
+    /// <summary>Clique avec la souris, au milieu.</summary>
+    public static void Point(AutomationElement at, bool right = false)
+    {
+        var place = at.BoundingRectangle;
+        var middle = new Point(place.Left + place.Width / 2, place.Top + place.Height / 2);
+        if (right) Mouse.RightClick(middle);
+        else Mouse.LeftClick(middle);
+    }
+
+    /// <summary>L'icône à côté de l'heure, là où Windows range les nouvelles.</summary>
+    public AutomationElement Icon() => Until("l'icône à côté de l'heure", () =>
+    {
+        var bar = automation.GetDesktop().FindFirstChild(one => one.ByClassName("Shell_TrayWnd"))!;
+        if (bar.FindFirstDescendant(one => one.ByName(Words.AppName).And(one.ByAutomationId("NotifyItemIcon"))) is { IsOffscreen: false } there) return there;
+        if (Above(Words.AppName) is { } found) return found;
+        bar.FindFirstDescendant(one => one.ByAutomationId("SystemTrayIcon"))?.AsButton().Invoke();
+        Thread.Sleep(500);
+        return null;
+    });
+
+    /// <summary>Choisit dans le menu de l'icône.</summary>
+    public void FromIcon(string action)
+    {
+        Point(Icon(), right: true);
+        Point(Until($"« {action} » dans le menu", () => automation.GetDesktop().FindFirstChild(one => one.ByClassName("#32768"))
+            ?.FindFirstDescendant(one => one.ByName(action))));
+    }
+
+    /// <summary>Garde une image de tout l'écran.</summary>
+    public static void Screenshot(string name) => Capture.Screen().ToFile(Path.Combine(Pictures, $"{name}.png"));
 
     /// <summary>Comme une panne de courant.</summary>
     public void Kill()
@@ -421,8 +499,10 @@ internal sealed class Desk : IDisposable
             }
             if (DateTime.UtcNow > end)
             {
-                Picture($"echec-{TestContext.Current.TestMethod?.MethodName}");
-                Assert.Fail($"jamais vu : {what}. Le clavier : {Focused}. À la place : {string.Join(" | ", Texts())}");
+                // Tout l'écran : la fenêtre est peut-être fermée.
+                Screenshot($"echec-{TestContext.Current.TestMethod?.MethodName}");
+                Assert.Fail(process!.HasExited || IsShut ? $"jamais vu : {what}. La fenêtre est fermée. Au-dessus : {string.Join(" | ", Toasts())}"
+                    : $"jamais vu : {what}. Le clavier : {Focused}. À la place : {string.Join(" | ", Texts())}");
             }
             Thread.Sleep(50);
         }

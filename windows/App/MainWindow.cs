@@ -18,6 +18,8 @@ public sealed partial class MainWindow : Window
     /// <summary>Gardé : sans lui, Windows ne prévient plus.</summary>
     private readonly ThemeSettings contrast;
 
+    private readonly Desktop desktop;
+
     /// <summary>Fermée par la personne, elle finit ce qu'elle faisait, cachée.</summary>
     private bool leaving;
 
@@ -26,9 +28,12 @@ public sealed partial class MainWindow : Window
 
     public event Action? WatchedChanged;
 
-    public MainWindow()
+    internal MainWindow(Desktop desktop)
     {
+        this.desktop = desktop;
         handle = WindowNative.GetWindowHandle(this);
+        // Tant qu'on ne la voit pas, elle ne prend pas le clavier : un écran qui s'ouvre le demande.
+        User32.EnableWindow(handle, 0);
         Title = Words.AppName;
         var shell = new Shell();
         Content = shell;
@@ -52,31 +57,70 @@ public sealed partial class MainWindow : Window
 
         Activated += (_, change) => Watch(change.WindowActivationState != WindowActivationState.Deactivated);
         AppWindow.Closing += Leave;
-        Closed += (_, _) => App.Session.Close();
+        Closed += (_, _) => Tray.Shown = false;
+        Tray.Set(() => DispatcherQueue.TryEnqueue(ComeForward), () => DispatcherQueue.TryEnqueue(Quit));
+        App.Alerts.PropertyChanged += (_, _) => Stay();
+        App.Session.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(Session.Stage)) Stay();
+        };
+        Stay();
     }
 
-    /// <summary>La fenêtre est fermée, l'app finit un envoi.</summary>
-    public bool Leaving => leaving;
+    /// <summary>La fenêtre est fermée : l'app reste à côté de l'heure, ou finit un envoi.</summary>
+    public bool Away => !AppWindow.IsVisible;
 
-    private async void Leave(AppWindow window, AppWindowClosingEventArgs closing)
+    private void Leave(AppWindow window, AppWindowClosingEventArgs closing)
     {
         closing.Cancel = true;
-        if (leaving) return;
-        leaving = true;
-        window.Hide();
-        // Elle finit ce qu'elle faisait, sans plus rien écouter ni jouer.
+        if (!App.Alerts.Stays)
+        {
+            Quit();
+            return;
+        }
+        Hide();
+        // Pas celui qui sonne : fermer la fenêtre n'est pas refuser.
+        if (App.Session.Calls.Busy) App.Session.Calls.HangUp();
+    }
+
+    /// <summary>Sans plus rien écouter ni jouer.</summary>
+    private void Hide()
+    {
+        AppWindow.Hide();
+        User32.EnableWindow(handle, 0);
+        Watch(false);
         Recorder.Hush();
         Sound.Hush();
         App.Session.Calls.Hush();
+    }
+
+    /// <summary>Finit ce que l'app faisait, puis la ferme.</summary>
+    private async void Quit()
+    {
+        if (leaving) return;
+        leaving = true;
+        Hide();
+        Stay();
         await App.Session.Finish();
         // Relancée entre-temps, elle reste.
-        if (leaving) Close();
+        if (!leaving) return;
+        App.Session.Close();
+        await desktop.Settled;
+        Close();
+    }
+
+    /// <summary>Jamais ouverte sans que cela se voie : une icône, sinon une fenêtre.</summary>
+    private void Stay()
+    {
+        Tray.Shown = App.Alerts.Stays && !leaving;
+        var idle = App.Session.Stage == Session.Stages.Unavailable || (App.Session.Stage == Session.Stages.Ready && !App.Alerts.Stays);
+        if (Away && idle && !leaving) DispatcherQueue.TryEnqueue(ComeForward);
     }
 
     private void Watch(bool watched)
     {
         if (Watched == watched) return;
-        Watched = watched;
+        Watched = App.Alerts.Watched = watched;
         WatchedChanged?.Invoke();
     }
 
@@ -86,10 +130,12 @@ public sealed partial class MainWindow : Window
         if (!on || !Watched) User32.Flash(handle, on);
     }
 
-    /// <summary>L'app est relancée alors qu'elle est ouverte.</summary>
+    /// <summary>Montre la fenêtre, devant les autres.</summary>
     public void ComeForward()
     {
         leaving = false;
+        Stay();
+        User32.EnableWindow(handle, 1);
         AppWindow.Show();
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
         Activate();

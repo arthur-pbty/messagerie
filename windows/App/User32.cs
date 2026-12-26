@@ -24,6 +24,9 @@ internal static partial class User32
     public static partial bool AllowSetForegroundWindow(uint process);
 
     [LibraryImport("user32.dll")]
+    public static partial int EnableWindow(nint window, int on);
+
+    [LibraryImport("user32.dll")]
     public static partial uint GetDpiForWindow(nint window);
 
     /// <summary>Le bouton de l'app clignote dans la barre des tâches, jusqu'à ce qu'on y vienne.</summary>

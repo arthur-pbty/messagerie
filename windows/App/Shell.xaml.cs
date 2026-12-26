@@ -42,6 +42,7 @@ public sealed partial class Shell : UserControl
         session.PropertyChanged += Changed;
         session.Screens.CollectionChanged += (_, _) => Later();
         calls.PropertyChanged += Ring;
+        App.Alerts.PropertyChanged += Ring;
         second = DispatcherQueue.CreateTimer();
         second.Interval = TimeSpan.FromMilliseconds(250);
         second.Tick += (_, _) =>
@@ -87,8 +88,8 @@ public sealed partial class Shell : UserControl
 
     private void Ring(object? sender, PropertyChangedEventArgs change)
     {
-        // La fenêtre fermée, rien ne dirait qui sonne.
-        Ringer.Play(App.Window.Leaving ? null : calls.Rings);
+        // La fenêtre fermée, rien ici ne dirait qui sonne.
+        Ringer.Play(App.Window.Away ? null : App.Alerts.Rings);
         User32.StayAwake(calls.Busy);
         if (calls.Active) second.Start();
         else second.Stop();

@@ -6,6 +6,11 @@ namespace Messagerie;
 
 internal static class Program
 {
+    /// <summary>Lancée par l'ouverture de Windows : sans fenêtre, à côté de l'heure.</summary>
+    public const string Hidden = "--discret";
+
+    public static bool IsHidden { get; } = Environment.GetCommandLineArgs().Contains(Hidden);
+
     [STAThread]
     private static void Main()
     {
@@ -14,6 +19,8 @@ internal static class Program
         var first = AppInstance.FindOrRegisterForKey(Place.Data.ToUpperInvariant());
         if (!first.IsCurrent)
         {
+            // Déjà ouverte : elle n'a pas à se montrer.
+            if (IsHidden) return;
             // Sans cette permission, elle clignoterait dans la barre des tâches au lieu de venir.
             User32.AllowSetForegroundWindow(first.ProcessId);
             var given = AppInstance.GetCurrent().GetActivatedEventArgs();
