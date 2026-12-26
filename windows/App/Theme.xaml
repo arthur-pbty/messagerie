@@ -16,6 +16,7 @@
             <Color x:Key="LiningLinesColor">#8FA0EE</Color>
             <Color x:Key="OnLiningColor">#FFFFFF</Color>
             <Color x:Key="GumColor">#DDE4FB</Color>
+            <Color x:Key="EdgeColor">Transparent</Color>
             <Color x:Key="MarkerColor">#FFF07A</Color>
             <Color x:Key="OnMarkerColor">#161E5C</Color>
             <Color x:Key="RedColor">#B4231A</Color>
@@ -31,6 +32,7 @@
             <Color x:Key="LiningLinesColor">#93A4F4</Color>
             <Color x:Key="OnLiningColor">#FFFFFF</Color>
             <Color x:Key="GumColor">#263074</Color>
+            <Color x:Key="EdgeColor">Transparent</Color>
             <Color x:Key="MarkerColor">#F5E465</Color>
             <Color x:Key="OnMarkerColor">#161E5C</Color>
             <Color x:Key="RedColor">#FFA79D</Color>
@@ -45,7 +47,9 @@
             <StaticResource x:Key="LiningColor" ResourceKey="SystemColorHighlightColor" />
             <StaticResource x:Key="LiningLinesColor" ResourceKey="SystemColorHighlightTextColor" />
             <StaticResource x:Key="OnLiningColor" ResourceKey="SystemColorHighlightTextColor" />
-            <StaticResource x:Key="GumColor" ResourceKey="SystemColorButtonFaceColor" />
+            <!-- Ce fond est celui du papier : un trait le remplace. -->
+            <StaticResource x:Key="GumColor" ResourceKey="SystemColorWindowColor" />
+            <StaticResource x:Key="EdgeColor" ResourceKey="SystemColorWindowTextColor" />
             <StaticResource x:Key="MarkerColor" ResourceKey="SystemColorHighlightColor" />
             <StaticResource x:Key="OnMarkerColor" ResourceKey="SystemColorHighlightTextColor" />
             <StaticResource x:Key="RedColor" ResourceKey="SystemColorWindowTextColor" />
@@ -62,6 +66,7 @@
     <SolidColorBrush x:Key="LiningLines" Color="{ThemeResource LiningLinesColor}" />
     <SolidColorBrush x:Key="OnLining" Color="{ThemeResource OnLiningColor}" />
     <SolidColorBrush x:Key="Gum" Color="{ThemeResource GumColor}" />
+    <SolidColorBrush x:Key="Edge" Color="{ThemeResource EdgeColor}" />
     <SolidColorBrush x:Key="Marker" Color="{ThemeResource MarkerColor}" />
     <SolidColorBrush x:Key="OnMarker" Color="{ThemeResource OnMarkerColor}" />
     <SolidColorBrush x:Key="Red" Color="{ThemeResource RedColor}" />
@@ -110,9 +115,9 @@
     <StaticResource x:Key="ListViewItemBackgroundSelected" ResourceKey="Gum" />
     <StaticResource x:Key="ListViewItemBackgroundSelectedPointerOver" ResourceKey="Gum" />
     <StaticResource x:Key="ListViewItemBackgroundSelectedPressed" ResourceKey="Gum" />
-    <StaticResource x:Key="ListViewItemSelectionIndicatorBrush" ResourceKey="Clear" />
-    <StaticResource x:Key="ListViewItemSelectionIndicatorPointerOverBrush" ResourceKey="Clear" />
-    <StaticResource x:Key="ListViewItemSelectionIndicatorPressedBrush" ResourceKey="Clear" />
+    <StaticResource x:Key="ListViewItemSelectionIndicatorBrush" ResourceKey="Edge" />
+    <StaticResource x:Key="ListViewItemSelectionIndicatorPointerOverBrush" ResourceKey="Edge" />
+    <StaticResource x:Key="ListViewItemSelectionIndicatorPressedBrush" ResourceKey="Edge" />
     <StaticResource x:Key="ListViewItemForeground" ResourceKey="Ink" />
     <StaticResource x:Key="ListViewItemForegroundPointerOver" ResourceKey="Ink" />
     <StaticResource x:Key="ListViewItemForegroundPressed" ResourceKey="Ink" />
@@ -191,8 +196,11 @@
 
     <Style x:Key="BannerPaper" TargetType="Border">
         <Setter Property="Margin" Value="20,8,20,8" />
-        <Setter Property="Padding" Value="16,12,16,12" />
+        <Setter Property="Padding" Value="14,10,14,10" />
         <Setter Property="Background" Value="{ThemeResource Gum}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource Edge}" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="BackgroundSizing" Value="OuterBorderEdge" />
         <Setter Property="CornerRadius" Value="4" />
     </Style>
     <Style x:Key="MarkerPaper" TargetType="Border">

@@ -3,6 +3,7 @@
 #   run.sh app            compile l'app et ses essais à l'écran
 #   run.sh core           les essais de la logique, sous Windows
 #   run.sh screens        les essais à l'écran ; leurs images vont dans target/windows/pictures
+#   run.sh release        construit la version finale et vérifie qu'elle s'ouvre
 #   run.sh sh 'commande'  une commande PowerShell
 # Pour l'allumer : ssh root@pve0 qm start 210
 set -euo pipefail
@@ -49,6 +50,33 @@ serve() {
 	done
 }
 
+# Lance des essais à l'écran sur cette app. Il faut être dans la session ouverte : le planificateur
+# de tâches y a accès. Une série après l'autre : il n'y a qu'un clavier.
+watch() {
+	local code=0
+	powershell "\$root = 'C:\messagerie\target\windows'
+Remove-Item \$root\pictures, \$root\screens.txt, \$root\screens.code -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force \$root\pictures | Out-Null
+Set-Content \$root\screens.cmd @\"
+@set MESSAGERIE_SERVER=http://127.0.0.1:$port
+@set MESSAGERIE_APP=\$root\bin\App\\$1\Messagerie.exe
+@set MESSAGERIE_PICTURES=\$root\pictures
+@set failed=0
+$2
+@echo %failed% > \$root\screens.code
+\"@
+\$action = New-ScheduledTaskAction -Execute conhost.exe -Argument \"--headless cmd.exe /c \$root\screens.cmd\"
+Register-ScheduledTask messagerie-screens -Force -Action \$action -Principal (New-ScheduledTaskPrincipal -UserId \$env:USERNAME -LogonType Interactive) | Out-Null
+Start-ScheduledTask messagerie-screens
+while (-not (Test-Path \$root\screens.code)) { Start-Sleep -Milliseconds 300 }
+Get-Content \$root\screens.txt -Encoding UTF8
+if (Select-String -Quiet 'Total: 0$' \$root\screens.txt) { 'Aucun essai à ce nom.'; exit 1 }
+exit [int](Get-Content \$root\screens.code)" -o ControlPath=none ${tunnels[@]+"${tunnels[@]}"} || code=$?
+	rm -rf target/windows/pictures
+	"${link[@]}" "$machine" 'tar -cf - -C C:\messagerie\target\windows pictures' | tar -xf - -C target/windows
+	return $code
+}
+
 case ${1:-} in
 app)
 	send
@@ -80,36 +108,26 @@ screens)
 		done
 	fi
 	serve "${ports[@]}"
-	# À l'écran, il faut être dans la session ouverte : le planificateur de tâches y a accès.
-	# Une série après l'autre : il n'y a qu'un clavier.
-	code=0
-	powershell "\$root = 'C:\messagerie\target\windows'
-Remove-Item \$root\pictures, \$root\screens.txt, \$root\screens.code -Recurse -Force -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force \$root\pictures | Out-Null
-Set-Content \$root\screens.cmd @\"
-@set MESSAGERIE_SERVER=http://127.0.0.1:$port
-@set MESSAGERIE_APP=\$root\bin\App\Debug\net10.0-windows10.0.26100.0\win-x64\Messagerie.exe
-@set MESSAGERIE_PICTURES=\$root\pictures
-@set failed=0
-$parts
-@echo %failed% > \$root\screens.code
-\"@
-\$action = New-ScheduledTaskAction -Execute conhost.exe -Argument \"--headless cmd.exe /c \$root\screens.cmd\"
-Register-ScheduledTask messagerie-screens -Force -Action \$action -Principal (New-ScheduledTaskPrincipal -UserId \$env:USERNAME -LogonType Interactive) | Out-Null
-Start-ScheduledTask messagerie-screens
-while (-not (Test-Path \$root\screens.code)) { Start-Sleep -Milliseconds 300 }
-Get-Content \$root\screens.txt -Encoding UTF8
-if (Select-String -Quiet 'Total: 0$' \$root\screens.txt) { 'Aucun essai à ce nom.'; exit 1 }
-exit [int](Get-Content \$root\screens.code)" -o ControlPath=none "${tunnels[@]}" || code=$?
-	rm -rf target/windows/pictures
-	"${link[@]}" "$machine" 'tar -cf - -C C:\messagerie\target\windows pictures' | tar -xf - -C target/windows
-	exit $code
+	watch 'Debug\net10.0-windows10.0.26100.0\win-x64' "$parts"
+	;;
+release)
+	send
+	build Screens
+	powershell 'Set-Location C:\messagerie\windows
+Remove-Item C:\messagerie\target\windows\bin\App\Release -Recurse -Force -ErrorAction SilentlyContinue
+dotnet publish App -c Release --verbosity quiet --nologo; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+$files = Get-ChildItem C:\messagerie\target\windows\bin\App\Release\net10.0-windows10.0.26100.0\win-x64\publish -Recurse -File
+"{0} fichiers, {1:N0} Mo" -f $files.Count, (($files | Measure-Object Length -Sum).Sum / 1MB)
+# Elle ne connaît que le vrai serveur, que cette machine ne doit pas pouvoir joindre.
+if ((Resolve-DnsName messagerie.arthurp.fr).IPAddress -notcontains "127.0.0.1") { throw "messagerie.arthurp.fr doit mener ici, dans le fichier hosts" }'
+	watch 'Release\net10.0-windows10.0.26100.0\win-x64\publish' \
+		"@\$root\bin\Screens\Debug\net10.0-windows\Screens.exe -method *OpensOnTheWelcome >> \$root\screens.txt 2>&1 || set failed=1"
 	;;
 sh)
 	powershell "$2"
 	;;
 *)
-	sed -n '2,7s/^# \?//p' windows/run.sh
+	sed -n '2,8s/^# \?//p' windows/run.sh
 	exit 2
 	;;
 esac

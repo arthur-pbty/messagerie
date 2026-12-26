@@ -1,3 +1,5 @@
+using System.Drawing;
+using System.Runtime.InteropServices;
 using FlaUI.Core.WindowsAPI;
 using Messagerie.Native;
 using Messagerie.Tests;
@@ -50,6 +52,70 @@ public class ComfortTest
         desk.See(Words.AccountCurrent);
         desk.Picture("grand-compte");
         desk.Inside();
+    }
+
+    /// <summary>Un thème de contraste : l'app prend ses couleurs, et tout ce qui se lisait se lit encore.</summary>
+    [Fact]
+    public async Task HighContrast()
+    {
+        using var friend = new Computer();
+        using var contrast = new Contrast();
+        using var desk = await Talk.With(friend, ["Coucou, regarde https://arthurp.fr/photos"]);
+        desk.Write(Words.Write, "Très joli");
+        Desk.Press(VirtualKeyShort.ENTER);
+        desk.See("Très joli");
+        desk.Picture("contraste-discussion");
+        Assert.Equal(Contrast.Paper, desk.Captured(across: 0.6, down: 0.4));
+        // Windows ne colle pas de papier derrière le texte des boutons.
+        var (send, room) = (desk.Button(Words.Send).BoundingRectangle, desk.Window.BoundingRectangle);
+        Assert.Equal(
+            Contrast.Link,
+            desk.Captured((send.Left + send.Width / 2.0 - 20 - room.Left) / room.Width, (send.Top + send.Height / 2.0 - 10 - room.Top) / room.Height));
+        desk.Click(Words.Card);
+        desk.Click(Words.FriendRemove("Paul"));
+        desk.See(Words.FriendRemoveTitle("Paul"));
+        desk.Picture("contraste-question");
+    }
+}
+
+/// <summary>Le contraste élevé de Windows, avec ses couleurs d'origine, éteint à la fin.</summary>
+internal sealed partial class Contrast : IDisposable
+{
+    private const uint Set = 0x43;
+    private const uint Tell = 3;
+    private const uint On = 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct State
+    {
+        public uint Size;
+        public uint Flags;
+        public nint Scheme;
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SystemParametersInfo(uint action, uint size, ref State state, uint tell);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetSysColor(int which);
+
+    public static Color Paper => ColorTranslator.FromWin32(GetSysColor(5));
+
+    public static Color Link => ColorTranslator.FromWin32(GetSysColor(26));
+
+    public Contrast() => Switch(On);
+
+    public void Dispose() => Switch(0);
+
+    private static void Switch(uint on)
+    {
+        var scheme = Marshal.StringToHGlobalUni("High Contrast Black");
+        var state = new State { Size = (uint)Marshal.SizeOf<State>(), Flags = on | 0x7E, Scheme = scheme };
+        Assert.True(SystemParametersInfo(Set, state.Size, ref state, Tell), $"erreur {Marshal.GetLastWin32Error()}");
+        Marshal.FreeHGlobal(scheme);
+        // Windows repeint tout.
+        Thread.Sleep(2000);
     }
 }
 

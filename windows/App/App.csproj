@@ -16,6 +16,8 @@
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <!-- Rien à installer à part : l'app apporte .NET et le SDK de Windows. -->
     <WindowsPackageType>None</WindowsPackageType>
+    <!-- Sans lui, `dotnet publish` oublie les écrans et l'app publiée ne s'ouvre pas. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>true</SelfContained>
     <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
@@ -23,7 +25,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Core\Core.csproj" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <!-- Pas `Microsoft.WindowsAppSDK` : il apporte aussi 60 Mo d'intelligence artificielle. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.2" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(Engine)messagerie_app.dll" Link="messagerie_app.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

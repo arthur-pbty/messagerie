@@ -46,7 +46,8 @@
         <Grid
             x:Name="Paper"
             Background="{ThemeResource Gum}"
-            BorderBrush="{ThemeResource Clear}"
+            BackgroundSizing="OuterBorderEdge"
+            BorderBrush="{ThemeResource Edge}"
             BorderThickness="2"
             CornerRadius="4">
             <TextBlock

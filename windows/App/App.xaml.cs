@@ -12,7 +12,12 @@ public sealed partial class App : Application
 
     public static MainWindow Window { get; private set; } = null!;
 
-    public App() => InitializeComponent();
+    public App()
+    {
+        InitializeComponent();
+        // Theme.xaml suit déjà les couleurs du contraste élevé : rien à ajouter derrière les textes.
+        HighContrastAdjustment = ApplicationHighContrastAdjustment.None;
+    }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
