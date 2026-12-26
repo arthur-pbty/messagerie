@@ -26,7 +26,8 @@ if [[ $known != "$mine" ]]; then
 fi
 
 version=$(git rev-list --count HEAD)
-MESSAGERIE_VERSION=$version make linux PROFILE=app
+# Les chemins de cet ordinateur ne regardent personne.
+RUSTFLAGS="--remap-path-prefix=$HOME=~" MESSAGERIE_VERSION=$version make linux PROFILE=app
 app=$site/linux/messagerie
 rm -rf "$site"
 mkdir -p "$site/linux"

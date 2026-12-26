@@ -24,10 +24,8 @@ use crate::{
 };
 
 /// La même clé signe toutes les apps : ce qui est signé dit pour laquelle.
-const TITLE: &str =
-    if cfg!(windows) { "Messagerie pour Windows" } else { "Messagerie pour Linux" };
-const ANNOUNCE: &str =
-    if cfg!(windows) { "/windows/annonce.txt" } else { "/linux/annonce.txt" };
+const TITLE: &str = if cfg!(windows) { "Messagerie pour Windows" } else { "Messagerie pour Linux" };
+const ANNOUNCE: &str = if cfg!(windows) { "/windows/annonce.txt" } else { "/linux/annonce.txt" };
 /// Sous Windows, l'installateur. Sous Linux, le programme lui-même.
 const APP: &str =
     if cfg!(windows) { "/windows/Messagerie-installer.exe" } else { "/linux/messagerie" };

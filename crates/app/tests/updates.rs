@@ -114,7 +114,10 @@ async fn only_what_arthur_signed_and_newer_counts() {
         ("un texte changé", format!("{signature}\n{}", text.replace("131", "132"))),
         ("sans signature", format!("\n{text}")),
         ("une signature abîmée", format!("AAAA{signature}\n{text}")),
-        ("signé, mais pour un autre système", key.sign(&told("131", app).replace(SYSTEMS[0], SYSTEMS[1]))),
+        (
+            "signé, mais pour un autre système",
+            key.sign(&told("131", app).replace(SYSTEMS[0], SYSTEMS[1])),
+        ),
         ("signé, mais avec une suite", key.sign(&format!("{}suite\n", told("131", app)))),
         ("la page d'accueil", "<!doctype html>".into()),
         ("rien", String::new()),
