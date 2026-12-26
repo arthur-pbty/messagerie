@@ -84,7 +84,8 @@ public sealed partial class CallPage : UserControl, IEntered
         Label.Margin = Pictured ? new(12, 12, ActualWidth >= Wide ? 248 : 144, 12) : new(20);
         Label.MinWidth = Pictured ? 0 : 256;
         Label.MaxWidth = Pictured ? double.PositiveInfinity : 416;
-        foreach (var one in new[] { Named, Status, Time, Muted }) one.TextAlignment = Pictured ? TextAlignment.Left : TextAlignment.Center;
+        var aligned = Trouble.Aligned = Pictured ? TextAlignment.Left : TextAlignment.Center;
+        foreach (var one in new[] { Named, Status, Time, Muted }) one.TextAlignment = aligned;
         Allowing.HorizontalAlignment = Pictured ? HorizontalAlignment.Left : HorizontalAlignment.Center;
     }
 

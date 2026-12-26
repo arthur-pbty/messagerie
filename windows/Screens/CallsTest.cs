@@ -9,13 +9,23 @@ namespace Messagerie.Screens;
 /// <summary>Les appels. Le plus souvent entre deux apps ouvertes côte à côte, avec un son et une image de synthèse.</summary>
 public sealed partial class CallsTest
 {
-    private static readonly (string, string) Pretend = ("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--use-fake-device-for-media-stream=device-count=3");
+    internal static readonly (string, string) Pretend = ("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--use-fake-device-for-media-stream=device-count=3");
 
     [GeneratedRegex("^[0-9]+:[0-5][0-9]$")]
     private static partial Regex Clock { get; }
 
     /// <summary>La durée de l'appel avance : ils se parlent.</summary>
-    private static void Talking(Desk desk) => desk.Until("la durée", () => desk.Texts().Any(one => Clock.IsMatch(one)) ? desk : null);
+    internal static void Talking(Desk desk) => desk.Until("la durée", () => desk.Texts().Any(one => Clock.IsMatch(one)) ? desk : null);
+
+    internal static void Loud(Desk desk) => desk.Until("du son", () => Unplugged.Loudness() > 0.01 ? desk : null);
+
+    /// <summary>Plus rien ne sonne : la sonnerie se tait moins de deux secondes entre deux fois.</summary>
+    private static void Quiet(Desk desk) => desk.Until("le silence", () =>
+        Enumerable.Range(0, 60).All(_ =>
+        {
+            Thread.Sleep(50);
+            return Unplugged.Loudness() < 0.001;
+        }) ? desk : null);
 
     private static void Picture(Desk desk, string name)
     {
@@ -24,7 +34,7 @@ public sealed partial class CallsTest
     }
 
     /// <summary>L'image de l'ami bouge au milieu de la fenêtre.</summary>
-    private static void Moves(Desk desk)
+    internal static void Moves(Desk desk)
     {
         desk.Front();
         desk.Until("une image qui bouge", () =>
@@ -59,12 +69,14 @@ public sealed partial class CallsTest
         lea.Click(Words.CallAudio);
         lea.See("Appel…");
         paul.See("Léa t'appelle");
+        Loud(paul);
         Assert.Null(paul.Find(Words.CallWithoutCamera));
         Picture(lea, "appel-sonne");
         Picture(paul, "appel-entrant");
         paul.Click(Words.CallAnswer);
         Talking(lea);
         Talking(paul);
+        Loud(paul);
         Picture(lea, "appel-audio");
 
         lea.Click(Words.CallMute);
@@ -168,7 +180,9 @@ public sealed partial class CallsTest
         Assert.True(desk.Said("Tu es là ?"));
 
         // Échap fait taire la sonnerie, sans refuser ni quitter la discussion.
+        Loud(desk);
         Desk.Press(VirtualKeyShort.ESCAPE);
+        Quiet(desk);
         desk.See("Paul t'appelle en visio");
         desk.See(Words.Messages);
         desk.Click(Words.CallDecline);
@@ -194,7 +208,7 @@ public sealed partial class CallsTest
         // « Rappeler ».
         friend.Do(session => session.Calls.Dismiss());
         friend.Until("libre", session => session.Calls.Now == null);
-        Desk.Click(desk.All(Words.CallAgain)[^1]);
+        Desk.Click(desk.All(Words.CallAgain).Last(one => one.ControlType == ControlType.Button));
         friend.Until("Léa rappelle", session => session.Calls.Now is { Stage: Stage.Ringing, Video: false });
         friend.Do(session => session.Calls.Decline());
         desk.See("Pas de réponse");

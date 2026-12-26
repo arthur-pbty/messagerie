@@ -101,7 +101,7 @@ internal static class Talk
         return me;
     }
 
-    private static Desk Opened(Computer one, string? server, string? last, (string Name, string Value)[] with)
+    public static Desk Opened(Computer one, string? server, string? last, (string Name, string Value)[] with)
     {
         var desk = new Desk(one.Dir, server, with);
         desk.Until("la discussion", () => desk.Lines().FirstOrDefault()).Click();

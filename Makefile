@@ -102,6 +102,7 @@ windows-test: windows-engine windows-call ## Vérifie l'app Windows : ici, puis 
 	$(MAKE) windows-engine-test
 	windows/run.sh core
 	windows/run.sh screens
+	mise exec -- windows/run.sh site
 
 android-engine: .tools/cargo-ndk-$(CARGO_NDK)
 	PATH="$(CURDIR)/.tools/bin:$$PATH" cargo ndk $(addprefix --target ,$(ABIS)) --platform 26 \

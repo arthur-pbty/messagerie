@@ -18,6 +18,11 @@ public sealed partial class Problem : UserControl
         Content = shown;
     }
 
+    public TextAlignment Aligned
+    {
+        set => shown.TextAlignment = value;
+    }
+
     public string? Text
     {
         get;

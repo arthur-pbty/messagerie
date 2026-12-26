@@ -45,6 +45,21 @@ internal sealed class Unplugged : IDisposable
 
     public void Dispose() => Show(true);
 
+    /// <summary>Ce qui sort des haut-parleurs en ce moment, de 0 à 1.</summary>
+    public static float Loudness()
+    {
+        ((IMMDeviceEnumerator)new MMDeviceEnumerator()).GetDefaultAudioEndpoint(0, 0, out var device);
+        device.Activate(typeof(IAudioMeterInformation).GUID, 1, 0, out var meter);
+        ((IAudioMeterInformation)meter).GetPeakValue(out var peak);
+        return peak;
+    }
+
+    [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioMeterInformation
+    {
+        void GetPeakValue(out float peak);
+    }
+
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
     private class MMDeviceEnumerator;
 
@@ -53,6 +68,8 @@ internal sealed class Unplugged : IDisposable
     {
         [PreserveSig]
         int EnumAudioEndpoints(int flow, int states, out IMMDeviceCollection found);
+
+        void GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
     }
 
     [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -66,9 +83,9 @@ internal sealed class Unplugged : IDisposable
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDevice
     {
-        void Unused1();
+        void Activate(in Guid what, int context, nint options, [MarshalAs(UnmanagedType.IUnknown)] out object made);
 
-        void Unused2();
+        void Unused();
 
         void GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
     }

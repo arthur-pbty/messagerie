@@ -4,6 +4,7 @@
 #   run.sh engine         les essais du moteur sur ce disque ; voir make windows-engine-test
 #   run.sh core           les essais de la logique, sous Windows
 #   run.sh screens        les essais à l'écran ; leurs images vont dans target/windows/pictures
+#   run.sh site           l'app et le site, dans Chrome sur cet ordinateur, qui s'appellent
 #   run.sh release        construit la version finale et vérifie qu'elle s'ouvre
 #   run.sh sh 'commande'  une commande PowerShell
 # Pour l'allumer : ssh root@pve0 qm start 210
@@ -117,6 +118,21 @@ screens)
 	serve "${ports[@]}"
 	watch 'Debug\net10.0-windows10.0.26100.0\win-x64' "$parts"
 	;;
+site)
+	send
+	build App
+	build Screens
+	cargo build --quiet --package messagerie-server
+	# Le site mène l'essai, et lance ici l'autre moitié.
+	MESSAGERIE_WINDOWS=$PWD/windows/run.sh pnpm --dir web exec playwright test windows.spec.ts --trace off
+	;;
+half)
+	# Lancé par `windows.spec.ts` : l'essai, le port du serveur, et le lien d'ami du site.
+	port=$3
+	tunnels=(-R "$port:127.0.0.1:$port")
+	watch 'Debug\net10.0-windows10.0.26100.0\win-x64' "@set MESSAGERIE_LINK=$4
+@\$root\bin\Screens\Debug\net10.0-windows\Screens.exe -method *.SiteTest.$2 >> \$root\screens.txt 2>&1 || set failed=1"
+	;;
 release)
 	send
 	build Screens
@@ -134,7 +150,7 @@ sh)
 	powershell "$2"
 	;;
 *)
-	sed -n '2,9s/^# \?//p' windows/run.sh
+	sed -n '2,10s/^# \?//p' windows/run.sh
 	exit 2
 	;;
 esac
