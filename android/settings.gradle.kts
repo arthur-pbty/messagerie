@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "messagerie"
-include(":app")
+include(":app", ":trial")

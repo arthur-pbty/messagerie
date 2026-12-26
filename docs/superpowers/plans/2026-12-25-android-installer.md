@@ -43,7 +43,7 @@ jour.
 ## Tâches
 - [x] 1. Prendre une photo, filmer.
 - [x] 2. Partager vers Messagerie.
-- [ ] 3. App finale : taille, essai de bout en bout avec R8.
+- [x] 3. App finale : taille, essai de bout en bout avec R8.
 - [ ] 4. Site : proposer l'app ; serveur : `version.json` ; app : bandeau de mise à jour.
 - [ ] 5. Clé de signature et `assetlinks.json` (accord d'Arthur).
 - [ ] 6. Relecture, décisions, fusion locale.

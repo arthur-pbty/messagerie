@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Les essais de l'app Android, sur un téléphone virtuel et contre un vrai serveur.
 # Des noms de classes en paramètres ne lancent que celles-là : `tests.sh FriendsTest`.
+# `tests.sh site` ne lance que l'app et le site ensemble.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -45,10 +46,16 @@ if ! "$adb" get-state >/dev/null 2>&1; then
 	"$adb" shell 'cmd connectivity airplane-mode enable; sleep 3; cmd connectivity airplane-mode disable'
 fi
 
-android/gradlew --project-dir android --quiet testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
+final=()
+[[ ${1:-site} != site ]] || final=(lintTrial assembleTrial)
+android/gradlew --project-dir android --quiet testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest "${final[@]}"
 apks=android/app/build/outputs/apk
 "$adb" install -r -t "$apks/debug/app-debug.apk" >/dev/null
 "$adb" install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+if ((${#final[@]})); then
+	"$adb" install -r -t "$apks/trial/app-trial.apk" >/dev/null
+	"$adb" install -r -t android/trial/build/outputs/apk/trial/trial-trial.apk >/dev/null
+fi
 
 only=()
 if (($#)); then
@@ -58,6 +65,7 @@ fi
 [[ -z ${PICTURES:-} ]] || only+=(-e pictures 1)
 result=target/android/tests.log
 : >"$result"
+[[ ${1:-} != site ]] || parts=0
 for ((part = 0; part < parts; part++)); do
 	"$adb" shell am instrument -w -e server "http://10.0.2.2:$((port + part))" \
 		-e numShards "$parts" -e shardIndex "$part" "${only[@]}" \
@@ -65,7 +73,7 @@ for ((part = 0; part < parts; part++)); do
 done
 # `am` réussit toujours, même quand un essai échoue.
 [[ -z ${PICTURES:-} ]] || "$adb" pull /sdcard/Android/data/fr.arthurp.messagerie/files target/android/pictures
-if ((!$#)); then
+if ((${#final[@]})); then
 	# L'app et le site ensemble : le site, dans Chrome, mène l'essai.
 	MESSAGERIE_ADB=$adb MESSAGERIE_CAMERA=$camera pnpm --dir web exec playwright test android.spec.ts
 fi

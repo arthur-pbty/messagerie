@@ -24,8 +24,6 @@ android {
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SERVER", "\"https://messagerie.arthurp.fr\"")
-        // Le moteur n'existe que pour ces téléphones-là ; les autres sont des simulateurs d'avant.
-        ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         manifestPlaceholders["host"] = "messagerie.arthurp.fr"
     }
 
@@ -36,6 +34,21 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Tous les téléphones. `x86_64`, c'est le téléphone virtuel.
+            ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+        debug {
+            ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
+        // L'app finale, à l'essai : la même, pour le téléphone virtuel et avec un serveur d'essai.
+        create("trial") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".trial"
+            signingConfig = signingConfigs["debug"]
+            ndk.abiFilters.clear()
+            ndk.abiFilters += "x86_64"
+            // `adb reverse` y met le serveur de l'essai.
+            buildConfigField("String", "SERVER", "\"http://127.0.0.1:8490\"")
         }
     }
 
@@ -55,7 +68,14 @@ android {
         disable += "OldTargetApi"
         // Le tiret des ID est un vrai trait d'union : on le recopie.
         disable += "TypographyDashes"
+        // Un Chromebook a le site.
+        disable += "ChromeOsAbiSupport"
     }
+}
+
+// L'app se télécharge depuis notre site : compressée, elle est deux fois moins lourde.
+androidComponents.onVariants(androidComponents.selector().all()) {
+    if (it.buildType != "debug") it.packaging.jniLibs.useLegacyPackaging = true
 }
 
 kotlin.compilerOptions.allWarningsAsErrors = true

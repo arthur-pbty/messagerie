@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { calling, hears, ringing, timer, watch } from './calls.ts';
 import { expect, test } from './site.ts';
-import { atHome, button, createLink, join, openAccount } from './steps.ts';
+import { atHome, button, createLink, join, message, messages, openAccount, say } from './steps.ts';
 
 const adb = process.env.MESSAGERIE_ADB;
 test.skip(!adb, "pas de téléphone virtuel : c'est `make android-test` qui lance cet essai");
@@ -16,11 +16,15 @@ test.describe.configure({ mode: 'default' });
 async function onPhone(half: string, baseURL: string, site: string): Promise<string> {
   // Le téléphone virtuel voit l'ordinateur à cette adresse.
   const server = baseURL.replace('127.0.0.1', '10.0.2.2');
-  const { stdout } = await promisify(execFile)(adb!, [
-    'shell',
+  return tell(
     `am instrument -w -e server ${server} -e site '${site}' -e class fr.arthurp.messagerie.SiteTest#${half} ` +
       'fr.arthurp.messagerie.test/androidx.test.runner.AndroidJUnitRunner',
-  ]);
+  );
+}
+
+/** Ce que répond le téléphone. */
+async function tell(command: string): Promise<string> {
+  const { stdout } = await promisify(execFile)(adb!, ['shell', command]);
   return stdout;
 }
 
@@ -61,6 +65,37 @@ test('the site and the Android app call each other', async ({ page: zoe, baseURL
   await expect(calling(zoe, 'Léa')).toHaveCount(0);
 
   // Puis le site appelle.
+  await button(zoe, 'Appeler').click();
+  await expect(timer(zoe)).toBeVisible();
+  await hears(zoe);
+  await button(zoe, 'Raccrocher').click();
+  expect(await phone).toContain('OK (1 test)');
+});
+
+// L'autre moitié est dans `TrialTest.kt`. Raccourcie par R8, l'app peut perdre ce qu'il croit inutile.
+test('the final app spends an evening with the site', async ({ page: zoe, baseURL }) => {
+  test.slow();
+  await zoe.context().grantPermissions(['microphone', 'camera']);
+  await watch(zoe.context());
+  await join(zoe, 'Zoé');
+  const secret = new URL(await createLink(zoe)).hash;
+  await promisify(execFile)(adb!, ['reverse', 'tcp:8490', `tcp:${new URL(baseURL!).port}`]);
+  const phone = tell(
+    `am instrument -w -e site '${secret}' fr.arthurp.messagerie.trial.test/androidx.test.runner.AndroidJUnitRunner`,
+  );
+
+  await expect(zoe.getByText('Vous êtes amis.')).toBeVisible({ timeout: 60_000 });
+  await say(zoe, 'Bienvenue');
+  await expect(message(zoe, 'Bonsoir')).toBeVisible({ timeout: 60_000 });
+  await expect(messages(zoe).last().locator('img')).toBeVisible({ timeout: 60_000 });
+  await say(zoe, 'Belle photo');
+
+  await expect(ringing(zoe)).toContainText("Léa t'appelle en visio", { timeout: 60_000 });
+  await button(zoe, 'Répondre').click();
+  await expect(timer(zoe)).toBeVisible();
+  await Promise.all([hears(zoe), hears(zoe, 'video')]);
+  await button(zoe, 'Raccrocher').click();
+  await expect(calling(zoe, 'Léa')).toHaveCount(0);
   await button(zoe, 'Appeler').click();
   await expect(timer(zoe)).toBeVisible();
   await hears(zoe);
