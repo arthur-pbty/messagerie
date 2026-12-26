@@ -77,7 +77,7 @@ internal static class Talk
     /// l'écran, qui a ses propres essais.
     /// </summary>
     /// <param name="before">Ce que Paul a écrit avant qu'elle ouvre l'app.</param>
-    public static async Task<Desk> With(Computer friend, string[]? before = null, string name = "Paul")
+    public static async Task<Desk> With(Computer friend, string[]? before = null, string name = "Paul", Wire? wire = null)
     {
         await friend.SignUp(name);
         var invited = await friend.Invite();
@@ -91,7 +91,7 @@ internal static class Talk
         friend.Until("Léa", session => session.Conversations.Count == 1);
         foreach (var text in before ?? []) await friend.Says(text);
 
-        var desk = new Desk(me.Dir);
+        var desk = new Desk(me.Dir, wire?.Server);
         desk.Until("la discussion", () => desk.Lines().FirstOrDefault()).Click();
         desk.See(before?.LastOrDefault() ?? Words.ConversationEmpty);
         return desk;

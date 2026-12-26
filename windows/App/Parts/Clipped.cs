@@ -34,18 +34,6 @@ internal static class Clipped
         }
     }
 
-    public static async Task<(IReadOnlyList<Given> Files, bool Folder)> Files()
-    {
-        try
-        {
-            return await Files(Clipboard.GetContent());
-        }
-        catch (COMException)
-        {
-            return ([], false);
-        }
-    }
-
     public static bool Has(DataPackageView given) => given.Contains(StandardDataFormats.StorageItems) || given.Contains(StandardDataFormats.Bitmap);
 
     /// <summary>Ce qui est collé ou déposé. `Folder` : il y avait un dossier, qui ne s'envoie pas.</summary>

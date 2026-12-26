@@ -53,7 +53,7 @@ public sealed partial class ViewerPage : UserControl, IEntered, IDisposable
         gone = true;
         shelf.PropertyChanged -= Changed;
         App.Window.VisibilityChanged -= Hide;
-        Film.SetMediaPlayer(null);
+        Film?.SetMediaPlayer(null);
         sound?.Dispose();
     }
 
@@ -84,10 +84,22 @@ public sealed partial class ViewerPage : UserControl, IEntered, IDisposable
     private void Listen(Contents contents)
     {
         sound?.Dispose();
-        sound = new(contents);
-        sound.PropertyChanged += (_, _) => Paint();
-        Film.SetMediaPlayer(sound.Player);
-        sound.Play();
+        sound = null;
+        try
+        {
+            FindName(nameof(Film));
+            sound = new(contents);
+            sound.PropertyChanged += (_, _) => Paint();
+            Film.SetMediaPlayer(sound.Player);
+            sound.Play();
+        }
+        catch (Exception)
+        {
+            sound?.Dispose();
+            sound = null;
+            contents.Dispose();
+            shelf.Broken = true;
+        }
     }
 
     /// <summary>L'image tient entière dans la place qu'il y a.</summary>
@@ -143,7 +155,7 @@ public sealed partial class ViewerPage : UserControl, IEntered, IDisposable
     private void Paint()
     {
         var film = shelf.File.Kind is FileKind.Video;
-        var broken = film ? sound?.Broken == true : shelf.Broken;
+        var broken = shelf.Broken || sound?.Broken == true;
         var says = broken ? film ? Words.BrokenVideo : Words.BrokenImage
             : shelf.Failure is { } failure ? Words.NotReceived(failure)
             : shelf.Arriving ? Words.Percent(shelf.Done) : null;
@@ -154,7 +166,8 @@ public sealed partial class ViewerPage : UserControl, IEntered, IDisposable
         (Told.Text, Told.Visibility) = (told ?? "", See.Any(told));
 
         var watched = sound is { Broken: false };
-        Film.Visibility = Controls.Visibility = See.If(watched);
+        Controls.Visibility = See.If(watched);
+        if (Film != null) Film.Visibility = Controls.Visibility;
         if (sound is not { Broken: false } now) return;
         Drawn.Kind = now.Playing ? Signs.Pause : Signs.Play;
         var act = now.Playing ? Words.SoundPause : Words.SoundPlay;

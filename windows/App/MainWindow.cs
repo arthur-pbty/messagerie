@@ -61,6 +61,9 @@ public sealed partial class MainWindow : Window
         if (leaving) return;
         leaving = true;
         window.Hide();
+        // Elle finit ce qu'elle faisait, sans plus rien écouter ni jouer.
+        Recorder.Hush();
+        Sound.Hush();
         await App.Session.Finish();
         // Relancée entre-temps, elle reste.
         if (leaving) Close();

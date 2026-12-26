@@ -181,7 +181,9 @@ public class FilesTest(Friends friends) : IClassFixture<Friends>
             if (change.PropertyName == nameof(Shelved.Done)) steps.Add(shelf.Done);
         });
         Assert.True(await tom.Do(_ => shelf.Load()));
-        tom.Until("la fin", _ => steps is [.., 0f] ? steps : null);
+        // Fini, il le reste.
+        tom.Until("la fin", _ => steps is [.., 1f] ? steps : null);
+        Assert.Equal(1f, tom.Get(_ => shelf.Done));
         Assert.Contains(steps, one => one is > 0 and < 1);
         Assert.True(tom.Get(_ => shelf.IsHere));
         tom.Do(session => session.Unshelve(friends.Id));

@@ -7,6 +7,7 @@ using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using FlaUI.UIA3;
 using Messagerie.Tests;
+using Microsoft.Win32;
 
 // Un seul clavier et une seule souris pour tous.
 [assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]
@@ -20,14 +21,17 @@ internal sealed class Desk : IDisposable
     private static readonly string Exe = Environment.GetEnvironmentVariable("MESSAGERIE_APP")!;
     private static readonly string Pictures = Environment.GetEnvironmentVariable("MESSAGERIE_PICTURES")!;
     private readonly string dir;
+    private readonly string server;
     private readonly UIA3Automation automation = new();
     private Process? process;
 
     public Window Window { get; private set; } = null!;
 
     /// <param name="dir">Ce qu'une app fermée a laissé. Sinon, un ordinateur neuf.</param>
-    public Desk(string? dir = null)
+    /// <param name="server">Par où il est joint, si ce n'est pas tout droit.</param>
+    public Desk(string? dir = null, string? server = null)
     {
+        this.server = server ?? Computer.Server;
         this.dir = dir ?? Directory.CreateTempSubdirectory("messagerie-ecran-").FullName;
         Open();
     }
@@ -35,7 +39,7 @@ internal sealed class Desk : IDisposable
     public Process Launch() => Process.Start(new ProcessStartInfo(Exe)
     {
         UseShellExecute = false,
-        Environment = { ["MESSAGERIE_DIR"] = dir, ["MESSAGERIE_SERVER"] = Computer.Server },
+        Environment = { ["MESSAGERIE_DIR"] = dir, ["MESSAGERIE_SERVER"] = server },
     })!;
 
     public void Open()
@@ -185,6 +189,15 @@ internal sealed class Desk : IDisposable
         }
         thread.Join();
     }
+
+    /// <summary>Windows montre que l'app écoute le micro.</summary>
+    public static bool Hears => Registry.GetValue(
+        @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged\"
+            + Exe.Replace('\\', '#'),
+        "LastUsedTimeStop", null) is 0L;
+
+    /// <summary>L'app s'est fermée, ou arrêtée.</summary>
+    public bool IsOver => process!.HasExited;
 
     /// <summary>Tous les fichiers de l'app.</summary>
     public IEnumerable<string> Files() => Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories);

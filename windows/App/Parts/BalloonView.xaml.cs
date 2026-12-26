@@ -216,10 +216,18 @@ public sealed partial class BalloonView : UserControl
         var written = 0;
         foreach (var where in Links.In(text))
         {
-            // Windows refuse certaines adresses : elles restent un simple texte.
+            // Windows refuse certaines adresses, comme https://exemple.fr/100% : elles restent un simple texte.
             if (!Uri.TryCreate(text[where], UriKind.Absolute, out var leads)) continue;
+            var link = new Hyperlink { Foreground = Said.Foreground };
+            try
+            {
+                link.NavigateUri = leads;
+            }
+            catch (Exception)
+            {
+                continue;
+            }
             if (where.Start.Value > written) Said.Inlines.Add(new Run { Text = text[written..where.Start] });
-            var link = new Hyperlink { NavigateUri = leads, Foreground = Said.Foreground };
             link.Inlines.Add(new Run { Text = text[where] });
             Said.Inlines.Add(link);
             written = where.End.Value;

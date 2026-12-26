@@ -56,7 +56,8 @@
                 ZoomMode="Enabled">
                 <Image x:Name="Photo" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </ScrollViewer>
-            <MediaPlayerElement x:Name="Film" AreTransportControlsEnabled="False" Visibility="Collapsed" />
+            <!-- Seulement pour une vidéo : certains Windows ne savent pas en faire. -->
+            <MediaPlayerElement x:Name="Film" x:Load="False" AreTransportControlsEnabled="False" />
             <StackPanel
                 MaxWidth="400"
                 Margin="20"

@@ -30,6 +30,7 @@ public sealed class Shelved(Session session, string conversation, Message messag
     public async Task<bool> Load()
     {
         if (IsHere) return true;
+        Done = session.ProgressOf(File.Id);
         Arriving = true;
         Failure = null;
         var failure = await session.Attempt(engine => engine.Download(conversation, message));

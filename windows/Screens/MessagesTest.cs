@@ -28,8 +28,11 @@ public class MessagesTest
 
         await friend.Says("Oui, et toi ? Regarde https://arthurp.fr/photos, c'est nous.");
         desk.See("https://arthurp.fr/photos");
+        // Windows refuse ces adresses : elles restent un simple texte, et l'app ouverte.
+        await friend.Says("Fini à https://exemple.fr/100% ou https://xn--a/ ?");
+        desk.Until("le texte", () => desk.Said("Fini à https://exemple.fr/100% ou https://xn--a/ ?") ? desk : null);
         // Lu parce que Léa regarde la discussion.
-        friend.Until("lu par Léa", session => session.Conversations[0].FriendRead >= 2);
+        friend.Until("lu par Léa", session => session.Conversations[0].FriendRead >= 3);
         await friend.Says("On se voit demain ?");
         desk.See("On se voit demain ?");
         desk.Picture("discussion");

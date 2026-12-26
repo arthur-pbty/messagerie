@@ -3,6 +3,7 @@ using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using Messagerie.Native;
 using Messagerie.Tests;
+using File = System.IO.File;
 
 namespace Messagerie.Screens;
 
@@ -184,6 +185,65 @@ public sealed class VoicesTest
         Speak(desk, 0);
         Assert.Null(desk.Find(Words.MicrophoneRefused));
         Assert.Null(desk.Find(Words.MicrophoneSettings));
+    }
+
+    /// <summary>Un fichier déposé pendant qu'on parle, puis la fiche de l'ami : les deux attendent.</summary>
+    [Fact]
+    public async Task AVoiceWaitsWithTheRest()
+    {
+        using var friend = new Computer();
+        using var desk = await Talk.With(friend);
+        var note = Path.Combine(Directory.CreateTempSubdirectory("messagerie-vocal-").FullName, "note.txt");
+        await File.WriteAllTextAsync(note, "Important", TestContext.Current.CancellationToken);
+        desk.Click(Words.VoiceRecord);
+        Speak(desk, 2);
+        Assert.True(Desk.Hears);
+        desk.Drop(new System.Windows.Forms.DataObject(System.Windows.Forms.DataFormats.FileDrop, new[] { note }));
+        desk.See(Words.RemoveFile("note.txt"));
+        desk.Click(Words.Card);
+        desk.See(Words.FriendRemove("Paul"));
+        desk.Until("le micro rendu", () => Desk.Hears ? null : desk);
+        Desk.Press(VirtualKeyShort.ESCAPE);
+        desk.See(Words.RemoveFile(Words.VoiceRecord));
+        desk.Picture("vocal-et-fichier");
+        Assert.Single(desk.All(Words.RemoveFile("note.txt")));
+        Directory.Delete(Path.GetDirectoryName(note)!, recursive: true);
+
+        // Parti avant que le micro s'ouvre : il ne s'ouvre pas dans son dos.
+        desk.Click(Words.RemoveFile(Words.VoiceRecord));
+        desk.Click(Words.RemoveFile("note.txt"));
+        desk.Button(Words.VoiceRecord);
+        foreach (var wait in new[] { 1_000, 0, 0 })
+        {
+            var card = desk.Button(Words.Card);
+            Desk.Click(desk.Button(Words.VoiceRecord));
+            Desk.Click(card);
+            Thread.Sleep(wait);
+            Desk.Press(VirtualKeyShort.ESCAPE);
+            Thread.Sleep(1_000);
+            Assert.False(Desk.Hears);
+            desk.See(Words.VoiceRecord);
+        }
+    }
+
+    /// <summary>Fermée, l'app finit d'envoyer sans plus rien écouter ni jouer.</summary>
+    [Fact]
+    public async Task ClosedItListensNoMore()
+    {
+        using var wire = new Wire();
+        using var friend = new Computer();
+        using var desk = await Talk.With(friend, ["On mange ?"], wire: wire);
+        // Une réaction que le serveur tarde à prendre.
+        wire.Frozen = true;
+        desk.Menu("On mange ?");
+        desk.Click("👍");
+        desk.Click(Words.VoiceRecord);
+        desk.Until("le micro ouvert", () => Desk.Hears ? desk : null);
+        desk.Window.Close();
+        desk.Until("le micro rendu", () => Desk.Hears ? null : desk);
+        Assert.False(desk.IsOver, "l'app était déjà fermée : cet essai n'a rien montré");
+        wire.Frozen = false;
+        desk.Until("la fin", () => desk.IsOver ? desk : null);
     }
 
     [Fact]

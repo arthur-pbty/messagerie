@@ -75,6 +75,8 @@ public sealed partial class ScheduledPage : UserControl, IEntered, IDisposable
     private void Show()
     {
         if (Now is not { } now) return;
+        // Il peut être dans la liste des discussions, à côté.
+        var here = See.IsHeld(this);
         To.Text = Words.ScheduledTo(now.ShownName());
         Lists.Settle(
             Lines, Rows.Of(scheduled.Messages ?? [], Dates.Now, now.AreFriends()), line => line.Message.Id, (key, line) => new(key, line));
@@ -83,7 +85,7 @@ public sealed partial class ScheduledPage : UserControl, IEntered, IDisposable
         if (Trouble.Text != told) Trouble.Text = told;
         Again.Visibility = See.If(scheduled.Failure != null);
         Nothing.Visibility = See.If(scheduled.Messages is { Count: 0 } && failure == null);
-        Sheet.Hold();
+        if (here) Sheet.Hold();
     }
 
     private static Message Of(object sender) => ((PlannedRow)((FrameworkElement)sender).DataContext).Value.Message;

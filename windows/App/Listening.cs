@@ -29,7 +29,19 @@ internal static class Listening
         (asked, start) = (shelf, from);
         // Entre-temps, la personne a pu en demander un autre, ou partir.
         if (!await shelf.Load() || asked != shelf || sound != null || shelf.Open() is not { } contents) return;
-        var made = sound = new(contents) { Speed = Speed };
+        Sound made;
+        try
+        {
+            made = sound = new(contents) { Speed = Speed };
+        }
+        // Certains Windows n'ont rien pour le son ni la vidéo.
+        catch (Exception)
+        {
+            contents.Dispose();
+            shelf.Broken = true;
+            Stop();
+            return;
+        }
         made.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(Sound.Broken) && sound == made)

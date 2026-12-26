@@ -48,6 +48,27 @@ public sealed class FilesTest : IDisposable
         return stream.ToArray();
     }
 
+    /// <summary>Une image animée : `side` points de côté pour l'écran, puis pour chaque image. Un seul est dessiné.</summary>
+    private static byte[] Moving(params ushort[] sides)
+    {
+        using var made = new MemoryStream();
+        using var write = new BinaryWriter(made);
+        write.Write("GIF89a"u8);
+        write.Write(sides[0]);
+        write.Write(sides[0]);
+        write.Write([0x80, 0, 0, 255, 0, 0, 0, 0, 255]);
+        foreach (var side in sides[1..])
+        {
+            // Un dixième de seconde.
+            write.Write([0x21, 0xF9, 4, 0, 10, 0, 0, 0, 0x2C, 0, 0, 0, 0]);
+            write.Write(side);
+            write.Write(side);
+            write.Write([0, 2, 2, 0x44, 1, 0]);
+        }
+        write.Write((byte)0x3B);
+        return made.ToArray();
+    }
+
     private static byte[] Photo(int width = 400, int height = 300)
     {
         using var image = Halves(width, height, Color.Red, Color.Blue);
@@ -258,6 +279,11 @@ public sealed class FilesTest : IDisposable
         using var small = Halves(100, 100, Color.Red, Color.Blue);
         await Sends(friend, answers, "autre.jpg", Picture(100, 100), Bytes(small, ImageFormat.Bmp));
         desk.Until("deux refus", () => desk.All(Words.BrokenImage).Length == 2 ? desk : null);
+        // Deux images d'un point sur un écran de 900 millions, puis une petite et une immense.
+        await Sends(friend, answers, "écran.gif", Picture(100, 100, Native.ImageFormat.Gif), Moving(30_000, 1, 1));
+        desk.Until("trois refus", () => desk.All(Words.BrokenImage).Length == 3 ? desk : null);
+        await Sends(friend, answers, "suite.gif", Picture(100, 100, Native.ImageFormat.Gif), Moving(100, 100, 12_000));
+        desk.Until("quatre refus", () => desk.All(Words.BrokenImage).Length == 4 ? desk : null);
         desk.Picture("images-refusees");
 
         // Lourde : la personne décide.
@@ -293,6 +319,14 @@ public sealed class FilesTest : IDisposable
         desk.Attach(Words.AttachFiles, heavy);
         desk.See(Words.Error("file_too_large"));
         desk.Gone(Words.RemoveFile("lourd.bin"));
+
+        // Prêt, son bouton est toujours le même : le clavier y reste.
+        desk.Attach(Words.AttachFiles, Made("long.bin", new byte[60 * 1024 * 1024]));
+        desk.Button(Words.RemoveFile("long.bin")).Focus();
+        desk.See(Words.Size(60 * 1024 * 1024));
+        Assert.Equal(Words.RemoveFile("long.bin"), desk.Focused);
+        Desk.Press(VirtualKeyShort.ENTER);
+        desk.Gone(Words.RemoveFile("long.bin"));
 
         // Ouvert par un programme qui ne le prête pas.
         var held = Made("tenu.txt", [1, 2, 3]);
@@ -330,6 +364,14 @@ public sealed class FilesTest : IDisposable
         desk.See(Words.RemoveFile("image.png"));
         Paste((DataFormats.FileDrop, new[] { Made("copié.txt", [7]) }));
         desk.See(Words.RemoveFile("copié.txt"));
+        // Supprimé depuis.
+        var lost = Made("perdu.txt", [9]);
+        Paste((DataFormats.FileDrop, new[] { lost }));
+        desk.See(Words.RemoveFile("perdu.txt"));
+        desk.Click(Words.RemoveFile("perdu.txt"));
+        File.Delete(lost);
+        Desk.Press(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_V);
+        desk.See(Words.FileUnreadable);
 
         desk.Drop(new DataObject(DataFormats.FileDrop, new[] { Made("déposé.txt", [8]) }), () =>
         {
@@ -365,10 +407,7 @@ public sealed class FilesTest : IDisposable
         desk.Picture("video-ouverte");
         // Nulle part en clair : ni dans les données de l'app, ni dans les fichiers provisoires de Windows.
         var some = film[20_000..20_064];
-        foreach (var path in desk.Files().Concat(Directory.EnumerateFiles(Path.GetTempPath(), "*", new EnumerationOptions { RecurseSubdirectories = true })))
-        {
-            Assert.False(Holds(path, some), path);
-        }
+        NothingIn(open: true);
         var bar = desk.Bar(Words.SoundSeek);
         bar.Patterns.RangeValue.Pattern.SetValue(1);
         desk.Until("la place choisie", () => bar.Patterns.RangeValue.Pattern.Value.Value is > 0.9 and < 1.1 ? desk : null);
@@ -385,6 +424,16 @@ public sealed class FilesTest : IDisposable
         desk.See(Words.BrokenVideo);
         desk.Picture("video-illisible");
         Assert.True(desk.Button(Words.Save).IsEnabled);
+
+        // Fermée, plus rien ne tient ses fichiers.
+        desk.Close();
+        NothingIn(open: false);
+
+        void NothingIn(bool open)
+        {
+            var temporary = Directory.EnumerateFiles(Path.GetTempPath(), "*", new EnumerationOptions { RecurseSubdirectories = true });
+            foreach (var path in desk.Files().Concat(temporary)) Assert.False(Holds(path, some), path);
+        }
 
         static bool Holds(string path, byte[] some)
         {
@@ -439,6 +488,33 @@ public sealed class FilesTest : IDisposable
         {
             File.Delete(path);
         }
+    }
+
+    /// <summary>Plus de place : la photo reste ici, et se regarde encore.</summary>
+    [Fact]
+    public async Task APhotoThatDidNotLeaveStaysOpen()
+    {
+        using var friend = new Computer();
+        using var desk = await Talk.With(friend);
+        // De la neige : une photo lourde, même allégée.
+        using var snow = new Bitmap(2_000, 1_500, PixelFormat.Format24bppRgb);
+        var held = snow.LockBits(new(0, 0, snow.Width, snow.Height), ImageLockMode.WriteOnly, snow.PixelFormat);
+        var points = new byte[held.Stride * held.Height];
+        new Random(3).NextBytes(points);
+        System.Runtime.InteropServices.Marshal.Copy(points, 0, held.Scan0, points.Length);
+        snow.UnlockBits(held);
+        desk.Attach(Words.AttachFiles, Made("lourd.bin", new byte[99 * 1024 * 1024]));
+        desk.Attach(Words.AttachPictures, Made("neige.jpg", Bytes(snow, ImageFormat.Jpeg)));
+        desk.Click(Words.Send);
+        desk.See(Words.Error("storage_full"));
+        desk.Picture("plus-de-place");
+        desk.Click(Words.FileOpen);
+        desk.See(Words.Save);
+        // Du nouveau, derrière.
+        await friend.Says("Coucou");
+        Thread.Sleep(2_000);
+        desk.Click(Words.Close);
+        Assert.True(desk.Said("Coucou"));
     }
 
     /// <summary>Sans souris : du message à sa photo, et retour au même message.</summary>

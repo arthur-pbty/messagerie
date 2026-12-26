@@ -251,5 +251,9 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
 
     private void Return() => session.Back();
 
-    private void Card() => session.Go(new Screen.Friend(id));
+    private void Card()
+    {
+        Writes.Put();
+        session.Go(new Screen.Friend(id));
+    }
 }

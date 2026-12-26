@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.UI.Core;
 using VirtualKey = Windows.System.VirtualKey;
 
@@ -26,7 +27,9 @@ public sealed partial class ComposerView : UserControl
 
     /// <summary>Un message vocal, à la place du champ.</summary>
     private Recorder? recorder;
-    private bool opening;
+
+    /// <summary>Le micro s'ouvre, tant que cette demande est là.</summary>
+    private object? opening;
     private bool gone;
 
     public ComposerView()
@@ -111,6 +114,11 @@ public sealed partial class ComposerView : UserControl
     /// <summary>N'enregistre plus, ne répond plus, ou ne modifie plus. `false` : il n'y avait rien à arrêter.</summary>
     public bool Stop()
     {
+        if (opening != null)
+        {
+            opening = null;
+            return true;
+        }
         if (recorder == null) return Quit();
         Forget();
         return true;
@@ -218,11 +226,23 @@ public sealed partial class ComposerView : UserControl
     private static bool IsDown(VirtualKey key) =>
         InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
 
-    private async void Paste()
+    private async void Paste() => await Take(Clipboard.GetContent);
+
+    /// <summary>Joint ce qui est collé ou déposé.</summary>
+    internal async Task Take(Func<DataPackageView> given)
     {
-        var (files, folder) = await Clipped.Files();
-        if (files.Count > 0) Take(files);
-        if (folder) Object(Words.FolderRefused);
+        try
+        {
+            var (files, folder) = await Clipped.Files(given());
+            if (files.Count > 0) Take(files);
+            if (folder) Object(Words.FolderRefused);
+            else if (files.Count == 0) Object(Words.FileUnreadable);
+        }
+        // Le fichier n'est plus là, ou l'autre programme a repris ce qu'il donnait.
+        catch (Exception)
+        {
+            Object(Words.FileUnreadable);
+        }
     }
 
     private async void Send()
@@ -241,16 +261,16 @@ public sealed partial class ComposerView : UserControl
 
     private async void Talk()
     {
-        if (opening || recorder != null) return;
-        opening = true;
+        if (opening != null || recorder != null) return;
+        var mine = opening = new();
         Object(null);
         var (made, error) = await Recorder.Start();
-        opening = false;
-        if (gone || editing != null || !IsLoaded)
+        if (opening != mine)
         {
             made?.Close();
             return;
         }
+        opening = null;
         Tell(error);
         Listen(made);
     }
@@ -283,6 +303,7 @@ public sealed partial class ComposerView : UserControl
     /// <summary>La personne fait autre chose : ce qu'elle a dit attend avec le reste.</summary>
     public void Put()
     {
+        opening = null;
         if (recorder == null) return;
         var voice = Taken();
         recorder = null;
@@ -360,7 +381,11 @@ public sealed partial class ComposerView : UserControl
         Tell(one.Failure);
     }
 
-    private void Plans() => session.Go(new Screen.Scheduled(id));
+    private void Plans()
+    {
+        Put();
+        session.Go(new Screen.Scheduled(id));
+    }
 
     private async void Plan()
     {

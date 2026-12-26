@@ -184,6 +184,12 @@ public class ActionsTest
         desk.See(Words.ScheduledTo("Paul"));
         desk.See("Bon anniversaire");
         desk.Picture("programmes");
+        // La page change, mais le clavier est dans la liste des discussions : il y reste.
+        desk.Button(Words.Account).Focus();
+        await friend.Says("Tu fais quoi ?");
+        desk.OnScreen("Tu fais quoi ?");
+        Thread.Sleep(500);
+        Assert.Equal(Words.Account, desk.Focused);
         desk.Click(Words.Edit);
         desk.Write(Words.ScheduleMessage, "Joyeux ");
         desk.Picture("programmer-changer");

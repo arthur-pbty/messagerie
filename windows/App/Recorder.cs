@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Messagerie.Native;
 using Microsoft.UI.Dispatching;
 using Windows.Media.MediaProperties;
@@ -19,6 +18,7 @@ internal sealed partial class Recorder : Observable
     /// <summary>Le micro écoute, ou le code de l'erreur.</summary>
     private readonly TaskCompletionSource<string?> opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool stopped;
+    private static Recorder? last;
 
     private Recorder()
     {
@@ -39,7 +39,7 @@ internal sealed partial class Recorder : Observable
     /// <summary>Ouvre le micro, ou dit pourquoi il ne s'ouvre pas.</summary>
     public static async Task<(Recorder? Made, string? Error)> Start()
     {
-        var made = new Recorder();
+        var made = last = new Recorder();
         if (await made.opened.Task is { } error) return (null, error);
         // Perdu à peine ouvert.
         if (made.stopped) return (made, null);
@@ -49,6 +49,9 @@ internal sealed partial class Recorder : Observable
         made.beat.Start();
         return (made, null);
     }
+
+    /// <summary>Plus aucun micro ouvert.</summary>
+    public static void Hush() => last?.Stop();
 
     /// <summary>Le fil du micro.</summary>
     private void Listen()
@@ -94,16 +97,16 @@ internal sealed partial class Recorder : Observable
     {
         using var raw = tape.Wav().AsRandomAccessStream();
         using var light = new InMemoryRandomAccessStream();
-        var profile = MediaEncodingProfile.CreateM4a(AudioEncodingQuality.Medium);
-        profile.Audio = AudioEncodingProperties.CreateAac(Tape.Rate, 1, BitRate);
         try
         {
+            var profile = MediaEncodingProfile.CreateM4a(AudioEncodingQuality.Medium);
+            profile.Audio = AudioEncodingProperties.CreateAac(Tape.Rate, 1, BitRate);
             var ready = await new MediaTranscoder().PrepareStreamTranscodeAsync(raw, light, profile);
             if (!ready.CanTranscode) throw new Failure.Refused("voice_unwritable");
             await ready.TranscodeAsync();
         }
         // Certains Windows n'ont rien pour le son ni la vidéo.
-        catch (COMException)
+        catch (Exception error) when (error is not Failure)
         {
             throw new Failure.Refused("voice_unwritable");
         }

@@ -33,33 +33,33 @@
 
 **Produit :** `Balloon` avec citation, réactions, fichier, avancement ; `Suggestions(text)` d'emoji ; `Moments` (choix d'une heure) ; `Names.Safe(name)`, `Names.Shown(name)` ; `Voice.Level(peak)`, `Voice.Summarized(levels)`, `Voice.Clock(seconds)` ; `Writing { ReplyTo, Chosen, Leaving }` ; `Session { Leaving, Progress, Silence }`.
 
-- [ ] Essais : ceux de `android/app/src/test` qui y correspondent, plus `NamesTest` (chemins, `CON`, points et espaces à la fin, U+202E, 255 caractères) et une photo envoyée, fermée, rouverte : un seul message.
+- [x] Essais : ceux de `android/app/src/test` qui y correspondent, plus `NamesTest` (chemins, `CON`, points et espaces à la fin, U+202E, 255 caractères) et une photo envoyée, fermée, rouverte : un seul message.
 
 ### Tâche 2 : agir sur un message
 
 **Fichiers :** `App/Parts/{Actions,Quote,Reactions}`, `App/Screens/{ConversationPage,ScheduledPage}`, `App/Parts/Schedule`
 
-- [ ] Essais à l'écran : répondre et suivre la citation ; réagir, changer, retirer ; modifier et retrouver son brouillon ; supprimer pour moi, pour tous ; programmer, changer, envoyer, annuler ; éphémères ; tout cela au clavier.
+- [x] Essais à l'écran : répondre et suivre la citation ; réagir, changer, retirer ; modifier et retrouver son brouillon ; supprimer pour moi, pour tous ; programmer, changer, envoyer, annuler ; éphémères ; tout cela au clavier.
 
 ### Tâche 3 : photos, vidéos et fichiers
 
 **Fichiers :** `App/{Images,Files,SealedStream}.cs`, `App/Parts/{Picture,FileCard,Selection}`, `App/Screens/Viewer`
 
-- [ ] Essais : une photo tournée avec un lieu part à l'endroit et sans lieu ; PNG transparent sur blanc ; GIF tel quel ; image piégée jamais dessinée ; plusieurs fichiers puis le texte ; retirer ; annuler ; coller ; déposer ; enregistrer, avec la marque d'Internet ; vidéo lue sans fichier en clair.
+- [x] Essais : une photo tournée avec un lieu part à l'endroit et sans lieu ; PNG transparent sur blanc ; GIF tel quel ; image piégée jamais dessinée ; plusieurs fichiers puis le texte ; retirer ; annuler ; coller ; déposer ; enregistrer, avec la marque d'Internet ; vidéo lue sans fichier en clair.
 
 ### Tâche 4 : vocaux
 
 **Fichiers :** `App/{Recorder,Sound}.cs`, `App/Parts/{Recording,Player}`
 
-- [ ] Essais : enregistrer, envoyer, écouter, avancer, vitesse ; pas de micro ; micro refusé ; quitter la discussion garde le vocal ; un seul son à la fois ; un vocal du site (WebM) et d'Android (M4A).
+- [x] Essais : enregistrer, envoyer, écouter, avancer, vitesse ; pas de micro ; micro refusé ; quitter la discussion garde le vocal ; un seul son à la fois ; un vocal du site (WebM) et d'Android (M4A).
 
 ### Tâche 5 : réglages
 
 **Fichiers :** `App/Screens/MyAccount`
 
-- [ ] Essais : « Montrer quand je lis et j'écris », durée de garde, place prise, changés ici et vus par un autre appareil.
+- [x] Essais : « Montrer quand je lis et j'écris », durée de garde, place prise, changés ici et vus par un autre appareil.
 
 ### Fin
 
-- [ ] Images de chaque écran regardées, clair, sombre, grandes lettres, contraste.
-- [ ] Une relecture, une passe de corrections, tous les essais, `docs/decisions/`, fusion locale, mémoire.
+- [x] Images de chaque écran regardées, clair, sombre, grandes lettres, contraste.
+- [x] Une relecture, une passe de corrections, tous les essais, `docs/decisions/`, fusion locale, mémoire.

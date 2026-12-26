@@ -76,15 +76,19 @@ public sealed partial class AccountPage : UserControl, IEntered
 
     private async void Apply()
     {
-        if (privacy is { Shortens: true, Keep: { } chosen })
+        // Un autre appareil a pu la changer : sans le savoir, on ne dirait pas ce qui va disparaître.
+        var error = await privacy.Check();
+        if (error == null && privacy is { Shortens: true, Keep: { } chosen })
         {
             // Après la question, le clavier revient d'où il venait, et ce bouton n'y sera plus.
             Kept.Enter();
             await Confirm.Ask(
                 this, Words.ShortenTitle(Dates.Duration(chosen)), Words.ShortenText, Words.Cancel,
                 new Answer(Words.ShortenAction, Danger: true, privacy.Apply));
+            return;
         }
-        else if (await privacy.Apply() is { } error) Refused.Text = Words.Error(error);
+        error ??= await privacy.Apply();
+        if (error != null) Refused.Text = Words.Error(error);
     }
 
     private void Change() => App.Session.Go(new Screen.Recover());

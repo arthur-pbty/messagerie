@@ -46,7 +46,7 @@ serve() {
 	trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$data"' EXIT
 	for port in "$@"; do
 		mkdir "$data/$port"
-		MESSAGERIE_DATA=$data/$port MESSAGERIE_LISTEN=127.0.0.1:$port target/debug/messagerie-server >"target/windows/server-$port.log" 2>&1 &
+		MESSAGERIE_DATA=$data/$port MESSAGERIE_LISTEN=127.0.0.1:$port MESSAGERIE_ACCOUNT_BYTES=$((100 << 20)) target/debug/messagerie-server >"target/windows/server-$port.log" 2>&1 &
 		tunnels+=(-R "$port:127.0.0.1:$port")
 	done
 }

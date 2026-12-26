@@ -120,6 +120,16 @@ public class AccountTest
         desk.See(Words.Done);
         await Elsewhere(false, null);
 
+        // Plus long que ce que montre cet écran, mais l'autre appareil garde tout depuis : elle demande.
+        Assert.Null(await other.Do(session => session.Attempt(engine => engine.KeepMessages(7 * 86_400))));
+        desk.Click(Words.Back);
+        desk.Click(Words.Account);
+        desk.Until("7 jours", () => desk.See("7\u00A0jours").Patterns.SelectionItem.Pattern.IsSelected.Value ? desk : null);
+        Assert.Null(await other.Do(session => session.Attempt(engine => engine.KeepMessages(null))));
+        desk.Pick("30\u00A0jours");
+        desk.Click(Words.Apply);
+        desk.Answer(Words.ShortenTitle("30\u00A0jours"), Words.Cancel);
+
         // Changé ailleurs, relu en revenant.
         Assert.Null(await other.Do(session => session.Attempt(engine => engine.ShowPresence(true))));
         desk.Click(Words.Back);

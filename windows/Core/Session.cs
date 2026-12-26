@@ -291,7 +291,7 @@ public sealed class Session(string dir, string server, string device, Vault vaul
     {
         if (done < 1) progress[file] = done;
         else progress.Remove(file);
-        foreach (var one in shelves.Values.Where(one => one.File.Id == file)) one.Done = ProgressOf(file);
+        foreach (var one in shelves.Values.Where(one => one.File.Id == file)) one.Done = done;
     }
 
     /// <summary>Où en est l'envoi ou la réception de ce fichier, de 0 à 1.</summary>

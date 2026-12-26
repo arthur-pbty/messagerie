@@ -21,7 +21,7 @@ internal static class Images
     private const long MostPixels = 24_000_000;
 
     /// <summary>Au-delà, elle remplirait la mémoire : elle s'enregistre.</summary>
-    private const long Largest = 40 * 1024 * 1024;
+    private const long Heaviest = 40 * 1024 * 1024;
 
     /// <summary>Une image animée garde plusieurs images entières en mémoire. Au-delà, elle ne bouge pas.</summary>
     private const long MostMovingPixels = 2_100_000;
@@ -102,7 +102,7 @@ internal static class Images
     public static async Task<ImageSource?> Drawn(Contents contents, FileKind.Image kind, uint side)
     {
         using var opened = new SealedStream(contents);
-        if (opened.Length > Largest) return null;
+        if (opened.Length > Heaviest) return null;
         var genre = kind.Format switch
         {
             ImageFormat.Png => BitmapDecoder.PngDecoderId,
@@ -110,22 +110,24 @@ internal static class Images
             ImageFormat.Webp => BitmapDecoder.WebpDecoderId,
             _ => BitmapDecoder.JpegDecoderId,
         };
+        // L'image peut encore bouger une fois le fichier refermé.
+        var stream = new InMemoryRandomAccessStream();
+        var moves = false;
         try
         {
-            // En mémoire, une fois pour toutes : l'image peut encore bouger une fois le fichier refermé.
-            var stream = new InMemoryRandomAccessStream();
             var into = stream.AsStreamForWrite();
             await opened.CopyToAsync(into);
             await into.FlushAsync();
             stream.Seek(0);
             var decoder = await BitmapDecoder.CreateAsync(genre, stream);
-            var points = (long)decoder.PixelWidth * decoder.PixelHeight;
+            var points = await Largest(decoder, kind.Format);
             if (points > MostPixels) return null;
             if (kind.Format != ImageFormat.Gif || decoder.FrameCount < 2 || points > MostMovingPixels) return Paint(await Read(decoder, side));
             stream.Seek(0);
             // La personne a peut-être coupé les animations de son ordinateur.
             var moving = new BitmapImage { AutoPlay = new UISettings().AnimationsEnabled };
             await moving.SetSourceAsync(stream);
+            moves = true;
             return moving;
         }
         catch (Exception)
@@ -133,6 +135,26 @@ internal static class Images
             // Windows a mille façons de dire qu'une image est abîmée. Aucune ne doit fermer l'app.
             return null;
         }
+        finally
+        {
+            if (!moves) stream.Dispose();
+        }
+    }
+
+    /// <summary>Les points de la plus grande. Une image animée en a plusieurs, posées sur un écran qui a sa propre taille.</summary>
+    private static async Task<long> Largest(BitmapDecoder decoder, ImageFormat format)
+    {
+        var most = (long)decoder.PixelWidth * decoder.PixelHeight;
+        if (format != ImageFormat.Gif) return most;
+        const string Width = "/logscrdesc/Width", Height = "/logscrdesc/Height";
+        var screen = await decoder.BitmapContainerProperties.GetPropertiesAsync([Width, Height]);
+        most = Math.Max(most, (long)(ushort)screen[Width].Value * (ushort)screen[Height].Value);
+        for (var i = 1u; i < decoder.FrameCount && most <= MostPixels; i++)
+        {
+            var one = await decoder.GetFrameAsync(i);
+            most = Math.Max(most, (long)one.PixelWidth * one.PixelHeight);
+        }
+        return most;
     }
 
     private static WriteableBitmap Paint(Pixels image)

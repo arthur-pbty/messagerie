@@ -37,7 +37,11 @@ public sealed partial class Selection : UserControl
             gone.Close();
             list.Children.Remove(gone);
         }
-        foreach (var one in chosen.Skip(list.Children.Count)) list.Children.Add(new Tile(one, this));
+        for (var i = 0; i < chosen.Count; i++)
+        {
+            // Un nouveau peut venir avant les autres.
+            if (i == list.Children.Count || ((Tile)list.Children[i]).Chosen != chosen[i]) list.Children.Insert(i, new Tile(chosen[i], this));
+        }
         foreach (var one in list.Children.Cast<Tile>()) one.IsHitTestVisible = !leaving;
         room.Visibility = See.If(chosen.Count > 0);
         Check();
@@ -56,11 +60,18 @@ public sealed partial class Selection : UserControl
     {
         private const double Side = 56;
         private readonly Selection owner;
+        private readonly string name;
+        private readonly Border seen = new() { VerticalAlignment = VerticalAlignment.Center };
 
         public Tile(Chosen chosen, Selection owner)
         {
-            (Chosen, this.owner) = (chosen, owner);
+            (Chosen, this.owner, name) = (chosen, owner, Names.Shown(chosen.Name));
             IsTabStop = false;
+            var remove = new Button { Style = App.Of<Style>("IconButton"), Width = 36, Height = 36, Content = new Sign { Kind = Signs.Cross, Thick = 2 } };
+            AutomationProperties.SetName(remove, Words.RemoveFile(name));
+            ToolTipService.SetToolTip(remove, Words.RemoveFile(name));
+            remove.Click += (_, _) => owner.Removed?.Invoke(chosen);
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, MinHeight = Side, Children = { seen, remove } };
             chosen.PropertyChanged += Changed;
             Show();
         }
@@ -75,27 +86,21 @@ public sealed partial class Selection : UserControl
             owner.Check();
         }
 
+        /// <summary>Seulement ce qu'on voit : le bouton garde le clavier.</summary>
         private void Show()
         {
-            var name = Names.Shown(Chosen.Name);
-            var remove = new Button { Style = App.Of<Style>("IconButton"), Width = 36, Height = 36, Content = new Sign { Kind = Signs.Cross, Thick = 2 } };
-            AutomationProperties.SetName(remove, Words.RemoveFile(name));
-            ToolTipService.SetToolTip(remove, Words.RemoveFile(name));
-            remove.Click += (_, _) => owner.Removed?.Invoke(Chosen);
-            FrameworkElement seen;
             if (Chosen.Ready?.Thumbnail is { } bytes)
             {
                 var image = new BitmapImage { DecodePixelType = DecodePixelType.Logical };
                 Draw(image, bytes);
                 var shown = new Image { Source = image, Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center };
                 AutomationProperties.SetName(shown, name);
-                seen = new Grid { Width = Side, Height = Side, CornerRadius = new(4), Background = App.Of<Brush>("Gum"), Children = { shown } };
+                seen.Child = new Grid { Width = Side, Height = Side, CornerRadius = new(4), Background = App.Of<Brush>("Gum"), Children = { shown } };
             }
             else
             {
-                seen = new StackPanel
+                seen.Child = new StackPanel
                 {
-                    VerticalAlignment = VerticalAlignment.Center,
                     MaxWidth = 200,
                     Children =
                     {
@@ -108,7 +113,6 @@ public sealed partial class Selection : UserControl
                     },
                 };
             }
-            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, MinHeight = Side, Children = { seen, remove } };
         }
 
         private static async void Draw(BitmapImage image, byte[] bytes)

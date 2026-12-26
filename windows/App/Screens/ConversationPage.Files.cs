@@ -35,7 +35,8 @@ public sealed partial class ConversationPage
         if (!Has(open)) session.Back();
     }
 
-    private bool Has(string file) => discussion.Messages.Any(one => one.Message.Id == file && one.Message.Content is Content.File);
+    /// <summary>Même s'il n'est pas parti.</summary>
+    private bool Has(string file) => Balloons.Any(one => one.Value.Message.Id == file && one.Value.File != null);
 
     /// <summary>Des fichiers tirés d'une autre fenêtre, sur toute la discussion.</summary>
     private void Accept()
@@ -64,20 +65,7 @@ public sealed partial class ConversationPage
         if (!Takes(drag)) return;
         drag.Handled = true;
         var wait = drag.GetDeferral();
-        try
-        {
-            var (files, folder) = await Clipped.Files(drag.DataView);
-            if (files.Count > 0) Writes.Take(files);
-            if (folder) Writes.Object(Words.FolderRefused);
-        }
-        // L'autre app a repris ce qu'elle donnait.
-        catch (Exception)
-        {
-            Writes.Object(Words.FileUnreadable);
-        }
-        finally
-        {
-            wait.Complete();
-        }
+        await Writes.Take(() => drag.DataView);
+        wait.Complete();
     }
 }
