@@ -7,8 +7,9 @@ use gtk::{gdk, glib};
 
 use super::{
     field::{Field, fill},
-    parts::{self, Shared, Sheet, View, button, column, problem, say, sentence, text},
+    parts::{self, Shared, Sheet, View, button, column, problem, say, sentence, spaced, text},
     question::{self, Answer},
+    settings::SettingsView,
 };
 use crate::{
     dates,
@@ -147,6 +148,8 @@ pub fn account(session: &Shared) -> Option<View> {
     mine.append(&text(words::ID_USE, "soft"));
     page.append(&mine);
     page.append(&devices(session));
+    let settings = SettingsView::new(session);
+    page.append(&settings.widget);
 
     let secrets = column(0);
     secrets.append(&text(words::ACCOUNT_SECRETS, "section"));
@@ -185,7 +188,7 @@ pub fn account(session: &Shared) -> Option<View> {
     let delete = move || going.go(Screen::DeleteAccount);
     leaving.append(&button(words::ACCOUNT_DELETE, "danger", delete));
     page.append(&leaving);
-    Some(sheet.reads())
+    Some(sheet.reads().keeping(settings))
 }
 
 /// Les appareils du compte, relus à chaque retour sur l'écran.
@@ -347,10 +350,4 @@ pub fn copying(name: &'static str, copied: String, secret: bool) -> gtk::Button 
 /// Des mots passés au surligneur.
 fn marked(said: &str) -> gtk::Label {
     gtk::Label::builder().label(said).css_classes(["marked"]).halign(gtk::Align::Start).build()
-}
-
-fn spaced<W: IsA<gtk::Widget>>(widget: W, above: i32, below: i32) -> W {
-    widget.set_margin_top(above);
-    widget.set_margin_bottom(below);
-    widget
 }

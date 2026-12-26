@@ -18,6 +18,7 @@ mod question;
 mod schedule;
 mod scheduled;
 mod screens;
+mod settings;
 mod shell;
 mod theme;
 mod viewer;

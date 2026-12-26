@@ -249,3 +249,10 @@ pub fn sentence(code: &str) -> String {
 }
 
 pub type Shared = Rc<Session>;
+
+/// Avec de la place au-dessus et au-dessous.
+pub fn spaced<W: IsA<gtk::Widget>>(widget: W, above: i32, below: i32) -> W {
+    widget.set_margin_top(above);
+    widget.set_margin_bottom(below);
+    widget
+}

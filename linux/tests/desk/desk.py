@@ -318,6 +318,12 @@ def obey(order):
         time.sleep(0.5)
     elif act == "able":
         return able(given[0])
+    elif act == "ticked":
+        def ticked():
+            node = find(given[0])
+            return node and node.get_state_set().contains(Atspi.StateType.CHECKED)
+
+        until(f"« {given[0]} » coché", ticked)
     elif act == "texts":
         return [one for one in map(told, shown()) if one]
     elif act == "count":

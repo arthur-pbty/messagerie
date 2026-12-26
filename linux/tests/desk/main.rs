@@ -35,6 +35,15 @@ fn alone() -> (Server, desk::Desk) {
     (server, desk)
 }
 
+/// Attend que ce soit vrai, ailleurs que sur cet écran.
+fn eventually(what: &str, is_so: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !is_so() {
+        assert!(Instant::now() < end, "jamais vrai : {what}");
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// Léa devant l'app, dans sa discussion avec Paul, joué par un autre moteur.
 struct Talk {
     server: Server,

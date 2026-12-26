@@ -92,6 +92,11 @@ impl Desk {
         self.ask("wait", &[text]);
     }
 
+    /// Attend que cette case ou ce choix soit coché.
+    pub fn ticked(&mut self, choice: &str) {
+        self.ask("ticked", &[choice]);
+    }
+
     /// Gauche, haut, droite et bas de ce texte, dans la fenêtre.
     pub fn place(&mut self, text: &str) -> [i64; 4] {
         let told = self.ask("place", &[text]);

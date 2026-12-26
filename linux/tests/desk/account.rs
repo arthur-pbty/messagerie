@@ -1,6 +1,8 @@
 use messagerie_linux::words;
 
-use crate::{alone, support::PASSWORD};
+use tempfile::TempDir;
+
+use crate::{SERVERS, alone, eventually, support::PASSWORD};
 
 #[test]
 fn sign_up_then_come_back() {
@@ -149,4 +151,81 @@ fn keyboard_only() {
     desk.focused(words::NEXT);
     desk.press("Return");
     desk.see(words::CONVERSATIONS_EMPTY);
+}
+
+#[test]
+fn settings_are_the_same_on_every_device() {
+    const WEEK: u32 = 7 * 86_400;
+    let (server, mut desk) = alone();
+    let (id, dir) = (desk.sign_up("Léa"), TempDir::new().unwrap());
+    let other = SERVERS.block_on(server.open(dir.path())).engine;
+    SERVERS.block_on(other.login(id, PASSWORD.to_owned())).unwrap();
+    let elsewhere = |presence, keep| {
+        eventually("les réglages sur l'autre appareil", || {
+            let now = SERVERS.block_on(other.settings()).unwrap();
+            (now.presence, now.keep) == (presence, keep)
+        });
+    };
+    let week = "7\u{a0}jours";
+
+    desk.click(words::ACCOUNT);
+    desk.begins("Tes photos et fichiers prennent 0");
+    desk.ticked(words::PRESENCE);
+    desk.ticked(words::KEEP_FOREVER);
+    desk.tick(words::PRESENCE);
+    elsewhere(false, None);
+
+    // Plus court : elle demande d'abord.
+    desk.press("Tab");
+    desk.focused(words::KEEP_FOREVER);
+    desk.press("Down");
+    desk.press("Down");
+    desk.focused(week);
+    desk.ticked(week);
+    desk.press("Tab");
+    desk.focused(words::APPLY);
+    desk.inside(words::APPLY);
+    desk.press("Return");
+    let asked = words::shorten_title(week);
+    desk.see(&asked);
+    desk.focused(words::CANCEL);
+    desk.picture("garder-moins");
+    desk.press("Return");
+    desk.gone(&asked);
+    elsewhere(false, None);
+    desk.click(words::APPLY);
+    desk.click(words::SHORTEN_ACTION);
+    desk.see(words::DONE);
+    desk.gone(words::APPLY);
+    desk.focused(week);
+    desk.inside(words::DONE);
+    elsewhere(false, Some(WEEK));
+    desk.picture("reglages");
+
+    // Plus long : rien à craindre.
+    desk.press("Up");
+    desk.press("Up");
+    desk.ticked(words::KEEP_FOREVER);
+    desk.gone(words::DONE);
+    desk.click(words::APPLY);
+    desk.see(words::DONE);
+    elsewhere(false, None);
+
+    // Changé ailleurs, relu en revenant.
+    SERVERS.block_on(other.keep_messages(Some(WEEK))).unwrap();
+    SERVERS.block_on(other.show_presence(true)).unwrap();
+    desk.press_alt_left();
+    desk.click(words::ACCOUNT);
+    desk.ticked(words::PRESENCE);
+    desk.ticked(week);
+
+    // Plus long que ce que montre cet écran, mais l'autre appareil garde tout depuis : elle demande.
+    SERVERS.block_on(other.keep_messages(None)).unwrap();
+    desk.reach(week);
+    desk.press("Up");
+    desk.ticked("30\u{a0}jours");
+    desk.click(words::APPLY);
+    desk.see(&words::shorten_title("30\u{a0}jours"));
+    desk.press("Escape");
+    elsewhere(true, None);
 }
