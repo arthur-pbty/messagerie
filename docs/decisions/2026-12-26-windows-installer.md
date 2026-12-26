@@ -84,6 +84,7 @@ Un relecteur, un défaut critique. Tout ce qu'il a trouvé est corrigé, sauf ce
   *L'essai ne l'a jamais reproduit : la correction est de prudence.*
 - Fermer la fenêtre pendant que ça sonne faisait taire l'appel. Windows prend la suite.
 - Le site dit aussi quoi faire quand Edge retient le téléchargement.
+- En rouvrant l'app, un message commencé se reprenait par le début. Le curseur est à la fin.
 - Une désinstallation laissait le dossier d'une installation ratée et la mise à jour
   téléchargée. *Il reste une copie du désinstallateur dans les fichiers temporaires, que
   Windows efface lui-même : un programme ne peut pas s'effacer tout seul.*

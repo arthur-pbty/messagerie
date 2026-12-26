@@ -49,6 +49,35 @@ public sealed class UpdatesTest
     }
 
     [Fact]
+    public void TheOfferIsReadableInEveryLook()
+    {
+        using var site = new Site();
+        site.Publish(131, Installer);
+        // Abîmée en route.
+        site.App = [.. Installer.Reverse()];
+        using (new Setting(Setting.Colors, "AppsUseLightTheme", 0)) Look("sombre");
+        using (new Contrast()) Look("contraste");
+        using (new Setting(Setting.Letters, "TextScaleFactor", 225)) Look("grand");
+
+        void Look(string name)
+        {
+            site.Ready = Task.CompletedTask;
+            using var desk = new Desk(server: site.Server, with: ("MESSAGERIE_KEY", Convert.ToBase64String(site.Key)));
+            desk.Click(Words.UpdateTake);
+            desk.See(Words.UpdateFailed("invalid_file"));
+            desk.Picture($"{name}-mise-a-jour-abimee");
+            desk.Inside();
+            var rest = new TaskCompletionSource();
+            site.Ready = rest.Task;
+            desk.Click(Words.Retry);
+            desk.See(Words.UpdateFetching);
+            desk.Picture($"{name}-mise-a-jour");
+            desk.Inside();
+            rest.SetResult();
+        }
+    }
+
+    [Fact]
     public async Task WithoutWebViewTheCallSaysWhatIsMissing()
     {
         using var friend = new Computer();
