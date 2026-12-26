@@ -22,6 +22,8 @@ Fait, dans le navigateur et dans l'app Android :
   de qui ;
 - connexion d'un nouvel appareil par QR code, lu avec l'app Android.
 
+L'app Windows commence : comptes, amis et messages texte.
+
 La suite est dans
 [la conception](docs/superpowers/specs/2026-12-22-messagerie-design.md), et ce qui
 a été décidé en codant dans [`docs/decisions`](docs/decisions).
@@ -40,6 +42,8 @@ pour les tests.
 | `make android` | construit l'app Android, pas encore signée |
 | `make android-test` | essaie l'app Android sur un téléphone virtuel |
 | `make android-publish` | signe l'app et la prépare pour le site, dans `target/android.tar.gz` |
+| `make windows-engine` | construit le moteur de l'app Windows, depuis Linux |
+| `make windows-test` | essaie l'app Windows, ici puis sur une machine Windows |
 | `make build` | construit le serveur (`target/release/messagerie-server`) et le site (`web/dist`) |
 
 ## Lancer le serveur
@@ -110,6 +114,16 @@ enregistrés dans Git : publier toujours depuis `main`.
 **La clé ne se remplace pas.** Android refuse une mise à jour signée par une autre : sans
 elle, tout le monde devrait désinstaller l'app, puis se reconnecter.
 
+## Essayer l'app Windows
+
+Son moteur se compile ici ; ses écrans, sur une machine Windows 11 jointe par SSH, avec le
+SDK de .NET 10 et une session ouverte. Son adresse va dans `WINDOWS_MACHINE`, la clé SSH
+dans `WINDOWS_KEY`. `windows/run.sh` sans rien dit ce qu'il sait faire.
+
+L'app finale ne connaît que le vrai serveur. Pour qu'un essai ne le touche jamais, le
+fichier `hosts` de cette machine mène `messagerie.arthurp.fr` à `127.0.0.1` :
+`windows/run.sh release` refuse de continuer sinon.
+
 ## Où est quoi
 
 | Dossier | Contenu |
@@ -121,6 +135,7 @@ elle, tout le monde devrait désinstaller l'app, puis se reconnecter.
 | `crates/app` | le client, rendu utilisable par une app installée |
 | `web` | les écrans du site |
 | `android` | l'app Android |
+| `windows` | l'app Windows |
 
 ## Ce qui vient d'ailleurs
 
