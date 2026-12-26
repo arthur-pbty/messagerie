@@ -1,4 +1,4 @@
-<!-- L'app à installer, proposée dans le navigateur d'un téléphone Android ou d'un ordinateur Windows. -->
+<!-- L'app à installer, proposée dans le navigateur d'un téléphone Android, ou d'un ordinateur Windows ou Linux. -->
 <script lang="ts">
   import { text } from '../lib/messages.ts';
 
@@ -8,6 +8,7 @@
   const apps = [
     { runs: /Android/, there: '/android/version.txt', file: '/android/messagerie.apk', words: text.apps.android },
     { runs: /Windows NT 10/, there: '/windows/annonce.txt', file: '/windows/Messagerie-installer.exe', words: text.apps.windows },
+    { runs: /Linux x86_64/, there: '/linux/annonce.txt', file: '/linux/messagerie.tar.gz', words: text.apps.linux },
   ];
 
   async function offered() {

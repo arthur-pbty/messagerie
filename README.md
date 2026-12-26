@@ -24,8 +24,7 @@ Fait, dans le navigateur et dans l'app Android :
 
 L'app Windows fait tout cela aussi, sauf lire un QR code : elle montre le sien au téléphone.
 
-L'app Linux est en cours. Il lui manque les vocaux, la lecture des vidéos, les appels et les
-notifications.
+L'app Linux est en cours. Il lui manque les vocaux, la lecture des vidéos et les appels.
 
 La suite est dans
 [la conception](docs/superpowers/specs/2026-12-22-messagerie-design.md), et ce qui
@@ -49,6 +48,7 @@ pour les tests.
 | `make windows-test` | essaie l'app Windows, ici puis sur une machine Windows |
 | `make windows-publish` | construit l'app et son installateur, les signe et les prépare pour le site, dans `target/windows.tar.gz` |
 | `make linux` | construit l'app Linux, dans `target/app/messagerie` |
+| `make linux-publish` | construit l'app Linux, la signe et la prépare pour le site, dans `target/linux.tar.gz` |
 | `make linux-test` | essaie l'app Linux, dans un bureau à part |
 | `make build` | construit le serveur (`target/release/messagerie-server`) et le site (`web/dist`) |
 
@@ -133,6 +133,18 @@ Le site propose alors l'app aux ordinateurs Windows, et l'app déjà installée 
 nouvelle version dans l'heure. Le numéro de version se compte comme pour Android, et **la clé
 est la même** : l'app en porte l'autre moitié, dans `windows/App/Place.cs`, et refuse ce
 qu'une autre a signé.
+
+## Publier l'app Linux
+
+```sh
+MESSAGERIE_KEY=chemin/de/la/cle make linux-publish
+tar xzf target/linux.tar.gz -C dossier/du/site
+```
+
+Le site la propose aux ordinateurs Linux, et l'app installée annonce la nouvelle version dans
+l'heure. Version et clé sont celles des autres apps ; l'autre moitié de la clé est dans
+`linux/src/ui/mod.rs`. L'app demande GTK 4.18 et libadwaita 1.7 : Debian 13, Ubuntu 26.04 ou
+Fedora 42 au moins.
 
 ## Essayer l'app Windows
 

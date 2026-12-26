@@ -11,7 +11,7 @@ export ANDROID_NDK_HOME ?= $(ANDROID_HOME)/ndk/30.0.16248370
 XWIN = PATH="$(CURDIR)/target/windows/llvm:$(CURDIR)/.tools/bin:$$PATH" XWIN_ARCH=x86_64 AWS_LC_SYS_PREBUILT_NASM=1 \
 	CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static" cargo xwin
 
-.PHONY: android android-engine android-publish android-test build dev help linux linux-test relay setup test wasm windows-call windows-engine windows-engine-test windows-publish windows-setup windows-test
+.PHONY: android android-engine android-publish android-test build dev help linux linux-publish linux-test relay setup test wasm windows-call windows-engine windows-engine-test windows-publish windows-setup windows-test
 
 help: ## Affiche cette aide
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -131,6 +131,9 @@ android-test: ## Vérifie l'app Android, sur un téléphone virtuel
 
 linux: ## Construit l'app Linux
 	cargo build --package messagerie-linux --profile $(PROFILE)
+
+linux-publish: ## Construit l'app Linux et la signe avec la clé MESSAGERIE_KEY, prête à mettre sur le site
+	linux/publish.sh
 
 # Chaque essai à l'écran ouvre son propre bureau, sans rien voir de celui de la personne.
 linux-test: ## Vérifie l'app Linux, dans un bureau à part

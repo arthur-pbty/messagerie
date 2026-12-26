@@ -42,6 +42,14 @@ export const text = {
         "Windows peut l'arrêter aussi : clique sur « Informations complémentaires », puis sur « Exécuter quand même ».",
       ],
     },
+    linux: {
+      title: "L'app pour ton ordinateur",
+      steps: [
+        'Il lui faut un système récent : Debian 13, Ubuntu 26.04, Fedora 42, Arch Linux, ou plus récent.',
+        "Ouvre l'archive téléchargée et sors-en le fichier « messagerie ».",
+        "Ouvre ce fichier : l'app propose de s'installer.",
+      ],
+    },
     again: (name: string) => `Ouvre de nouveau le lien de ${name}, il dure 10 minutes.`,
   },
 

@@ -2,7 +2,8 @@ import { expect, test, type Page } from './site.ts';
 import { befriend, createLink, fits, join, openAccount } from './steps.ts';
 
 const offer = (page: Page) => page.getByRole('heading', { name: "L'app pour ton téléphone" });
-const offerOnWindows = (page: Page) => page.getByRole('heading', { name: "L'app pour ton ordinateur" });
+/** La même phrase sous Windows et sous Linux. */
+const offerOnComputer = (page: Page) => page.getByRole('heading', { name: "L'app pour ton ordinateur" });
 
 /** Ce que le site propose aux téléphones Android. `null` : pas encore d'app. */
 const publish = (page: Page, version: string | null) =>
@@ -16,15 +17,61 @@ const publishWindows = (page: Page, there: boolean) =>
     there ? route.fulfill({ body: 'signature\nannonce' }) : route.fulfill({ status: 404 }),
   );
 
-test('another computer is offered nothing', async ({ page }) => {
-  await Promise.all([publish(page, '12'), publishWindows(page, true)]);
-  let asked = 0;
-  page.on('request', (request) => void (asked += Number(/\/(android|windows)\//.test(request.url()))));
-  await page.goto('/');
-  await expect(page.getByRole('link', { name: 'Créer un compte' })).toBeVisible();
-  await expect(offer(page)).toHaveCount(0);
-  await expect(offerOnWindows(page)).toHaveCount(0);
-  expect(asked).toBe(0);
+/** Ce que le site propose aux ordinateurs Linux. */
+const publishLinux = (page: Page, there: boolean) =>
+  page.route('**/linux/annonce.txt', (route) =>
+    there ? route.fulfill({ body: 'signature\nannonce' }) : route.fulfill({ status: 404 }),
+  );
+
+for (const [name, system] of [
+  ['a Mac', 'Macintosh; Intel Mac OS X 10_15_7'],
+  ['a small Linux computer', 'X11; Linux aarch64'],
+]) {
+  test.describe(`on ${name}`, () => {
+    test.use({ userAgent: `Mozilla/5.0 (${system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36` });
+
+    test('nothing is offered', async ({ page }) => {
+      await Promise.all([publish(page, '12'), publishWindows(page, true), publishLinux(page, true)]);
+      let asked = 0;
+      page.on('request', (request) => void (asked += Number(/\/(android|windows|linux)\//.test(request.url()))));
+      await page.goto('/');
+      await expect(page.getByRole('link', { name: 'Créer un compte' })).toBeVisible();
+      await expect(offer(page)).toHaveCount(0);
+      await expect(offerOnComputer(page)).toHaveCount(0);
+      expect(asked).toBe(0);
+    });
+  });
+}
+
+test.describe('on a Linux computer', () => {
+  test.use({
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36',
+  });
+
+  test('the app is offered before signing up, and in the account', async ({ page }) => {
+    await publishLinux(page, true);
+    await page.goto('/');
+    await expect(offerOnComputer(page)).toBeVisible();
+    const link = page.getByRole('link', { name: "Télécharger l'app" });
+    await expect(link).toHaveAttribute('href', '/linux/messagerie.tar.gz');
+    await expect(page.getByText('Debian 13')).toBeVisible();
+    await fits(page);
+
+    await join(page, 'Léa');
+    await expect(offerOnComputer(page)).toHaveCount(0);
+    await openAccount(page, 'Léa');
+    await expect(offerOnComputer(page)).toBeVisible();
+    await fits(page);
+  });
+
+  test('nothing is offered while there is no app', async ({ page }) => {
+    await publishLinux(page, false);
+    const asked = page.waitForResponse('**/linux/annonce.txt');
+    await page.goto('/');
+    await asked;
+    await expect(page.getByRole('link', { name: 'Créer un compte' })).toBeVisible();
+    await expect(offerOnComputer(page)).toHaveCount(0);
+  });
 });
 
 test.describe('on an Android phone', () => {
@@ -81,7 +128,7 @@ test.describe('on a Windows computer', () => {
   test('the app is offered before signing up, and in the account', async ({ page }) => {
     await publishWindows(page, true);
     await page.goto('/');
-    await expect(offerOnWindows(page)).toBeVisible();
+    await expect(offerOnComputer(page)).toBeVisible();
     await expect(offer(page)).toHaveCount(0);
     const link = page.getByRole('link', { name: "Télécharger l'app" });
     await expect(link).toHaveAttribute('href', '/windows/Messagerie-installer.exe');
@@ -91,9 +138,9 @@ test.describe('on a Windows computer', () => {
     await fits(page);
 
     await join(page, 'Léa');
-    await expect(offerOnWindows(page)).toHaveCount(0);
+    await expect(offerOnComputer(page)).toHaveCount(0);
     await openAccount(page, 'Léa');
-    await expect(offerOnWindows(page)).toBeVisible();
+    await expect(offerOnComputer(page)).toBeVisible();
     await fits(page);
   });
 
@@ -103,6 +150,6 @@ test.describe('on a Windows computer', () => {
     await page.goto('/');
     await asked;
     await expect(page.getByRole('link', { name: 'Créer un compte' })).toBeVisible();
-    await expect(offerOnWindows(page)).toHaveCount(0);
+    await expect(offerOnComputer(page)).toHaveCount(0);
   });
 });
