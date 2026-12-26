@@ -8,6 +8,7 @@
 #   run.sh site           l'app et le site, dans Chrome sur cet ordinateur, qui s'appellent
 #   run.sh package        construit la version finale et son installateur, dans target/windows
 #   run.sh release        la même, puis l'essaie : elle s'installe, se met à jour et se désinstalle
+#   run.sh setup          refait l'installateur seul, avec l'app finale déjà construite, et l'essaie
 #   run.sh sh 'commande'  une commande PowerShell
 # Pour l'allumer : ssh root@pve0 qm start 210
 set -euo pipefail
@@ -145,21 +146,23 @@ half)
 	watch 'Debug\net10.0-windows10.0.26100.0\win-x64' "@set MESSAGERIE_LINK=$4
 @\$root\bin\Screens\Debug\net10.0-windows\Screens.exe -method *.SiteTest.$2 >> \$root\screens.txt 2>&1 || set failed=1"
 	;;
-package | release)
+package | release | setup)
 	send
 	# Le nombre de changements enregistrés, comme pour Android.
 	version=$(git rev-list --count HEAD)
-	powershell "Set-Location C:\messagerie\windows
+	final='Release\net10.0-windows10.0.26100.0\win-x64\publish'
+	[ "$1" = setup ] || powershell "Set-Location C:\messagerie\windows
 Remove-Item C:\messagerie\target\windows\bin\App\Release -Recurse -Force -ErrorAction SilentlyContinue
 dotnet publish App -c Release -p:Version=1.0.$version --verbosity quiet --nologo; exit \$LASTEXITCODE"
-	final='Release\net10.0-windows10.0.26100.0\win-x64\publish'
-	rm -rf target/windows/app
-	mkdir -p target/windows/app
-	"${link[@]}" "$machine" "tar -cf - -C C:\messagerie\target\windows\bin\App\\$final ." | tar -xf - -C target/windows/app
+	if [ "$1" != setup ]; then
+		rm -rf target/windows/app
+		mkdir -p target/windows/app
+		"${link[@]}" "$machine" "tar -cf - -C C:\messagerie\target\windows\bin\App\\$final ." | tar -xf - -C target/windows/app
+	fi
 	cargo run --quiet --release --package messagerie-setup --bin messagerie-pack -- \
 		target/windows/messagerie-setup.exe target/windows/app "$version" target/windows/Messagerie-installer.exe
 	echo "Version $version : $(du -sm target/windows/app | cut -f1) Mo installée, $(du -m target/windows/Messagerie-installer.exe | cut -f1) Mo à télécharger"
-	[ "$1" = release ] || exit 0
+	[ "$1" != package ] || exit 0
 	build Screens
 	tar -cf - -C target/windows Messagerie-installer.exe | "${link[@]}" "$machine" 'tar -xf - -C C:\messagerie\target\windows'
 	# Elle ne connaît que le vrai serveur, que cette machine ne doit pas pouvoir joindre.
@@ -167,7 +170,7 @@ dotnet publish App -c Release -p:Version=1.0.$version --verbosity quiet --nologo
 	run='$root\bin\Screens\Debug\net10.0-windows\Screens.exe'
 	watch "$final" "@set MESSAGERIE_INSTALLER=\$root\Messagerie-installer.exe
 @$run -method *OpensOnTheWelcome >> \$root\screens.txt 2>&1 || set failed=1
-@$run -class *.SetupTest >> \$root\screens.txt 2>&1 || set failed=1"
+@$run -class *.SetupTest ${*:2} >> \$root\screens.txt 2>&1 || set failed=1"
 	;;
 sh)
 	powershell "$2"

@@ -69,7 +69,8 @@ public sealed class SetupTest : IDisposable
         {
             try
             {
-                return one.MainModule?.FileName is { } path && (path.StartsWith(Programs, StringComparison.OrdinalIgnoreCase) || path.Contains("messagerie-installateur-"));
+                return one.MainModule?.FileName is { } path && (path.StartsWith(Programs, StringComparison.OrdinalIgnoreCase) || path.Contains("messagerie-installateur-")
+                    || Path.GetFileName(path) == "messagerie-desinstaller.exe");
             }
             // Un programme de Windows, ou il vient de se fermer.
             catch (Exception)
@@ -105,8 +106,9 @@ public sealed class SetupTest : IDisposable
         return window?.FindFirstDescendant(one => one.ByName(Words.WelcomeSignUp)) == null ? null : window;
     }).Properties.ProcessId.Value;
 
-    private static void Start(string program, string arguments = "") =>
-        Process.Start(new ProcessStartInfo(program, arguments) { UseShellExecute = false })!.Dispose();
+    /// <param name="from">Le dossier courant : le menu Démarrer et l'Explorateur donnent celui de l'app.</param>
+    private static void Start(string program, string arguments = "", string from = "") =>
+        Process.Start(new ProcessStartInfo(program, arguments) { UseShellExecute = false, WorkingDirectory = from })!.Dispose();
 
     /// <summary>Rien à moitié fait.</summary>
     private static void Clean() => Assert.Equal([Place], Directory.GetDirectories(Programs, "Messagerie*"));
@@ -134,7 +136,7 @@ public sealed class SetupTest : IDisposable
 
         // Une plus récente, demandée depuis l'app : elle se ferme et revient, sans question.
         File.Delete(Shortcut);
-        Start(Numbered(1002), "--maj");
+        Start(Numbered(1002), "--maj", from: Place);
         var second = Opened(before: first);
         dialogs.Gone();
         Assert.Equal(1002, Installed());
@@ -182,12 +184,27 @@ public sealed class SetupTest : IDisposable
         dialogs.Click("Installer");
         Opened();
         dialogs.Gone();
-        Start(Path.Combine(Place, "desinstaller.exe"));
-        dialogs.Check(Erase);
-        dialogs.Click("Désinstaller");
+        // Un autre programme tient les messages : rien n'est perdu, et on peut recommencer.
+        using (File.Open(Path.Combine(Data, "autre.txt"), FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            Remove();
+            dialogs.See("Messagerie n'a pas pu être désinstallée");
+            dialogs.Click("Fermer");
+            dialogs.Gone();
+        }
+        Assert.Equal(1003, Installed());
+        Remove();
         dialogs.See("Messagerie est désinstallée");
         dialogs.Click("Fermer");
         Assert.False(Directory.Exists(Data));
+        Assert.Empty(Directory.GetDirectories(Programs, "Messagerie*"));
+
+        void Remove()
+        {
+            Start(Path.Combine(Place, "desinstaller.exe"), from: Place);
+            dialogs.Check(Erase);
+            dialogs.Click("Désinstaller");
+        }
     }
 
     [Fact]
@@ -200,7 +217,7 @@ public sealed class SetupTest : IDisposable
         var before = File.ReadAllBytes(App);
         Start(Numbered(1001));
         dialogs.Click("Installer");
-        dialogs.See("Messagerie est encore ouverte. Quitte-la depuis son icône à côté de l'heure, puis réessaie.");
+        dialogs.See("Messagerie est encore ouverte. Finis ton appel s'il y en a un, quitte-la, puis réessaie.");
         dialogs.Picture("installateur-ouverte");
         Assert.Equal(before, File.ReadAllBytes(App));
         Clean();
@@ -210,6 +227,52 @@ public sealed class SetupTest : IDisposable
         Opened();
         Assert.Equal(1001, Installed());
         Clean();
+    }
+
+    /// <summary>Tant que rien n'est effacé, on peut changer d'avis.</summary>
+    [Fact]
+    public void RemovingCanBeCancelled()
+    {
+        Start(Numbered(1001));
+        dialogs.Click("Installer");
+        Opened();
+        dialogs.Gone();
+        foreach (var one in Running()) one.Kill();
+        // Elle ne se ferme pas tout de suite : ici, un programme qui n'écoute rien.
+        dialogs.Until("l'app fermée", () => Running().Length == 0 ? this : null);
+        File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), App, true);
+        using var stubborn = Process.Start(new ProcessStartInfo(App, "-t 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true })!;
+        Start(Path.Combine(Place, "desinstaller.exe"), "--desinstaller");
+        dialogs.Check(Erase);
+        dialogs.Click("Désinstaller");
+        dialogs.See("Désinstallation de Messagerie…");
+        dialogs.Click("Annuler");
+        dialogs.Gone();
+        stubborn.Kill();
+        Thread.Sleep(1000);
+        Assert.True(File.Exists(Path.Combine(Data, "messagerie.db")));
+        Assert.Equal(1001, Installed());
+        Clean();
+    }
+
+    /// <summary>Un site a pu déposer un faux morceau de Windows dans Téléchargements : il ne sert pas.</summary>
+    [Fact]
+    public void NothingBesideItIsLoaded()
+    {
+        var installer = Numbered(1001);
+        foreach (var used in Loaded().Where(one => one != installer)) File.Copy(used, Path.Combine(dir, Path.GetFileName(used)), true);
+        Assert.Equal([installer], Loaded().Where(one => one.StartsWith(dir, StringComparison.OrdinalIgnoreCase)));
+
+        string[] Loaded()
+        {
+            Start(installer);
+            dialogs.See("Installer Messagerie sur cet ordinateur ?");
+            var all = Running().SelectMany(one => one.Modules.Cast<ProcessModule>()).Select(one => one.FileName).ToArray();
+            dialogs.Click("Annuler");
+            dialogs.Gone();
+            dialogs.Until("sa fin", () => Running().Length == 0 ? this : null);
+            return all;
+        }
     }
 
     [Fact]

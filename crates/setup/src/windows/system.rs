@@ -2,6 +2,7 @@
 #![allow(unsafe_code, reason = "Windows ne se parle pas autrement")]
 
 use std::{
+    env,
     ffi::OsString,
     io,
     os::windows::ffi::OsStringExt,
@@ -25,6 +26,7 @@ use windows::{
                 CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
                 TH32CS_SNAPPROCESS,
             },
+            LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories},
             Registry::{
                 HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_DWORD, RegDeleteKeyValueW,
                 RegDeleteTreeW, RegGetValueW, RegSetKeyValueW,
@@ -36,8 +38,9 @@ use windows::{
         },
         UI::{
             Shell::{
-                FOLDERID_LocalAppData, FOLDERID_Programs, FOLDERID_UserProgramFiles, IShellLinkW,
-                KF_FLAG_CREATE, SHGetKnownFolderPath, ShellLink,
+                FOLDERID_LocalAppData, FOLDERID_Programs, FOLDERID_System,
+                FOLDERID_UserProgramFiles, IShellLinkW, KF_FLAG_CREATE, SHGetKnownFolderPath,
+                ShellLink,
             },
             WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow},
         },
@@ -71,6 +74,16 @@ pub fn start_menu() -> io::Result<PathBuf> {
 
 pub fn local() -> io::Result<PathBuf> {
     folder(&FOLDERID_LocalAppData)
+}
+
+/// À appeler avant tout le reste. Lancé depuis Téléchargements, il ne doit rien prendre de ce qui
+/// s'y trouve ; lancé depuis le dossier de l'app, il ne doit pas l'empêcher de bouger.
+pub fn settle() {
+    // SAFETY : rien à garder en vie.
+    let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+    if let Ok(system) = folder(&FOLDERID_System) {
+        let _ = env::set_current_dir(system);
+    }
 }
 
 /// Tant que ce qui est rendu existe, un autre installateur n'obtient rien. Attend un peu : celui

@@ -17,7 +17,7 @@ use windows::{
             Controls::{
                 TASKDIALOG_BUTTON, TASKDIALOG_FLAGS, TASKDIALOG_NOTIFICATIONS, TASKDIALOGCONFIG,
                 TASKDIALOGCONFIG_0, TDF_ALLOW_DIALOG_CANCELLATION, TDF_SHOW_PROGRESS_BAR,
-                TDF_SIZE_TO_CONTENT, TDM_CLICK_BUTTON, TDM_SET_PROGRESS_BAR_POS,
+                TDF_SIZE_TO_CONTENT, TDM_CLICK_BUTTON, TDM_ENABLE_BUTTON, TDM_SET_PROGRESS_BAR_POS,
                 TDN_BUTTON_CLICKED, TDN_CREATED, TaskDialogIndirect,
             },
             WindowsAndMessaging::{IDCANCEL, IDOK, PostMessageW, SetForegroundWindow},
@@ -29,6 +29,7 @@ use windows::{
 use super::YES;
 
 const DONE: i32 = 101;
+const STOP: i32 = IDCANCEL.0;
 
 pub struct Ask<'a> {
     pub title: &'a str,
@@ -72,7 +73,18 @@ impl Progress {
     /// Rend `false` si la personne a changé d'avis.
     pub fn tell(&self, done: f64) -> bool {
         self.post(TDM_SET_PROGRESS_BAR_POS.0 as u32, (done * 100.0) as usize);
-        !self.stopped.load(Ordering::SeqCst)
+        !self.is_stopped()
+    }
+
+    /// À partir d'ici, on ne revient plus en arrière. Rend `false` si la personne vient de
+    /// changer d'avis.
+    pub fn commit(&self) -> bool {
+        self.post(TDM_ENABLE_BUTTON.0 as u32, STOP as usize);
+        !self.is_stopped()
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
     }
 
     fn post(&self, message: u32, what: usize) {
@@ -101,7 +113,7 @@ pub fn progress<R: Send>(title: &str, work: impl FnOnce(&Progress) -> R + Send) 
         let shown = Shown {
             title,
             text: "",
-            buttons: &[(IDCANCEL.0, "Annuler")],
+            buttons: &[(STOP, "Annuler")],
             check: None,
             flags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_SHOW_PROGRESS_BAR,
             working: Some((told, over)),

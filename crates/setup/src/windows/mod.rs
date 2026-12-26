@@ -75,7 +75,7 @@ impl Trouble {
                 "Le fichier téléchargé est incomplet. Télécharge-le à nouveau.".into()
             }
             Self::StillOpen => {
-                "Messagerie est encore ouverte. Quitte-la depuis son icône à côté de l'heure, puis réessaie."
+                "Messagerie est encore ouverte. Finis ton appel s'il y en a un, quitte-la, puis réessaie."
                     .into()
             }
             Self::Held => {
@@ -99,22 +99,27 @@ struct Place {
     shortcut: PathBuf,
     /// Les messages et les clés, que l'app range elle-même.
     data: PathBuf,
+    /// Dedans, l'installateur que l'app a téléchargé.
+    update: PathBuf,
 }
 
 impl Place {
     fn find() -> io::Result<Self> {
         let programs = system::programs()?;
+        let data = system::local()?.join(NAME);
         Ok(Self {
             app: programs.join(NAME),
             new: programs.join("Messagerie.nouveau"),
             old: programs.join("Messagerie.ancien"),
             shortcut: system::start_menu()?.join("Messagerie.lnk"),
-            data: system::local()?.join(NAME),
+            update: data.join("mise-a-jour"),
+            data,
         })
     }
 }
 
 pub fn run() {
+    system::settle();
     let asked = env::args().nth(1).unwrap_or_default();
     let Some(_alone) = system::alone("Messagerie.installateur") else {
         return dialog::tell("L'installation est déjà en cours", "Une autre fenêtre s'en occupe.");
@@ -156,7 +161,13 @@ fn install(place: &Place, own: &Path, agreed: bool) {
         let done = dialog::progress(title, |progress| put(place, own, &mut pack, agreed, progress));
         match done {
             Ok(()) => break,
-            Err(Trouble::Stopped) => return,
+            Err(Trouble::Stopped) => {
+                // L'app vient peut-être de se fermer pour rien.
+                if agreed {
+                    open(place);
+                }
+                return;
+            }
             Err(trouble @ Trouble::Damaged) => return failed(&trouble),
             Err(trouble) => {
                 let ask = Ask {
@@ -236,7 +247,7 @@ fn put(
         .and_then(|()| pack.bare(&place.new.join(REMOVER)))
         .map_err(Trouble::from)
         // L'ancienne reste ouverte jusqu'au dernier moment.
-        .and_then(|()| close(place))
+        .and_then(|()| close(place, progress))
         .and_then(|()| swap(place, own));
     if unfolded.is_err() {
         let _ = clear(&place.new);
@@ -254,11 +265,11 @@ fn clear(dir: &Path) -> io::Result<()> {
     if dir.exists() { fs::remove_dir_all(dir) } else { Ok(()) }
 }
 
-/// Un fichier reste parfois tenu un instant après la fermeture d'un programme.
-fn clear_soon(dir: &Path) -> io::Result<()> {
+/// Un fichier reste parfois tenu un instant, par un antivirus ou un programme qui se ferme.
+fn soon(work: impl Fn() -> io::Result<()>) -> io::Result<()> {
     let start = Instant::now();
     loop {
-        match clear(dir) {
+        match work() {
             Err(_) if start.elapsed() < LONGEST_SWAP => sleep(Duration::from_millis(200)),
             done => return done,
         }
@@ -266,7 +277,7 @@ fn clear_soon(dir: &Path) -> io::Result<()> {
 }
 
 /// Demande à l'app de se fermer, et attend qu'elle ait fini ce qu'elle envoyait.
-fn close(place: &Place) -> Result<(), Trouble> {
+fn close(place: &Place, progress: &Progress) -> Result<(), Trouble> {
     let start = Instant::now();
     let mut told = false;
     while system::running(&place.app) {
@@ -277,6 +288,9 @@ fn close(place: &Place) -> Result<(), Trouble> {
         if start.elapsed() > LONGEST_CLOSING {
             return Err(Trouble::StillOpen);
         }
+        if progress.is_stopped() {
+            return Err(Trouble::Stopped);
+        }
         sleep(Duration::from_millis(100));
     }
     Ok(())
@@ -285,14 +299,11 @@ fn close(place: &Place) -> Result<(), Trouble> {
 fn swap(place: &Place, own: &Path) -> Result<(), Trouble> {
     // Le courant coupé juste là, l'app d'avant reviendrait à l'ouverture de Windows.
     system::once(Some(own))?;
-    let start = Instant::now();
-    let swapped = loop {
-        match replace(&place.new, &place.app, &place.old) {
-            Err(_) if start.elapsed() < LONGEST_SWAP => sleep(Duration::from_millis(200)),
-            done => break done,
-        }
-    };
-    system::once(None)?;
+    let swapped = soon(|| replace(&place.new, &place.app, &place.old));
+    // Ni l'une ni l'autre n'a pu y revenir : ce sera à l'ouverture de Windows.
+    if place.app.exists() {
+        system::once(None)?;
+    }
     Ok(swapped?)
 }
 
@@ -315,17 +326,22 @@ fn remove(place: &Place, own: &Path) {
         check: Some("Effacer aussi mes messages gardés sur cet ordinateur"),
     };
     let (true, erase) = ask.ask() else { return };
-    let done = dialog::progress("Désinstallation de Messagerie…", |_| take_away(place, erase));
-    match done {
+    let title = "Désinstallation de Messagerie…";
+    match dialog::progress(title, |progress| take_away(place, erase, progress)) {
         Ok(()) => dialog::tell("Messagerie est désinstallée", ""),
+        Err(Trouble::Stopped) => {}
         Err(trouble) => {
             dialog::tell("Messagerie n'a pas pu être désinstallée", &trouble.said());
         }
     }
 }
 
-fn take_away(place: &Place, erase: bool) -> Result<(), Trouble> {
-    close(place)?;
+/// Dans cet ordre, ce qui échoue peut se recommencer : le désinstallateur part en dernier.
+fn take_away(place: &Place, erase: bool, progress: &Progress) -> Result<(), Trouble> {
+    close(place, progress)?;
+    if !progress.commit() {
+        return Err(Trouble::Stopped);
+    }
     // Ses notifications, et son ouverture avec Windows.
     if let Ok(mut app) = Command::new(place.app.join(APP)).arg("--oublier").spawn() {
         let start = Instant::now();
@@ -334,13 +350,14 @@ fn take_away(place: &Place, erase: bool) -> Result<(), Trouble> {
         }
         let _ = app.kill();
     }
-    clear_soon(&place.app)?;
-    let _ = clear(&place.old);
-    let _ = fs::remove_file(&place.shortcut);
-    if erase {
-        clear_soon(&place.data)?;
+    soon(|| clear(if erase { &place.data } else { &place.update }))?;
+    clear(&place.old)?;
+    if place.app.exists() {
+        soon(|| fs::rename(&place.app, &place.old))?;
     }
-    // En dernier : tant qu'il reste quelque chose, on peut recommencer.
     system::unregister();
+    let _ = fs::remove_file(&place.shortcut);
+    let _ = clear(&place.new);
+    let _ = soon(|| clear(&place.old));
     Ok(())
 }

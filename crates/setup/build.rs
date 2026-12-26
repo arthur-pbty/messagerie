@@ -15,4 +15,6 @@ fn main() {
         .status();
     assert!(made.is_ok_and(|made| made.success()), "il manque llvm-rc : make windows-setup");
     println!("cargo:rustc-link-arg-bin=messagerie-setup={}", out.display());
+    // Les bibliothèques qu'il charge en s'ouvrant ne viennent que de Windows.
+    println!("cargo:rustc-link-arg-bin=messagerie-setup=/DEPENDENTLOADFLAG:0x800");
 }
