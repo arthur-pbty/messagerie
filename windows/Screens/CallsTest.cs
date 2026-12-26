@@ -150,11 +150,12 @@ public sealed partial class CallsTest
 
         // Le programme de l'image s'arrête d'un coup chez Paul, pendant qu'on lui parle : l'app reste, et il peut rappeler.
         var micro = paul.Button(Words.CallMute);
+        using var enough = new CancellationTokenSource();
         var telling = Task.Run(() =>
         {
             try
             {
-                while (true) micro.Patterns.Invoke.Pattern.Invoke();
+                while (!enough.IsCancellationRequested) micro.Patterns.Invoke.Pattern.Invoke();
             }
             catch (Exception)
             {
@@ -163,6 +164,7 @@ public sealed partial class CallsTest
         }, TestContext.Current.CancellationToken);
         paul.StopCallPage();
         paul.Until("la fin", () => paul.Find("Appel terminé") ?? paul.Find("L'appel a été coupé") ?? paul.Find("L'appel n'a pas pu passer"));
+        await enough.CancelAsync();
         await telling;
         Assert.False(paul.IsOver);
         lea.Until("la fin", () => lea.Find("Appel terminé") ?? lea.Find("L'appel a été coupé"));
