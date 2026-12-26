@@ -11,6 +11,8 @@ public sealed class Shelved(Session session, string conversation, Message messag
 
     public string Conversation => conversation;
 
+    public string Message => message.Id;
+
     public Native.File File { get; } = ((Content.File)message.Content).FileValue;
 
     /// <summary>Il arrive sans qu'on le demande.</summary>

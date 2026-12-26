@@ -14,6 +14,7 @@ public sealed partial class ConversationPage
 
     private void View(object? sender, Balloon balloon)
     {
+        Writes.Put();
         viewed = balloon.Shown.Key;
         session.Go(new Screen.Viewer(id, balloon.Message));
     }
@@ -26,12 +27,15 @@ public sealed partial class ConversationPage
         return row != null && List.ContainerFromItem(row) is ListViewItem line && line.Focus(FocusState.Programmatic);
     }
 
-    /// <summary>Le message ouvert en grand vient de disparaître : sa photo aussi.</summary>
+    /// <summary>Le message ouvert en grand, ou écouté, vient de disparaître : sa photo ou sa voix aussi.</summary>
     private void Leave()
     {
+        if (Listening.In(id) is { } heard && !Has(heard)) Listening.Stop(id);
         if (session.Screens[^1] is not Screen.Viewer { Message.Id: var open } viewer || viewer.Id != id) return;
-        if (!discussion.Messages.Any(one => one.Message.Id == open && one.Message.Content is Content.File)) session.Back();
+        if (!Has(open)) session.Back();
     }
+
+    private bool Has(string file) => discussion.Messages.Any(one => one.Message.Id == file && one.Message.Content is Content.File);
 
     /// <summary>Des fichiers tirés d'une autre fenêtre, sur toute la discussion.</summary>
     private void Accept()

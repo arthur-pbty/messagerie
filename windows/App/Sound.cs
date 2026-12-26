@@ -13,6 +13,8 @@ internal sealed partial class Sound : Observable, IDisposable
     private readonly DispatcherQueueTimer beat;
     private readonly SealedStream stream;
     private readonly MediaSource source;
+    private bool opened;
+    private bool ended;
     private bool gone;
 
     /// <param name="contents">Refermé avec ce son.</param>
@@ -22,10 +24,20 @@ internal sealed partial class Sound : Observable, IDisposable
         source = MediaSource.CreateFromStream(stream.AsRandomAccessStream(), "");
         beat = screen.CreateTimer();
         beat.Interval = TimeSpan.FromMilliseconds(100);
-        beat.Tick += (_, _) => At = Player.PlaybackSession.Position.TotalSeconds;
+        beat.Tick += (_, _) =>
+        {
+            if (opened) At = Player.PlaybackSession.Position.TotalSeconds;
+        };
         // Windows ne doit ni le montrer ni le commander hors de l'app.
         Player.CommandManager.IsEnabled = false;
-        Player.MediaOpened += (player, _) => Later(() => Length = player.PlaybackSession.NaturalDuration.TotalSeconds);
+        Player.MediaOpened += (player, _) => Later(() =>
+        {
+            opened = true;
+            Length = player.PlaybackSession.NaturalDuration.TotalSeconds;
+            // Demandé avant qu'il soit prêt.
+            if (At > 0) Seek(At);
+            player.PlaybackSession.PlaybackRate = Speed;
+        });
         Player.MediaFailed += (_, _) => Later(() =>
         {
             Rest();
@@ -34,6 +46,7 @@ internal sealed partial class Sound : Observable, IDisposable
         Player.MediaEnded += (_, _) => Later(() =>
         {
             Rest();
+            ended = true;
             At = Length;
         });
         Player.Source = source;
@@ -51,6 +64,22 @@ internal sealed partial class Sound : Observable, IDisposable
 
     public double At { get; private set => Set(ref field, value); }
 
+    public double Speed
+    {
+        get;
+        set
+        {
+            field = value;
+            if (opened && !gone) Player.PlaybackSession.PlaybackRate = value;
+        }
+    } = 1;
+
+    /// <summary>Un son commence, n'importe lequel.</summary>
+    public static event Action? Started;
+
+    /// <summary>Plus aucun son.</summary>
+    public static void Hush() => heard?.Pause();
+
     /// <summary>Windows prévient sur un autre fil, et parfois trop tard.</summary>
     private void Later(Action act) => screen.TryEnqueue(() =>
     {
@@ -63,7 +92,8 @@ internal sealed partial class Sound : Observable, IDisposable
         if (heard != this) heard?.Pause();
         heard = this;
         // Fini, il recommence.
-        if (Length > 0 && At >= Length) Seek(0);
+        if (ended) Seek(0);
+        Started?.Invoke();
         Player.Play();
         Playing = true;
         beat.Start();
@@ -85,7 +115,8 @@ internal sealed partial class Sound : Observable, IDisposable
     public void Seek(double at)
     {
         if (gone) return;
-        Player.PlaybackSession.Position = TimeSpan.FromSeconds(at);
+        ended = false;
+        if (opened) Player.PlaybackSession.Position = TimeSpan.FromSeconds(at);
         At = at;
     }
 

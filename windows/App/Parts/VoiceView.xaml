@@ -1,0 +1,49 @@
+<UserControl
+    x:Class="Messagerie.Parts.VoiceView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    Width="264"
+    IsTabStop="False">
+    <Grid Padding="4,4,11,2">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition />
+            <RowDefinition />
+        </Grid.RowDefinitions>
+        <Button
+            x:Name="Playing"
+            Margin="0,0,6,0"
+            Click="{x:Bind Toggle}"
+            FocusVisualMargin="1"
+            Style="{StaticResource IconButton}">
+            <parts:Sign x:Name="Drawn" />
+        </Button>
+        <Grid Grid.Column="1" Grid.ColumnSpan="2">
+            <parts:Bars x:Name="Sounds" Height="32" VerticalAlignment="Center" />
+            <!-- Par-dessus, sans rien dessiner : à la souris, au doigt, au clavier ou au Narrateur. -->
+            <Slider
+                x:Name="Bar"
+                AutomationProperties.Name="{x:Bind w:Words.SoundSeek}"
+                Style="{StaticResource ClearSlider}"
+                ValueChanged="Move" />
+        </Grid>
+        <TextBlock
+            x:Name="Clock"
+            Grid.Row="1"
+            Grid.Column="1"
+            VerticalAlignment="Center"
+            Style="{StaticResource Small}" />
+        <Button
+            x:Name="Hurrying"
+            Grid.Row="1"
+            Grid.Column="2"
+            Click="{x:Bind Hurry}"
+            Style="{StaticResource LinkButton}" />
+    </Grid>
+</UserControl>

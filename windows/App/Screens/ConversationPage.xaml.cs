@@ -71,6 +71,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
     {
         gone = true;
         stop();
+        Listening.Stop(id);
         session.Unshelve(id);
         minute.Stop();
         Writes.Close();

@@ -76,6 +76,33 @@ public sealed class Composer(Session session, Discussion discussion, string id)
         return error;
     }
 
+    /// <summary>Un message vocal part tout seul. Ce qui était écrit ou choisi attend.</summary>
+    public Task<string?> Speak(Chosen voice)
+    {
+        var replyTo = writing.ReplyTo;
+        writing.ReplyTo = null;
+        return session.Unbroken(Spoken());
+
+        async Task<string?> Spoken()
+        {
+            if (await voice.Wait() is not { } ready)
+            {
+                writing.ReplyTo ??= replyTo;
+                return voice.Failure;
+            }
+            var error = await session.Attempt(engine => engine.Post(id, [new("", ready.File, replyTo, null)]));
+            if (error == null)
+            {
+                session.Sent(id);
+                return null;
+            }
+            // Il n'est pas parti : à envoyer de nouveau, ou à retirer.
+            writing.Chosen = [voice, .. writing.Chosen];
+            writing.ReplyTo ??= replyTo;
+            return error;
+        }
+    }
+
     /// <param name="at">L'heure à laquelle il partira.</param>
     public Task<string?> Schedule(long at)
     {

@@ -18,6 +18,9 @@ public sealed partial class FileView : UserControl
     private Shelved? shelf;
     private double room = 300;
 
+    /// <summary>Fait au premier message vocal.</summary>
+    private VoiceView? voice;
+
     /// <summary>Le nôtre, en train de partir.</summary>
     private bool leaving;
 
@@ -34,6 +37,8 @@ public sealed partial class FileView : UserControl
     public event Action? Withdrawn;
 
     private bool IsSeen => shelf is { File.Kind: FileKind.Video } or { File.Kind: FileKind.Image, Broken: false };
+
+    private bool IsHeard => shelf is { File.Kind: FileKind.Voice, Broken: false };
 
     /// <summary>La largeur de l'image. Zéro : ce n'en est pas une.</summary>
     public double Wide => IsSeen ? Frame.Width : 0;
@@ -69,6 +74,11 @@ public sealed partial class FileView : UserControl
                 Start(now);
             }
         }
+        if (now?.File.Kind is FileKind.Voice)
+        {
+            Heard.Child = voice ??= new();
+            voice.Show(now, ink, leaving);
+        }
         Paint();
     }
 
@@ -77,6 +87,7 @@ public sealed partial class FileView : UserControl
     {
         if (leaving) return;
         if (IsSeen) Opened?.Invoke();
+        else if (IsHeard) voice?.Toggle();
         else Save();
     }
 
@@ -90,6 +101,7 @@ public sealed partial class FileView : UserControl
 
     private async void Start(Shelved now)
     {
+        if (now is { File.Kind: FileKind.Voice, Light: true, IsHere: false, Arriving: false, Failure: null, Broken: false }) Load(now);
         var preview = (now.File.Kind as FileKind.Image)?.Preview ?? (now.File.Kind as FileKind.Video)?.Preview;
         if (preview == null) return;
         if (Images.Kept(now.File.Id) is { } kept)
@@ -135,7 +147,7 @@ public sealed partial class FileView : UserControl
         if (shelf is not { } now) return;
         var film = now.File.Kind is FileKind.Video;
         // Une photo légère arrive toute seule : rien à en dire.
-        var going = leaving || (now.Arriving && (film || !now.Light || !IsSeen));
+        var going = leaving || (now.Arriving && (film || !now.Light || !(IsSeen || IsHeard)));
         var size = going ? Words.Percent(now.Done) : Words.Size(now.File.Size);
 
         Frame.Visibility = See.If(IsSeen);
@@ -148,15 +160,17 @@ public sealed partial class FileView : UserControl
         Weight.Text = Detail.Text = size;
         Stopping.Visibility = See.If(going);
 
-        Card.Visibility = See.Not(IsSeen);
+        Heard.Visibility = See.If(IsHeard);
+        Card.Visibility = See.Not(IsSeen || IsHeard);
         Card.IsHitTestVisible = Card.IsTabStop = !leaving;
         var name = Names.Shown(now.File.Name);
         Named.Text = name;
         AutomationProperties.SetName(Card, Words.SaveNamed(name, size));
         Halting.Visibility = See.If(going && !IsSeen);
 
-        var failure = IsSeen && !leaving ? now.Failure : null;
-        var trouble = failure != null ? Words.NotReceived(failure) : now.Broken && !film ? Words.BrokenImage : null;
+        var failure = (IsSeen || IsHeard) && !leaving ? now.Failure : null;
+        var broken = !now.Broken || film ? null : now.File.Kind is FileKind.Voice ? Words.BrokenVoice : Words.BrokenImage;
+        var trouble = failure != null ? Words.NotReceived(failure) : broken;
         (Trouble.Text, Trouble.Visibility) = (trouble ?? "", See.Any(trouble));
         Again.Visibility = See.If(failure != null);
         // Une seule fois la même phrase.

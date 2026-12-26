@@ -428,6 +428,41 @@
         <Setter Property="FocusVisualSecondaryBrush" Value="{ThemeResource Over}" />
         <Setter Property="FocusVisualMargin" Value="-3" />
     </Style>
+    <!-- Rien que la place où il est, à poser sur un dessin qui le montre. -->
+    <Style x:Key="ClearSlider" TargetType="Slider">
+        <Setter Property="IsThumbToolTipEnabled" Value="False" />
+        <Setter Property="LargeChange" Value="10" />
+        <Setter Property="SmallChange" Value="1" />
+        <Setter Property="StepFrequency" Value="0.1" />
+        <Setter Property="IsFocusEngagementEnabled" Value="False" />
+        <Setter Property="ManipulationMode" Value="None" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="FocusVisualPrimaryBrush" Value="{ThemeResource Action}" />
+        <Setter Property="FocusVisualSecondaryBrush" Value="{ThemeResource Paper}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Slider">
+                    <Grid x:Name="SliderContainer" Background="Transparent">
+                        <Grid x:Name="HorizontalTemplate" MinHeight="44">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition />
+                            </Grid.ColumnDefinitions>
+                            <Rectangle x:Name="HorizontalTrackRect" Grid.ColumnSpan="3" Fill="Transparent" />
+                            <Rectangle x:Name="HorizontalDecreaseRect" Fill="Transparent" />
+                            <Thumb
+                                x:Name="HorizontalThumb"
+                                Grid.Column="1"
+                                Width="2"
+                                AutomationProperties.AccessibilityView="Raw"
+                                Opacity="0" />
+                        </Grid>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
     <Style x:Key="BackButton" TargetType="Button" BasedOn="{StaticResource BareButton}">
         <!-- Le trait s'aligne sur le texte de la page, pas le bord du bouton. -->
         <Setter Property="Margin" Value="-10,0,0,0" />

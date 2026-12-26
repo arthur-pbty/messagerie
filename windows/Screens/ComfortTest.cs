@@ -10,6 +10,25 @@ namespace Messagerie.Screens;
 /// <summary>Les réglages de Windows que l'app doit suivre.</summary>
 public class ComfortTest
 {
+    /// <summary>Une photo, un fichier et un vocal de Paul, puis le micro ouvert. Deux images.</summary>
+    private static async Task Everything(Desk desk, Computer friend, string name)
+    {
+        var (_, answers) = friend.Talk(friend.Id());
+        await FilesTest.Sends(friend, answers, "mer.jpg", FilesTest.Picture(400, 300), FilesTest.Asset("mer.jpg"), "La mer");
+        desk.See("La mer");
+        await FilesTest.Sends(friend, answers, "Recette de la tarte.pdf", new FileKind.Other(), new byte[2_000]);
+        await VoicesTest.Says(friend, answers, VoicesTest.Site, 3);
+        desk.Click(Words.VoiceRecord);
+        VoicesTest.Speak(desk, 1);
+        desk.Picture($"{name}-enregistrement");
+        desk.Inside();
+        desk.Click(Words.Send);
+        // Le nôtre, puis celui de Paul.
+        desk.Until("deux vocaux", () => desk.All(Words.SoundPlay).Length == 2 ? desk : null);
+        desk.Picture($"{name}-fichiers");
+        desk.Inside();
+    }
+
     [Fact]
     public async Task Dark()
     {
@@ -21,6 +40,7 @@ public class ComfortTest
         desk.See("Très joli");
         desk.Until("le papier sombre", () => desk.Captured(across: 0.6, down: 0.4).GetBrightness() < 0.3 ? desk : null);
         desk.Picture("sombre-discussion");
+        await Everything(desk, friend, "sombre");
         desk.Click(Words.Card);
         desk.Click(Words.FriendRemove("Paul"));
         desk.See(Words.FriendRemoveTitle("Paul"));
@@ -36,7 +56,7 @@ public class ComfortTest
         using var desk = await Talk.With(friend, ["Coucou, tu viens demain ?"]);
         desk.Picture("grand-discussion");
         desk.Inside();
-        Assert.False(desk.Button(Words.Send).IsOffscreen);
+        Assert.False(desk.Button(Words.VoiceRecord).IsOffscreen);
         desk.Resize(400, 640);
         desk.Until("la flèche de retour", () => desk.Button(Words.Back) is { IsOffscreen: false } back ? back : null);
         desk.Picture("grand-etroite");
@@ -44,6 +64,7 @@ public class ComfortTest
         desk.Write(Words.Write, "Oui");
         desk.Click(Words.Send);
         desk.OnScreen("Oui");
+        await Everything(desk, friend, "grand");
         desk.Click(Words.Back);
         desk.See(Words.Add);
         desk.Picture("grand-liste");
@@ -65,12 +86,13 @@ public class ComfortTest
         Desk.Press(VirtualKeyShort.ENTER);
         desk.See("Très joli");
         desk.Picture("contraste-discussion");
+        await Everything(desk, friend, "contraste");
+        desk.Write(Words.Write, "Encore");
         Assert.Equal(Contrast.Paper, desk.Captured(across: 0.6, down: 0.4));
         // Windows ne colle pas de papier derrière le texte des boutons.
         var (send, room) = (desk.Button(Words.Send).BoundingRectangle, desk.Window.BoundingRectangle);
-        Assert.Equal(
-            Contrast.Link,
-            desk.Captured((send.Left + send.Width / 2.0 - 20 - room.Left) / room.Width, (send.Top + send.Height / 2.0 - 10 - room.Top) / room.Height));
+        var (across, down) = ((send.Left + send.Width / 2.0 - 20 - room.Left) / room.Width, (send.Top + send.Height / 2.0 - 10 - room.Top) / room.Height);
+        desk.Until("la couleur du bouton", () => desk.Captured(across, down) == Contrast.Link ? desk : null);
         desk.Click(Words.Card);
         desk.Click(Words.FriendRemove("Paul"));
         desk.See(Words.FriendRemoveTitle("Paul"));

@@ -63,7 +63,7 @@ internal sealed class Desk : IDisposable
         Until("la fenêtre devant les autres", () => IsFront ? this : null);
     }
 
-    private bool IsFront => GetForegroundWindow() == Window.Properties.NativeWindowHandle.Value;
+    public bool IsFront => GetForegroundWindow() == Window.Properties.NativeWindowHandle.Value;
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern nint GetForegroundWindow();

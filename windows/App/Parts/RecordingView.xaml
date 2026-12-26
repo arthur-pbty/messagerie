@@ -1,0 +1,42 @@
+<UserControl
+    x:Class="Messagerie.Parts.RecordingView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    AutomationProperties.Name="{x:Bind w:Words.VoiceRecording}"
+    IsTabStop="False">
+    <StackPanel>
+        <parts:Problem x:Name="Stopped" Margin="0,0,0,8" />
+        <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button
+                Height="50"
+                AutomationProperties.Name="{x:Bind w:Words.Cancel}"
+                Click="{x:Bind Forget}"
+                Style="{StaticResource IconButton}"
+                ToolTipService.ToolTip="{x:Bind w:Words.Cancel}">
+                <parts:Sign Kind="Cross" />
+            </Button>
+            <parts:Bars x:Name="Sounds" Grid.Column="1" Height="32" VerticalAlignment="Center" />
+            <TextBlock
+                x:Name="Clock"
+                Grid.Column="2"
+                MinWidth="42"
+                VerticalAlignment="Center"
+                Style="{StaticResource Strong}"
+                TextAlignment="Right" />
+            <Button
+                x:Name="Sending"
+                Grid.Column="3"
+                Click="{x:Bind Send}"
+                Content="{x:Bind w:Words.Send}"
+                Style="{StaticResource PrimaryButton}" />
+        </Grid>
+    </StackPanel>
+</UserControl>

@@ -61,6 +61,7 @@
                 Content="{x:Bind w:Words.Cancel}"
                 Style="{StaticResource OverButton}" />
         </Grid>
+        <Border x:Name="Heard" HorizontalAlignment="Left" />
         <TextBlock x:Name="Trouble" Margin="11,6,11,4" />
         <Button
             x:Name="Again"

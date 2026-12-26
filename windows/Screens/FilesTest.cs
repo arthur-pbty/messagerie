@@ -27,7 +27,7 @@ public sealed class FilesTest : IDisposable
         return path;
     }
 
-    private static byte[] Asset(string name) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", name));
+    internal static byte[] Asset(string name) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", name));
 
     /// <summary>Rouge à gauche, bleue à droite.</summary>
     private static Bitmap Halves(int width, int height, Color left, Color right)
@@ -92,7 +92,7 @@ public sealed class FilesTest : IDisposable
     }
 
     /// <summary>Paul envoie ce fichier, avec ce qu'il veut en dire.</summary>
-    private static async Task Sends(Computer friend, Composer answers, string name, FileKind kind, byte[] bytes, string text = "")
+    internal static async Task Sends(Computer friend, Composer answers, string name, FileKind kind, byte[] bytes, string text = "")
     {
         var id = friend.Id();
         friend.Do(session =>
@@ -104,7 +104,7 @@ public sealed class FilesTest : IDisposable
         Assert.Null(await friend.Do(_ => answers.Send()));
     }
 
-    private static FileKind.Image Picture(uint width, uint height, Native.ImageFormat format = Native.ImageFormat.Jpeg, string preview = "") =>
+    internal static FileKind.Image Picture(uint width, uint height, Native.ImageFormat format = Native.ImageFormat.Jpeg, string preview = "") =>
         new(format, width, height, preview);
 
     [Fact]

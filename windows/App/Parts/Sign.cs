@@ -15,6 +15,7 @@ public enum Signs
     Pause,
     File,
     Down,
+    Micro,
 }
 
 /// <summary>Un dessin fait de traits, sur un carré de 24.</summary>
@@ -46,6 +47,7 @@ public sealed partial class Sign : UserControl
             Signs.Play => "M8.2,5L18.8,12L8.2,19Z",
             Signs.Pause => "M8.5,5.5V18.5M15.5,5.5V18.5",
             Signs.File => "M6,3.2H13.6L18,7.6V20.8H6ZM13.6,3.2V7.6H18",
+            Signs.Micro => "M9,6.2A3,3,0,0,1,15,6.2V11.6A3,3,0,0,1,9,11.6ZM5.4,11.4A6.6,6.6,0,0,0,18.6,11.4M12,18V21.2",
             Signs.Down => "M12,3.8V15.2M6.6,10L12,15.4L17.4,10M5,20.2H19",
             // Des points : un trait sans longueur, au bout rond.
             _ => "M5,12h0.01M12,12h0.01M19,12h0.01",

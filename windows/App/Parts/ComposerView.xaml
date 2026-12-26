@@ -9,6 +9,13 @@
         <Button x:Name="Planned" Click="{x:Bind Plans}" Style="{StaticResource LinkButton}" Visibility="Collapsed" />
         <TextBlock x:Name="Vanishing" Margin="0,0,0,6" Style="{StaticResource Small}" Visibility="Collapsed" />
         <parts:Problem x:Name="Trouble" Margin="0,0,0,8" />
+        <Button
+            x:Name="Allowing"
+            Margin="0,-6,0,6"
+            Click="{x:Bind Allow}"
+            Content="{x:Bind w:Words.MicrophoneSettings}"
+            Style="{StaticResource LinkButton}"
+            Visibility="Collapsed" />
         <Grid x:Name="About" Margin="0,0,0,8" ColumnSpacing="10" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -29,7 +36,12 @@
             </Button>
         </Grid>
         <parts:Selection x:Name="Chosen" Refused="Refuse" Removed="Remove" />
-        <Grid>
+        <parts:RecordingView
+            x:Name="Recording"
+            Dropped="Forget"
+            Sent="Speak"
+            Visibility="Collapsed" />
+        <Grid x:Name="Line">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition />
@@ -76,6 +88,18 @@
                 VerticalAlignment="Bottom"
                 Click="{x:Bind Send}"
                 Style="{StaticResource PrimaryButton}" />
+            <Button
+                x:Name="Talking"
+                Grid.Column="2"
+                Height="50"
+                Margin="10,0,0,0"
+                VerticalAlignment="Bottom"
+                AutomationProperties.Name="{x:Bind w:Words.VoiceRecord}"
+                Click="{x:Bind Talk}"
+                Style="{StaticResource IconButton}"
+                ToolTipService.ToolTip="{x:Bind w:Words.VoiceRecord}">
+                <parts:Sign Kind="Micro" />
+            </Button>
         </Grid>
     </StackPanel>
 </UserControl>

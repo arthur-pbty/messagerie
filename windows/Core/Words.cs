@@ -351,6 +351,7 @@ public static class Words
         "microphone_refused" => MicrophoneRefused,
         "microphone_missing" => MicrophoneMissing,
         "microphone_busy" => "Le micro ne répond pas. Une autre app l'utilise peut-être.",
+        "voice_unwritable" => "Windows ne sait pas enregistrer le son sur cet ordinateur. Installe son «\u00A0Pack de fonctionnalités multimédias\u00A0», puis réessaie.",
         "storage_full" => "Tu n'as plus de place. Supprime des photos ou des fichiers pour tous, puis réessaie.",
         "expired_invitation" => "Ce lien ne marche plus\u00A0: il a déjà servi, ou ses 10 minutes sont passées. Demande un nouveau lien à la personne qui te l'a envoyé.",
         "own_invitation" => "C'est ton propre lien. Envoie-le à la personne que tu veux ajouter.",

@@ -20,6 +20,7 @@
     <Using Remove="System.Windows.Forms" />
     <!-- L'ami, en face, n'a pas besoin d'écran. -->
     <Compile Include="..\Tests\Computer.cs" />
+    <None Include="Assets\*" CopyToOutputDirectory="PreserveNewest" />
     <!-- Les mêmes que pour Android. -->
     <None Include="..\..\android\app\src\androidTest\assets\*" LinkBase="Assets" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(Engine)messagerie_app.dll" CopyToOutputDirectory="PreserveNewest" />

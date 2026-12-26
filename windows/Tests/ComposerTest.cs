@@ -45,6 +45,50 @@ public class ComposerTest(Friends friends) : IClassFixture<Friends>
     }
 
     [Fact]
+    public async Task AVoiceLeavesAloneOrWaits()
+    {
+        var (lea, tom) = (friends.Lea, friends.Tom);
+        var (mine, composer) = lea.Talk(friends.Id);
+        var (his, asks) = tom.Talk(friends.Id);
+        await tom.Do(session =>
+        {
+            session.Draft(friends.Id).Text = "Tu viens ?";
+            return asks.Send();
+        });
+        var question = lea.Until("la question", _ => mine.Messages.LastOrDefault(one => one.Message.Text == "Tu viens ?"));
+        Chosen Say(Session session, byte[] sound) => new(
+            Words.VoiceRecord, session, async engine => new(await Chosen.Keep(engine, "vocal.m4a", new FileKind.Voice(3, new int[Voice.Bars]), new MemoryStream(sound))));
+
+        // Ce qui est revenu pendant qu'on parlait reste là.
+        var error = await lea.Do(session =>
+        {
+            var writing = session.Draft(friends.Id);
+            (writing.ReplyTo, writing.Text) = (question.Message.Id, "Pas fini");
+            return composer.Speak(Say(session, Bytes(5_000, 3)));
+        });
+        Assert.Null(error);
+        Assert.Equal(("Pas fini", null, 0), lea.Get(session => (session.Draft(friends.Id).Text, session.Draft(friends.Id).ReplyTo, session.Draft(friends.Id).Chosen.Count)));
+        var heard = tom.Until("le vocal", _ => his.Messages.LastOrDefault(one => one.Message is { Seq: not null, Content: Content.File { FileValue.Kind: FileKind.Voice } }));
+        Assert.Equal(("", question.Message.Id), (heard.Message.Text, heard.Message.ReplyTo));
+
+        // Refusé : il attend avec le reste, et la réponse aussi.
+        error = await lea.Do(session =>
+        {
+            session.Draft("nulle part").ReplyTo = question.Message.Id;
+            return new Composer(session, mine, "nulle part").Speak(Say(session, Bytes(5_000, 4)));
+        });
+        Assert.NotNull(error);
+        Assert.Equal(Words.VoiceRecord, lea.Get(session => Assert.Single(session.Draft("nulle part").Chosen).Name));
+        Assert.Equal(question.Message.Id, lea.Get(session => session.Draft("nulle part").ReplyTo));
+
+        // Rien d'utilisable dedans : seule l'erreur reste.
+        error = await lea.Do(session => composer.Speak(new(Words.VoiceRecord, session, _ => throw new IOException())));
+        Assert.Equal("file_unreadable", error);
+        Assert.Empty(lea.Get(session => session.Draft(friends.Id).Chosen));
+        lea.Do(session => session.Draft(friends.Id).Text = "");
+    }
+
+    [Fact]
     public async Task AFileSentJustBeforeClosingArrivesOnce()
     {
         var (lea, tom) = (friends.Lea, friends.Tom);

@@ -23,6 +23,10 @@ public sealed partial class ComposerView : UserControl
 
     /// <summary>Un message déjà envoyé, en train de changer. Ce qui était commencé attend.</summary>
     private Message? editing;
+
+    /// <summary>Un message vocal, à la place du champ.</summary>
+    private Recorder? recorder;
+    private bool opening;
     private bool gone;
 
     public ComposerView()
@@ -30,6 +34,11 @@ public sealed partial class ComposerView : UserControl
         InitializeComponent();
         Entry.GotFocus += (_, _) => Look();
         Entry.LostFocus += (_, _) => Look();
+        // Un autre écran a pris la place.
+        Unloaded += (_, _) =>
+        {
+            if (!IsLoaded) Put();
+        };
     }
 
     public Composer Open(string conversation, Discussion open)
@@ -47,13 +56,18 @@ public sealed partial class ComposerView : UserControl
     /// <summary>La page se ferme.</summary>
     public void Close()
     {
+        Put();
         gone = true;
         writing.PropertyChanged -= Changed;
         discussion.PropertyChanged -= Found;
         Chosen.Show([], false);
     }
 
-    public void Enter() => Entry.Focus(FocusState.Programmatic);
+    public void Enter()
+    {
+        if (recorder != null) Recording.Enter();
+        else Entry.Focus(FocusState.Programmatic);
+    }
 
     /// <summary>Ce qui a changé chez l'ami, ou dans les réglages de la discussion.</summary>
     public void Introduce(Conversation now)
@@ -63,6 +77,8 @@ public sealed partial class ComposerView : UserControl
         Planned.Visibility = See.If(now.Scheduled > 0);
         Vanishing.Text = now.Lasts is { } lasts ? Words.Vanishing(Dates.Duration(lasts)) : "";
         Vanishing.Visibility = See.If(now.Lasts != null);
+        // On ne lui parle plus.
+        if (!now.AreFriends()) Put();
         Show();
     }
 
@@ -70,12 +86,13 @@ public sealed partial class ComposerView : UserControl
     public void Tell(string? code)
     {
         if (gone && code != null) session.Notice = Words.Error(code);
-        else Trouble.Text = code == null ? null : Words.Error(code);
+        else Object(code == null ? null : Words.Error(code));
+        Allowing.Visibility = See.If(code == "microphone_refused");
     }
 
     public void Reply(Message message)
     {
-        Stop();
+        Quit();
         writing.ReplyTo = message.Id;
         Enter();
     }
@@ -84,14 +101,22 @@ public sealed partial class ComposerView : UserControl
 
     private void Edit(Message message, string text)
     {
+        Put();
         editing = message;
         Fill(text);
         Show();
         Enter();
     }
 
-    /// <summary>Ne répond plus, ou ne modifie plus. `false` : il n'y avait rien à arrêter.</summary>
+    /// <summary>N'enregistre plus, ne répond plus, ou ne modifie plus. `false` : il n'y avait rien à arrêter.</summary>
     public bool Stop()
+    {
+        if (recorder == null) return Quit();
+        Forget();
+        return true;
+    }
+
+    private bool Quit()
     {
         if (editing != null)
         {
@@ -107,7 +132,7 @@ public sealed partial class ComposerView : UserControl
 
     private void GiveUp()
     {
-        Stop();
+        Quit();
         Enter();
     }
 
@@ -127,6 +152,11 @@ public sealed partial class ComposerView : UserControl
         Chosen.Show(writing.Chosen, writing.Leaving);
         Sending.Content = editing != null ? Words.FriendSave : Words.Send;
         Sending.IsEnabled = editing != null || !writing.Leaving;
+        // Rien à envoyer : on peut le dire.
+        var silent = editing == null && writing.IsEmpty;
+        Sending.Visibility = See.Not(silent);
+        Talking.Visibility = See.If(silent);
+        Line.Visibility = See.If(recorder == null);
     }
 
     private void Changed(object? sender, PropertyChangedEventArgs change)
@@ -205,15 +235,77 @@ public sealed partial class ComposerView : UserControl
         }
         Note();
         if (writing.IsEmpty) return;
-        Trouble.Text = null;
+        Object(null);
         Tell(await composer.Send());
     }
+
+    private async void Talk()
+    {
+        if (opening || recorder != null) return;
+        opening = true;
+        Object(null);
+        var (made, error) = await Recorder.Start();
+        opening = false;
+        if (gone || editing != null || !IsLoaded)
+        {
+            made?.Close();
+            return;
+        }
+        Tell(error);
+        Listen(made);
+    }
+
+    /// <param name="now">`null` : le champ revient.</param>
+    private void Listen(Recorder? now)
+    {
+        recorder = now;
+        Recording.Show(now);
+        Show();
+        // Au clavier, on n'est plus nulle part.
+        Enter();
+    }
+
+    /// <summary>Jette ce qui a été dit.</summary>
+    private void Forget()
+    {
+        recorder?.Close();
+        Listen(null);
+    }
+
+    private async void Speak()
+    {
+        if (Taken() is not { } voice) return;
+        Listen(null);
+        Object(null);
+        Tell(await composer.Speak(voice));
+    }
+
+    /// <summary>La personne fait autre chose : ce qu'elle a dit attend avec le reste.</summary>
+    public void Put()
+    {
+        if (recorder == null) return;
+        var voice = Taken();
+        recorder = null;
+        Recording.Show(null);
+        if (voice != null) writing.Chosen = [voice, .. writing.Chosen];
+        Show();
+    }
+
+    /// <summary>Ce qui a été dit, prêt à partir. `null` : presque rien.</summary>
+    private Chosen? Taken()
+    {
+        if (recorder is not { } now) return null;
+        now.Close();
+        return now.Seconds < Messagerie.Voice.Shortest ? null : new(Words.VoiceRecord, session, now.Keep);
+    }
+
+    private async void Allow() => await Windows.System.Launcher.LaunchUriAsync(new("ms-settings:privacy-microphone"));
 
     private async void Save(Message message, string text)
     {
         if (text.Length == 0) return;
-        Stop();
-        Trouble.Text = null;
+        Quit();
+        Object(null);
         if (text == message.Text) return;
         var error = await composer.Edit(message, text);
         // La modification revient, si la personne n'en a pas commencé une autre.
@@ -237,8 +329,8 @@ public sealed partial class ComposerView : UserControl
     {
         // L'ami a pu nous retirer pendant le choix.
         if (gone) return;
-        if (editing != null) Stop();
-        Trouble.Text = null;
+        if (editing != null) Quit();
+        Object(null);
         foreach (var one in all)
         {
             if (writing.Add(() => new(one.Name, session, engine => one.Prepare(engine, asIs)))) continue;
@@ -248,8 +340,12 @@ public sealed partial class ComposerView : UserControl
         Enter();
     }
 
-    /// <summary>Dit pourquoi cela ne peut pas être joint.</summary>
-    public void Object(string why) => Trouble.Text = why;
+    /// <summary>Dit pourquoi cela ne peut pas être joint. `null` : plus rien à dire.</summary>
+    public void Object(string? why)
+    {
+        Trouble.Text = why;
+        Allowing.Visibility = Visibility.Collapsed;
+    }
 
     private void Remove(Chosen one)
     {
@@ -271,10 +367,10 @@ public sealed partial class ComposerView : UserControl
         Note();
         if (writing.IsEmpty)
         {
-            Trouble.Text = Words.ScheduleNoMessage;
+            Object(Words.ScheduleNoMessage);
             return;
         }
-        Trouble.Text = null;
+        Object(null);
         await Schedule.Ask(this, null, (at, _) => composer.Schedule(at));
     }
 }

@@ -165,7 +165,7 @@ public class MessagesTest
         desk.Resize(1140, 740);
         desk.Picture("large");
         // Le texte, le titre et le champ forment une même colonne.
-        var (first, last) = (desk.Button(Words.Card).BoundingRectangle, desk.Button(Words.Send).BoundingRectangle);
+        var (first, last) = (desk.Button(Words.Card).BoundingRectangle, desk.Button(Words.VoiceRecord).BoundingRectangle);
         Assert.InRange(first.Right - last.Right, -2, 2);
         desk.Resize(400, 640);
         desk.Until("la flèche de retour", () => desk.Button(Words.Back) is { IsOffscreen: false } back ? back : null);
@@ -174,7 +174,7 @@ public class MessagesTest
         desk.Resize(400, 440);
         desk.Picture("basse");
         desk.Inside();
-        Assert.False(desk.Button(Words.Send).IsOffscreen);
+        Assert.False(desk.Button(Words.VoiceRecord).IsOffscreen);
         Desk.Press(VirtualKeyShort.ESCAPE);
         desk.See(Words.Add);
         desk.Picture("liste-etroite");
