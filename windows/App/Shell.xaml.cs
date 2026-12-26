@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Messagerie.Native;
 using Messagerie.Parts;
 using Messagerie.Screens;
 using Microsoft.UI.Input;
@@ -17,7 +18,16 @@ public sealed partial class Shell : UserControl
 {
     private const double Wide = 800;
     private const double Short = 480;
+
+    /// <summary>Le rabat quand l'écran a mieux à montrer.</summary>
+    private const double Narrow = 48;
     private readonly Session session = App.Session;
+    private readonly Calling calls = App.Session.Calls;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer second;
+
+    /// <summary>L'appel dont on s'est déjà occupé.</summary>
+    private string? answered;
+    private bool calling;
 
     /// <summary>Ceux qui sont ouverts, même recouverts : en revenant, on retrouve ce qu'on y a écrit.</summary>
     private readonly Dictionary<object, FrameworkElement> open = [];
@@ -28,13 +38,21 @@ public sealed partial class Shell : UserControl
         InitializeComponent();
         session.PropertyChanged += Changed;
         session.Screens.CollectionChanged += (_, _) => Later();
+        calls.PropertyChanged += Ring;
+        second = DispatcherQueue.CreateTimer();
+        second.Interval = TimeSpan.FromMilliseconds(250);
+        second.Tick += (_, _) =>
+        {
+            if (calling) Called.Tick();
+            else Folded.Tick();
+        };
         SizeChanged += (_, _) => Settle();
         Reach(VirtualKey.Escape);
         Reach(VirtualKey.Left, VirtualKeyModifiers.Menu);
         // Le bouton « Précédent » de la souris.
         PointerPressed += (_, press) =>
         {
-            if (press.GetCurrentPoint(this).Properties.PointerUpdateKind == PointerUpdateKind.XButton1Pressed) session.Back();
+            if (press.GetCurrentPoint(this).Properties.PointerUpdateKind == PointerUpdateKind.XButton1Pressed) Return();
         };
         Settle();
     }
@@ -50,10 +68,38 @@ public sealed partial class Shell : UserControl
         {
             if (Question.IsOpen) return;
             press.Handled = true;
-            session.Back();
+            Return();
         };
         KeyboardAccelerators.Add(back);
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+    }
+
+    private void Return()
+    {
+        // D'abord le silence, sans refuser l'appel.
+        if (calls.Now?.Stage == Stage.Ringing && calls.Rings != null) calls.Hush();
+        else if (calling) calls.Fold();
+        else session.Back();
+    }
+
+    private void Ring(object? sender, PropertyChangedEventArgs change)
+    {
+        Ringer.Play(calls.Rings);
+        User32.StayAwake(calls.Busy);
+        if (calls.Active) second.Start();
+        else second.Stop();
+        if (calls.Now?.Id != answered)
+        {
+            answered = calls.Now?.Id;
+            // On n'enregistre pas ce qui sonne, et on n'écoute rien par-dessus.
+            Recorder.Hush();
+            Sound.Hush();
+            var rings = calls.Now?.Stage == Stage.Ringing;
+            if (rings) Question.Leave();
+            App.Window.Beckon(rings);
+        }
+        else if (calls.Now?.Stage != Stage.Ringing) App.Window.Beckon(false);
+        Later();
     }
 
     private void Changed(object? sender, PropertyChangedEventArgs change)
@@ -107,7 +153,16 @@ public sealed partial class Shell : UserControl
         }
         if (main is ConversationPage conversation) conversation.Alone = !beside;
 
-        Flap.Show(Owner(screen) ?? Lining.ExampleId, Tall(first, screen, beside), session.Busy || session.Accepting || session.Invitation is Received.Opening);
+        var call = calls.Now;
+        var was = calling;
+        calling = call is { Stage: not Stage.Ringing } && !calls.Folded;
+        Rings.Show(call?.Stage == Stage.Ringing ? call : null);
+        Folded.Show(call?.Stage != Stage.Ringing && calls.Folded ? call : null);
+        Called.Show(calling ? call : null);
+
+        var mixed = session.Busy || session.Accepting || session.Invitation is Received.Opening;
+        if (calling) Flap.Show(calls.With?.Friend ?? Lining.ExampleId, Narrow, call!.Stage is Stage.Calling or Stage.Connecting);
+        else Flap.Show(Owner(screen) ?? Lining.ExampleId, Tall(first, screen, beside), mixed);
         Banners.MaxHeight = Math.Max(1, ActualHeight * 0.4);
         Unsaved.Text = account?.Unsaved == true ? Words.Unsaved : null;
         var calm = first == null && screen is Screen.Conversations or Screen.Account;
@@ -116,9 +171,11 @@ public sealed partial class Shell : UserControl
         var over = viewer == null ? null : View(viewer);
         var viewed = !ReferenceEquals(Over.Content, over);
         Over.Content = over;
-        Under.Visibility = See.If(over == null);
-        Flap.Above(over == null ? "Paper" : "Over");
-        if ((over ?? main ?? list) is IEntered next && (viewed || (moved && over == null))) Enter(next);
+        Over.Visibility = Banners.Visibility = See.Not(calling);
+        Under.Visibility = See.If(over == null && !calling);
+        Flap.Above(calling ? Called.Pictured ? "Around" : "Lining" : over == null ? "Paper" : "Over");
+        var arrived = calling != was || (!calling && (viewed || (moved && over == null)));
+        if (arrived && (calling ? Called : over ?? main ?? list) is IEntered next) Enter(next);
     }
 
     /// <summary>Le clavier suit, une fois l'écran dessiné.</summary>
@@ -179,7 +236,7 @@ public sealed partial class Shell : UserControl
 
     private double Tall(object? first, Screen screen, bool beside)
     {
-        if (beside || ActualHeight < Short || (first == null && screen is Screen.Conversation)) return 48;
+        if (beside || ActualHeight < Short || (first == null && screen is Screen.Conversation)) return Narrow;
         var tall = first is Session.Stages || (first == null && screen is Screen.Welcome or Screen.Invited);
         return tall ? Math.Clamp(ActualHeight * 0.3, 160, 272) : 112;
     }

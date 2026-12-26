@@ -1,41 +1,7 @@
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Messagerie.Native;
 
 namespace Messagerie.Tests;
-
-/// <summary>La page d'appel, sans WebView2 : elle retient les ordres, et l'essai répond à sa place.</summary>
-internal sealed class FakeMedia(Calling calls) : ICallMedia
-{
-    public List<string> Orders { get; } = [];
-
-    /// <summary>Ce qu'elle répond d'elle-même à un ordre. `null` : rien.</summary>
-    public Func<JsonElement, string?> Answers { get; set; } = Willing;
-
-    /// <summary>WebView2 manque.</summary>
-    public bool Missing { get; set; }
-
-    public int Closed { get; private set; }
-
-    /// <summary>Tout marche.</summary>
-    public static string? Willing(JsonElement order) => order.GetProperty("do").GetString() switch
-    {
-        "open" => $$"""{"did":"opened","ask":{{order.GetProperty("ask")}},"micro":null,"camera":{{order.GetProperty("camera").GetRawText()}},"cameras":2}""",
-        "offer" => $$"""{"did":"described","call":{{order.GetProperty("call").GetRawText()}},"sdp":"offre"}""",
-        "answer" => $$"""{"did":"described","call":{{order.GetProperty("call").GetRawText()}},"sdp":"réponse"}""",
-        _ => null,
-    };
-
-    public void Tell(string order)
-    {
-        Orders.Add(order);
-        var context = SynchronizationContext.Current!;
-        if (Missing) context.Post(_ => calls.Broken(), null);
-        else if (Answers(JsonDocument.Parse(order).RootElement) is { } answer) context.Post(_ => calls.Heard(answer), null);
-    }
-
-    public void Close() => Closed++;
-}
 
 /// <summary>Deux amis, chacun devant son ordinateur. Un serveur accepte peu de comptes de la même adresse.</summary>
 public sealed class Pair : IAsyncLifetime
@@ -260,7 +226,12 @@ public sealed class CallingTest : IClassFixture<Pair>, IDisposable
         lea.Do(session => session.Calls.Fold());
         Assert.True(lea.Get(session => session.Calls.Folded));
         Assert.Equal(new Screen.Conversation(id), lea.Get(session => session.Screens[^1]));
+        // Replié, son image ne se voit plus : elle ne se dit plus non plus.
+        lea.Do(session => session.Calls.ToggleCamera());
+        lea.Until("la caméra", session => session.Calls.Now!.Camera);
+        Assert.DoesNotContain(lea.Get(_ => hers.Orders.ToArray()), order => order.Contains("Ton image"));
         lea.Do(session => session.Calls.Folded = false);
+        Assert.Equal("""{"do":"show","friend":null,"self":"Ton image"}""", lea.Get(_ => hers.Orders[^1]));
         tom.Do(session => session.Calls.HangUp());
         Stands(lea, Stage.Over);
         // Fini, il n'y a plus rien à replier.

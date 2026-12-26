@@ -77,7 +77,16 @@ internal static class Talk
     /// l'écran, qui a ses propres essais.
     /// </summary>
     /// <param name="before">Ce que Paul a écrit avant qu'elle ouvre l'app.</param>
-    public static async Task<Desk> With(Computer friend, string[]? before = null, string name = "Paul", Wire? wire = null)
+    public static async Task<Desk> With(Computer friend, string[]? before = null, string name = "Paul", Wire? wire = null,
+        params (string Name, string Value)[] with)
+    {
+        var me = await Befriended(friend, name);
+        foreach (var text in before ?? []) await friend.Says(text);
+        return Opened(me, wire?.Server, before?.LastOrDefault(), with);
+    }
+
+    /// <summary>L'ordinateur de Léa, amie avec `friend`, sans rien d'ouvert.</summary>
+    private static async Task<Computer> Befriended(Computer friend, string name)
     {
         await friend.SignUp(name);
         var invited = await friend.Invite();
@@ -89,12 +98,24 @@ internal static class Talk
         me.Until("la discussion", session => session.Conversations.Count == 1);
         me.Do(session => session.Close());
         friend.Until("Léa", session => session.Conversations.Count == 1);
-        foreach (var text in before ?? []) await friend.Says(text);
+        return me;
+    }
 
-        var desk = new Desk(me.Dir, wire?.Server);
+    private static Desk Opened(Computer one, string? server, string? last, (string Name, string Value)[] with)
+    {
+        var desk = new Desk(one.Dir, server, with);
         desk.Until("la discussion", () => desk.Lines().FirstOrDefault()).Click();
-        desk.See(before?.LastOrDefault() ?? Words.ConversationEmpty);
+        desk.See(last ?? Words.ConversationEmpty);
         return desk;
+    }
+
+    /// <summary>Léa et Paul, chacun devant son app, leur discussion ouverte.</summary>
+    public static async Task<(Desk Lea, Desk Paul)> Both(params (string Name, string Value)[] with)
+    {
+        var paul = new Computer();
+        var lea = await Befriended(paul, "Paul");
+        paul.Do(session => session.Close());
+        return (Opened(lea, null, null, with), Opened(paul, null, null, with));
     }
 
     public static string Id(this Computer friend) => friend.Get(session => session.Conversations[0].Id);

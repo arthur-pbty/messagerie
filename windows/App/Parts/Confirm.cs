@@ -13,6 +13,9 @@ internal sealed class Question
     private readonly TaskCompletionSource closed = new();
     private bool busy;
 
+    /// <summary>Un appel est arrivé pendant qu'elle travaillait : elle part dès que c'est fini.</summary>
+    private bool unwanted;
+
     /// <summary>Elle a répondu, et finit de disparaître.</summary>
     private bool leaving;
     private static Question? open;
@@ -63,7 +66,15 @@ internal sealed class Question
         var told = await work();
         busy = false;
         Trouble = told;
-        if (told == null) window.Hide();
+        if (told == null || unwanted) window.Hide();
+    }
+
+    /// <summary>Un appel arrive : il serait caché derrière. Comme « Annuler ».</summary>
+    public static void Leave()
+    {
+        if (open is not { leaving: false } one) return;
+        one.unwanted = true;
+        if (!one.busy) one.window.Hide();
     }
 
     /// <summary>La ferme, puis fait ceci.</summary>

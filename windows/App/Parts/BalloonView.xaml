@@ -38,6 +38,15 @@
                         <Setter Target="Said.Foreground" Value="{ThemeResource InkSoft}" />
                     </VisualState.Setters>
                 </VisualState>
+                <!-- Un appel manqué. -->
+                <VisualState x:Name="Missed">
+                    <VisualState.Setters>
+                        <Setter Target="Paper.Background" Value="{ThemeResource Clear}" />
+                        <Setter Target="Paper.BorderBrush" Value="{ThemeResource Line}" />
+                        <Setter Target="Said.Foreground" Value="{ThemeResource Red}" />
+                        <Setter Target="Said.FontWeight" Value="SemiBold" />
+                    </VisualState.Setters>
+                </VisualState>
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
         <TextBlock
@@ -98,14 +107,34 @@
                     </Button>
                     <!-- Sa photo, sa vidéo ou son fichier, s'il en a. -->
                     <Border x:Name="Holder" Visibility="Collapsed" />
-                    <TextBlock
-                        x:Name="Said"
-                        Margin="11,5,11,6"
-                        ContextFlyout="{x:Null}"
-                        Foreground="{ThemeResource Ink}"
-                        IsTextSelectionEnabled="True"
-                        SelectionFlyout="{x:Null}"
-                        Style="{StaticResource Body}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition />
+                        </Grid.ColumnDefinitions>
+                        <parts:Sign
+                            x:Name="Called"
+                            Margin="11,6,-3,0"
+                            VerticalAlignment="Top"
+                            Ink="{Binding Foreground, ElementName=Said}"
+                            Thick="2"
+                            Visibility="Collapsed" />
+                        <TextBlock
+                            x:Name="Said"
+                            Grid.Column="1"
+                            Margin="11,5,11,6"
+                            ContextFlyout="{x:Null}"
+                            Foreground="{ThemeResource Ink}"
+                            IsTextSelectionEnabled="True"
+                            SelectionFlyout="{x:Null}"
+                            Style="{StaticResource Body}" />
+                    </Grid>
+                    <Button
+                        x:Name="Redialing"
+                        Margin="11,-6,11,2"
+                        Content="{x:Bind w:Words.CallAgain}"
+                        Style="{StaticResource LinkButton}"
+                        Visibility="Collapsed" />
                 </StackPanel>
                 <Rectangle
                     x:Name="Dashes"

@@ -25,7 +25,9 @@ export type Order =
   | { do: 'send'; call: string; micro: boolean; camera: boolean }
   | { do: 'close'; call: string }
   /** Comment dire chaque image à voix haute. `null` : elle ne se voit pas. */
-  | { do: 'show'; friend: string | null; self: string | null };
+  | { do: 'show'; friend: string | null; self: string | null }
+  /** Ce qui se voit autour des images : un motif de cette taille, ou seulement une couleur. */
+  | { do: 'dress'; around: string; lines: string | null; tile: string; width: number; height: number };
 
 export type Answer =
   | { did: 'opened'; ask: number; micro: 'refused' | 'busy' | null; camera: boolean; cameras: number }
@@ -38,7 +40,10 @@ export type Answer =
 
 type Sending = { call: string; micro: boolean; camera: boolean };
 
+const SVG = 'http://www.w3.org/2000/svg';
+
 export class CallPage {
+  readonly #around = document.createElementNS(SVG, 'svg');
   readonly #friend = film('friend');
   readonly #self = film('self');
   /** À part : un film ne joue pas son son tant qu'il n'a pas d'image. */
@@ -57,11 +62,16 @@ export class CallPage {
   #reopening = false;
 
   constructor(
-    body: HTMLElement,
+    private readonly body: HTMLElement,
     private readonly say: (answer: Answer) => void,
   ) {
     this.#sound.autoplay = true;
-    body.append(this.#sound, this.#friend, this.#self);
+    // Un motif commence au milieu, comme sur le rabat de la fenêtre.
+    this.#around.innerHTML = `
+      <pattern id="around" x="50%" patternUnits="userSpaceOnUse"><path /></pattern>
+      <rect width="100%" height="100%" fill="url(#around)" />`;
+    this.#around.setAttribute('aria-hidden', 'true');
+    body.append(this.#sound, this.#around, this.#friend, this.#self);
   }
 
   obey(order: unknown): void {
@@ -87,8 +97,21 @@ export class CallPage {
         return this.#close(wanted.call);
       case 'show':
         show(this.#friend, wanted.friend);
-        show(this.#self, wanted.self);
+        return show(this.#self, wanted.self);
+      case 'dress':
+        this.#dress(wanted);
     }
+  }
+
+  #dress({ around, lines, tile, width, height }: Order & { do: 'dress' }): void {
+    this.body.style.backgroundColor = around;
+    this.#around.style.display = lines ? '' : 'none';
+    const pattern = this.#around.querySelector('pattern')!;
+    pattern.setAttribute('width', `${width}`);
+    pattern.setAttribute('height', `${height}`);
+    const path = pattern.querySelector('path')!;
+    path.setAttribute('d', tile);
+    path.style.stroke = lines ?? '';
   }
 
   async #open({ ask, micro, camera, front }: Order & { do: 'open' }): Promise<void> {
@@ -121,7 +144,8 @@ export class CallPage {
 
   /** La dernière qui a servi, ou la suivante. */
   async #pick(front: boolean): Promise<MediaStreamTrack | null> {
-    const known = (await films()).map(({ deviceId }) => deviceId);
+    // Avant la première fois, le système les liste sans dire lesquelles.
+    const known = (await films()).map(({ deviceId }) => deviceId).filter(Boolean);
     const last = known.indexOf(this.#chosen ?? '');
     if (front === this.#front) return last < 0 ? openCamera('user') : openThisCamera(known[last]!);
     const next = known[(last + 1) % known.length];

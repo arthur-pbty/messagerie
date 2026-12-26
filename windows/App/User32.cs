@@ -25,4 +25,32 @@ internal static partial class User32
 
     [LibraryImport("user32.dll")]
     public static partial uint GetDpiForWindow(nint window);
+
+    /// <summary>Le bouton de l'app clignote dans la barre des tâches, jusqu'à ce qu'on y vienne.</summary>
+    public static void Flash(nint window, bool on)
+    {
+        // Tout, tant que la fenêtre n'est pas devant.
+        var how = new Flashing { Size = (uint)Marshal.SizeOf<Flashing>(), Window = window, How = on ? 0xFu : 0, Times = on ? uint.MaxValue : 0 };
+        FlashWindowEx(ref how);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Flashing
+    {
+        public uint Size;
+        public nint Window;
+        public uint How;
+        public uint Times;
+        public uint Every;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool FlashWindowEx(ref Flashing how);
+
+    /// <summary>Ni l'écran ni le PC ne s'éteignent. À dire toujours du même fil.</summary>
+    public static void StayAwake(bool on) => SetThreadExecutionState(on ? 0x8000_0003 : 0x8000_0000);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint SetThreadExecutionState(uint state);
 }

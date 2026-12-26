@@ -64,6 +64,7 @@ public sealed partial class MainWindow : Window
         // Elle finit ce qu'elle faisait, sans plus rien écouter ni jouer.
         Recorder.Hush();
         Sound.Hush();
+        App.Session.Calls.Hush();
         await App.Session.Finish();
         // Relancée entre-temps, elle reste.
         if (leaving) Close();
@@ -74,6 +75,12 @@ public sealed partial class MainWindow : Window
         if (Watched == watched) return;
         Watched = watched;
         WatchedChanged?.Invoke();
+    }
+
+    /// <summary>Quelqu'un appelle : attire l'œil, sans prendre la place de ce qu'on fait.</summary>
+    public void Beckon(bool on)
+    {
+        if (!on || !Watched) User32.Flash(handle, on);
     }
 
     /// <summary>L'app est relancée alors qu'elle est ouverte.</summary>

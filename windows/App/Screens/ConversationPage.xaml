@@ -19,6 +19,7 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <Button
                     x:Name="Back"
@@ -33,10 +34,32 @@
                     </parts:Late>
                     <TextBlock x:Name="Doing" Style="{StaticResource Soft}" />
                 </StackPanel>
-                <Button
+                <StackPanel
+                    x:Name="Phones"
                     Grid.Column="2"
                     VerticalAlignment="Top"
-                    Margin="12,3,0,0"
+                    Orientation="Horizontal">
+                    <Button
+                        x:Name="Phoning"
+                        AutomationProperties.Name="{x:Bind w:Words.CallAudio}"
+                        Click="{x:Bind Phone}"
+                        Style="{StaticResource IconButton}"
+                        ToolTipService.ToolTip="{x:Bind w:Words.CallAudio}">
+                        <parts:Sign Kind="Phone" />
+                    </Button>
+                    <Button
+                        x:Name="Filming"
+                        AutomationProperties.Name="{x:Bind w:Words.CallVideo}"
+                        Click="{x:Bind Film}"
+                        Style="{StaticResource IconButton}"
+                        ToolTipService.ToolTip="{x:Bind w:Words.CallVideo}">
+                        <parts:Sign Kind="Video" />
+                    </Button>
+                </StackPanel>
+                <Button
+                    Grid.Column="3"
+                    VerticalAlignment="Top"
+                    Margin="8,3,0,0"
                     Click="{x:Bind Card}"
                     Content="{x:Bind w:Words.Card}"
                     Style="{StaticResource LinkButton}" />
@@ -78,6 +101,7 @@
                             Followed="Follow"
                             Marked="Marked"
                             Opened="View"
+                            Redialed="Redial"
                             Retried="TryAgain" />
                     </DataTemplate>
                 </ListView.ItemTemplate>

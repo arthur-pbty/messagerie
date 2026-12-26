@@ -56,7 +56,15 @@ public sealed class Calling(Session session, Func<Engine?> engine) : Observable
     public CallNow? Now { get; private set => Set(ref field, value); }
 
     /// <summary>L'écran d'appel laisse la place à une ligne.</summary>
-    public bool Folded { get; set => Set(ref field, value); }
+    public bool Folded
+    {
+        get;
+        set
+        {
+            Set(ref field, value);
+            Show();
+        }
+    }
 
     /// <summary>Celles de cet ordinateur. Connu une fois la caméra allumée.</summary>
     public int Cameras { get; private set => Set(ref field, value); }
@@ -74,6 +82,9 @@ public sealed class Calling(Session session, Func<Engine?> engine) : Observable
         { Stage: Stage.Calling } => Tune.Outgoing,
         _ => null,
     };
+
+    /// <summary>Depuis combien de temps on se parle, comme « 1:05 ». Vide avant le début.</summary>
+    public string Lasts => Now?.Since is { } since ? Voice.Clock((DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - since) / 1_000.0) : "";
 
     /// <summary>La discussion de cet appel.</summary>
     public Conversation? With => session.Conversations.FirstOrDefault(one => one.Id == Now?.Conversation);
@@ -288,8 +299,8 @@ public sealed class Calling(Session session, Func<Engine?> engine) : Observable
         if (!open) return;
         var call = Now;
         var wanted = (
-            Friend: call is { FriendCamera: true, Stage: Stage.Talking } ? Words.CallImage(Name) : null,
-            Self: call is { Camera: true } ? Words.CallSelf : null);
+            Friend: !Folded && call is { FriendCamera: true, Stage: Stage.Talking } ? Words.CallImage(Name) : null,
+            Self: !Folded && call is { Camera: true } ? Words.CallSelf : null);
         if (wanted == shown) return;
         shown = wanted;
         Tell(new { @do = "show", friend = wanted.Friend, self = wanted.Self });

@@ -24,6 +24,8 @@
             <Color x:Key="OverColor">#10174A</Color>
             <Color x:Key="OnOverColor">#FFFFFF</Color>
             <Color x:Key="OverLineColor">#7480C4</Color>
+            <!-- Autour d'une image d'appel. -->
+            <Color x:Key="AroundColor">#080C2B</Color>
             <!-- La couleur que Windows donne à ses contrôles. -->
             <Color x:Key="SystemAccentColor">#2236A8</Color>
             <Color x:Key="SystemAccentColorDark1">#2236A8</Color>
@@ -48,6 +50,8 @@
             <Color x:Key="OverColor">#10174A</Color>
             <Color x:Key="OnOverColor">#FFFFFF</Color>
             <Color x:Key="OverLineColor">#7480C4</Color>
+            <!-- Autour d'une image d'appel. -->
+            <Color x:Key="AroundColor">#080C2B</Color>
             <Color x:Key="SystemAccentColor">#DBE2FF</Color>
             <Color x:Key="SystemAccentColorLight1">#DBE2FF</Color>
             <Color x:Key="SystemAccentColorLight2">#DBE2FF</Color>
@@ -72,6 +76,7 @@
             <StaticResource x:Key="OverColor" ResourceKey="SystemColorWindowColor" />
             <StaticResource x:Key="OnOverColor" ResourceKey="SystemColorWindowTextColor" />
             <StaticResource x:Key="OverLineColor" ResourceKey="SystemColorGrayTextColor" />
+            <StaticResource x:Key="AroundColor" ResourceKey="SystemColorWindowColor" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
@@ -92,6 +97,7 @@
     <SolidColorBrush x:Key="Over" Color="{ThemeResource OverColor}" />
     <SolidColorBrush x:Key="OnOver" Color="{ThemeResource OnOverColor}" />
     <SolidColorBrush x:Key="OverLine" Color="{ThemeResource OverLineColor}" />
+    <SolidColorBrush x:Key="Around" Color="{ThemeResource AroundColor}" />
     <SolidColorBrush x:Key="Clear" Color="Transparent" />
 
     <!-- Les contrôles de Windows, à nos couleurs. Le cadre d'un champ est dessiné par Field. -->
@@ -358,6 +364,12 @@
         <Setter Property="Height" Value="44" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <!-- Sous un appel. -->
+    <Style x:Key="CallLook" TargetType="Button" BasedOn="{StaticResource BareButton}">
+        <Setter Property="MinHeight" Value="60" />
+        <Setter Property="Padding" Value="2,7,2,7" />
+        <Setter Property="FocusVisualMargin" Value="-3" />
     </Style>
     <Style x:Key="ChoiceButton" TargetType="Button" BasedOn="{StaticResource BareButton}">
         <Setter Property="Padding" Value="12,9,24,9" />

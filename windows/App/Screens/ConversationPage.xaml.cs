@@ -45,6 +45,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         discussion.PropertyChanged += Read;
         stop = session.Listen(discussion);
         session.PropertyChanged += Changed;
+        session.Calls.PropertyChanged += Engage;
         App.Window.WatchedChanged += Mark;
         minute = DispatcherQueue.CreateTimer();
         minute.Interval = TimeSpan.FromMinutes(1);
@@ -56,6 +57,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         Loaded += (_, _) => Mark();
         Accept();
         Introduce();
+        Engage(null, new(null));
         discussion.Load();
     }
 
@@ -77,6 +79,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         Writes.Close();
         discussion.PropertyChanged -= Read;
         session.PropertyChanged -= Changed;
+        session.Calls.PropertyChanged -= Engage;
         App.Window.WatchedChanged -= Mark;
     }
 
@@ -124,7 +127,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         var doing = !session.Online ? null : session.Typing.Contains(id) ? Words.Typing : same ? now.Friend : null;
         (Doing.Text, Doing.Visibility) = (doing ?? "", See.Any(doing));
         Writes.Introduce(now);
-        Writes.Visibility = See.If(now.AreFriends());
+        Writes.Visibility = Phones.Visibility = See.If(now.AreFriends());
         Closed.Visibility = See.Not(now.AreFriends());
         Closed.Text = now.Friendship == Friendship.Deleted ? Words.DeletedAccount : Words.Removed;
     }
@@ -246,6 +249,19 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         var side = Math.Max(20, (ActualWidth - 736) / 2);
         List.Padding = new(side, 0, side, 0);
     }
+
+    /// <summary>Un seul appel à la fois, et le micro est à lui.</summary>
+    private void Engage(object? sender, PropertyChangedEventArgs change)
+    {
+        Phoning.IsEnabled = Filming.IsEnabled = !session.Calls.Active;
+        Writes.Listens = !session.Calls.Busy;
+    }
+
+    private void Phone() => session.Calls.Start(id, video: false);
+
+    private void Film() => session.Calls.Start(id, video: true);
+
+    private void Redial(object? sender, Balloon balloon) => session.Calls.Start(id, balloon.Call!.Video);
 
     private void Retry() => discussion.Retry();
 

@@ -1,0 +1,105 @@
+<UserControl
+    x:Class="Messagerie.Screens.CallPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    AutomationProperties.LandmarkType="Main"
+    IsTabStop="False">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <parts:Lined x:Name="Behind" Canvas.ZIndex="-2" Visibility="Collapsed" />
+        <!-- Autour d'une image, rien ne doit distraire. -->
+        <Border
+            x:Name="Around"
+            Canvas.ZIndex="-2"
+            Background="{ThemeResource Around}"
+            Visibility="Collapsed" />
+        <Border
+            x:Name="Label"
+            Background="{ThemeResource Paper}"
+            CornerRadius="4"
+            Visibility="Collapsed">
+            <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="Lines" Padding="28,20,28,20" Spacing="6">
+                    <TextBlock x:Name="Named" AutomationProperties.HeadingLevel="Level1" />
+                    <TextBlock x:Name="Status" />
+                    <TextBlock
+                        x:Name="Time"
+                        FontSize="22"
+                        LineHeight="28"
+                        Typography.NumeralAlignment="Tabular" />
+                    <TextBlock x:Name="Muted" />
+                    <parts:Problem x:Name="Trouble" />
+                    <Button
+                        x:Name="Allowing"
+                        Click="{x:Bind Allow}"
+                        Content="{x:Bind w:Words.MicrophoneSettings}"
+                        Style="{StaticResource LinkButton}" />
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+        <Border
+            x:Name="Bottom"
+            Grid.Row="1"
+            Background="{ThemeResource Paper}"
+            Visibility="Collapsed">
+            <Grid MaxWidth="560" Padding="8,10,8,10">
+                <Grid x:Name="Going" ColumnSpacing="5">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition />
+                        <ColumnDefinition />
+                        <ColumnDefinition />
+                        <ColumnDefinition x:Name="Other" />
+                        <ColumnDefinition />
+                    </Grid.ColumnDefinitions>
+                    <parts:CallButton
+                        x:Name="Folding"
+                        Click="{x:Bind calls.Fold}"
+                        Does="{x:Bind w:Words.CallFold}"
+                        Kind="Chat"
+                        Under="{x:Bind w:Words.CallShortFold}" />
+                    <parts:CallButton
+                        x:Name="Micro"
+                        Grid.Column="1"
+                        Click="{x:Bind calls.ToggleMicro}"
+                        Kind="Micro"
+                        Under="{x:Bind w:Words.CallShortMicro}" />
+                    <parts:CallButton
+                        x:Name="Camera"
+                        Grid.Column="2"
+                        Click="{x:Bind calls.ToggleCamera}"
+                        Kind="Video"
+                        Under="{x:Bind w:Words.CallShortCamera}" />
+                    <parts:CallButton
+                        x:Name="Turning"
+                        Grid.Column="3"
+                        Click="{x:Bind calls.SwitchCamera}"
+                        Does="{x:Bind w:Words.CallTurn}"
+                        Kind="Turn"
+                        Under="{x:Bind w:Words.CallShortTurn}" />
+                    <parts:CallButton
+                        Grid.Column="4"
+                        Click="{x:Bind calls.HangUp}"
+                        Does="{x:Bind w:Words.CallHangUp}"
+                        Kind="HangUp"
+                        Under="{x:Bind w:Words.CallHangUp}" />
+                </Grid>
+                <Button
+                    x:Name="Closing"
+                    MaxWidth="432"
+                    Click="{x:Bind calls.Dismiss}"
+                    Content="{x:Bind w:Words.Close}"
+                    Style="{StaticResource PrimaryButton}" />
+            </Grid>
+        </Border>
+        <!--
+            Toujours là, même quand l'appel est replié : cachée, la page des images s'endormirait.
+            Écrite en dernier, dessinée dessous : un lecteur d'écran ne voit rien de ce qui la suit.
+        -->
+        <Grid x:Name="Images" Canvas.ZIndex="-1" />
+    </Grid>
+</UserControl>

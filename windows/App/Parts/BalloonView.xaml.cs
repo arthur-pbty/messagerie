@@ -43,12 +43,16 @@ public sealed partial class BalloonView : UserControl
         More.Click += (_, _) => Asked?.Invoke(this, null);
         Cited.Click += (_, _) => Followed?.Invoke(this, Balloon!.Quote!.Id);
         Retrying.Click += (_, _) => Retried?.Invoke(this, Balloon!);
+        Redialing.Click += (_, _) => Redialed?.Invoke(this, Balloon!);
         Discarding.Click += (_, _) => Discarded?.Invoke(this, Balloon!);
     }
 
     public event EventHandler<Balloon>? Discarded;
 
     public event EventHandler<Balloon>? Retried;
+
+    /// <summary>L'appel à refaire.</summary>
+    public event EventHandler<Balloon>? Redialed;
 
     /// <summary>Le message cité, à montrer.</summary>
     public event EventHandler<string>? Followed;
@@ -130,7 +134,7 @@ public sealed partial class BalloonView : UserControl
     private void Show()
     {
         if (Balloon is not { } balloon) return;
-        var state = balloon.Stuck ? "Stuck" : late ? "Waiting" : balloon.Notice ? "Notice" : balloon.Mine ? "Mine" : "Theirs";
+        var state = balloon.Stuck ? "Stuck" : late ? "Waiting" : balloon.Missed ? "Missed" : balloon.Notice ? "Notice" : balloon.Mine ? "Mine" : "Theirs";
         VisualStateManager.GoToState(this, state, useTransitions: false);
         var side = balloon.Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         Line.HorizontalAlignment = Marks.HorizontalAlignment = Under.HorizontalAlignment = Trouble.HorizontalAlignment =
@@ -144,6 +148,9 @@ public sealed partial class BalloonView : UserControl
         Hold(balloon);
         Write(balloon.Text);
         Said.Visibility = See.Any(balloon.Text);
+        Called.Visibility = See.If(balloon.Call != null);
+        Called.Kind = balloon.Call?.Video == true ? Signs.Video : Signs.Phone;
+        Redialing.Visibility = See.If(balloon.Redials);
         Mark(balloon.Marks, balloon.Friends);
         var under = balloon.Waiting && !late ? null : balloon.Under;
         (Told.Text, Told.Visibility) = (under ?? "", See.Any(under));

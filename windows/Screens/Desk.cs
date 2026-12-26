@@ -22,6 +22,7 @@ internal sealed class Desk : IDisposable
     private static readonly string Pictures = Environment.GetEnvironmentVariable("MESSAGERIE_PICTURES")!;
     private readonly string dir;
     private readonly string server;
+    private readonly (string Name, string Value)[] with;
     private readonly UIA3Automation automation = new();
     private Process? process;
 
@@ -29,23 +30,31 @@ internal sealed class Desk : IDisposable
 
     /// <param name="dir">Ce qu'une app fermée a laissé. Sinon, un ordinateur neuf.</param>
     /// <param name="server">Par où il est joint, si ce n'est pas tout droit.</param>
-    public Desk(string? dir = null, string? server = null)
+    /// <param name="with">Ce que cet ordinateur a de particulier : des variables d'environnement.</param>
+    public Desk(string? dir = null, string? server = null, params (string Name, string Value)[] with)
     {
         this.server = server ?? Computer.Server;
+        this.with = with;
         this.dir = dir ?? Directory.CreateTempSubdirectory("messagerie-ecran-").FullName;
         Open();
     }
 
-    public Process Launch() => Process.Start(new ProcessStartInfo(Exe)
+    public Process Launch()
     {
-        UseShellExecute = false,
-        Environment = { ["MESSAGERIE_DIR"] = dir, ["MESSAGERIE_SERVER"] = server },
-    })!;
+        var start = new ProcessStartInfo(Exe)
+        {
+            UseShellExecute = false,
+            Environment = { ["MESSAGERIE_DIR"] = dir, ["MESSAGERIE_SERVER"] = server },
+        };
+        foreach (var (name, value) in with) start.Environment[name] = value;
+        return Process.Start(start)!;
+    }
 
     public void Open()
     {
         process = Launch();
-        Window = Until("la fenêtre", () => Windows().FirstOrDefault());
+        // Un ami peut avoir la sienne à côté.
+        Window = Until("la fenêtre", () => Windows().FirstOrDefault(one => one.Properties.ProcessId.Value == process.Id));
         Front();
     }
 
@@ -195,6 +204,33 @@ internal sealed class Desk : IDisposable
         @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged\"
             + Exe.Replace('\\', '#'),
         "LastUsedTimeStop", null) is 0L;
+
+    /// <summary>Un programme lancé par l'app, comme celui des appels, écoute le micro.</summary>
+    public static bool HearsInCall
+    {
+        get
+        {
+            using var all = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged")!;
+            return all.GetSubKeyNames().Where(one => one.EndsWith("#msedgewebview2.exe", StringComparison.OrdinalIgnoreCase))
+                .Any(one => Registry.GetValue($@"{all.Name}\{one}", "LastUsedTimeStop", null) is 0L);
+        }
+    }
+
+    /// <summary>Arrête d'un coup le programme qui porte l'image des appels de cette app.</summary>
+    public void StopCallPage()
+    {
+        var script = $$"""
+            Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq {{process!.Id}} -and $_.Name -eq 'msedgewebview2.exe' } |
+                ForEach-Object { Stop-Process -Force -Id $_.ProcessId; $_.ProcessId }
+            """;
+        using var asked = Process.Start(new ProcessStartInfo("powershell", ["-NoProfile", "-Command", script])
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+        })!;
+        Assert.NotEqual("", asked.StandardOutput.ReadToEnd().Trim());
+        asked.WaitForExit();
+    }
 
     /// <summary>L'app s'est fermée, ou arrêtée.</summary>
     public bool IsOver => process!.HasExited;

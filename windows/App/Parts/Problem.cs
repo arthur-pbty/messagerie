@@ -34,6 +34,16 @@ public sealed partial class Problem : UserControl
 
 internal static class Voice
 {
+    /// <summary>Écrit cette phrase, et la dit si elle a changé. Vide, sa place disparaît.</summary>
+    public static void Say(this TextBlock where, string text, bool important = false)
+    {
+        if (where.Text == text && where.Visibility == See.Any(text)) return;
+        where.Text = text;
+        where.Visibility = See.Any(text);
+        // Une fois à l'écran.
+        if (text.Length > 0) where.DispatcherQueue.TryEnqueue(() => where.Tell(text, important));
+    }
+
     /// <summary>Le Narrateur lit cette phrase.</summary>
     public static void Tell(this FrameworkElement from, string text, bool important = false) =>
         FrameworkElementAutomationPeer.CreatePeerForElement(from)?.RaiseNotificationEvent(

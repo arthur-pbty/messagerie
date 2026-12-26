@@ -1,0 +1,61 @@
+<UserControl
+    x:Class="Messagerie.Parts.Ringing"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    MaxWidth="440"
+    Margin="12"
+    VerticalAlignment="Top"
+    AutomationProperties.LandmarkType="Custom"
+    IsTabStop="False"
+    TabFocusNavigation="Local"
+    TabIndex="1"
+    Visibility="Collapsed">
+    <!-- Au-dessus de tout, quel que soit l'écran. -->
+    <Border
+        Background="{ThemeResource Paper}"
+        BorderBrush="{ThemeResource Action}"
+        BorderThickness="2"
+        CornerRadius="4">
+        <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Padding="16" Spacing="12">
+                <Grid Margin="0,0,0,4" ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition />
+                    </Grid.ColumnDefinitions>
+                    <parts:Portrait x:Name="Face" />
+                    <TextBlock
+                        x:Name="Who"
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource SectionText}" />
+                </Grid>
+                <parts:Problem x:Name="Trouble" />
+                <Button
+                    x:Name="Allowing"
+                    Click="{x:Bind Allow}"
+                    Content="{x:Bind w:Words.MicrophoneSettings}"
+                    Style="{StaticResource LinkButton}" />
+                <Button AutomationProperties.Name="{x:Bind w:Words.CallAnswer}" Click="{x:Bind Answer}" Style="{StaticResource PrimaryButton}">
+                    <StackPanel Orientation="Horizontal" Spacing="9">
+                        <parts:Sign x:Name="How" VerticalAlignment="Center" Ink="{ThemeResource OnAction}" />
+                        <TextBlock Style="{StaticResource Strong}" Text="{x:Bind w:Words.CallAnswer}" />
+                    </StackPanel>
+                </Button>
+                <Button
+                    x:Name="Unseen"
+                    Click="{x:Bind AnswerUnseen}"
+                    Content="{x:Bind w:Words.CallWithoutCamera}"
+                    Style="{StaticResource PlainButton}" />
+                <Button AutomationProperties.Name="{x:Bind w:Words.CallDecline}" Click="{x:Bind calls.Decline}" Style="{StaticResource DangerButton}">
+                    <StackPanel Orientation="Horizontal" Spacing="9">
+                        <parts:Sign VerticalAlignment="Center" Ink="{ThemeResource Red}" Kind="HangUp" />
+                        <TextBlock Style="{StaticResource Strong}" Text="{x:Bind w:Words.CallDecline}" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </ScrollViewer>
+    </Border>
+</UserControl>

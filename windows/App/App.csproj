@@ -29,6 +29,11 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.2" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Construite par `make windows-call`. -->
+    <Content Include="$(Engine)..\call\**" LinkBase="Call" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(Engine)messagerie_app.dll" Link="messagerie_app.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="Called" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('$(Engine)..\call\index.html')" Text="Il manque la page des appels : make windows-call" />
+  </Target>
 </Project>

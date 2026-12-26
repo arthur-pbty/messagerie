@@ -29,9 +29,9 @@ beforeEach(async () => {
     const tracks = [];
     if (wanted.audio) tracks.push(tone(sound));
     if (wanted.video) {
-      const not = (wanted.video as { deviceId?: { exact: string } }).deviceId?.exact;
+      const name = (wanted.video as { deviceId?: { exact: string } }).deviceId?.exact ?? cameras[0]!;
+      if (!cameras.includes(name)) throw new DOMException('', 'OverconstrainedError');
       const track = picture();
-      const name = not ?? cameras[0]!;
       vi.spyOn(track, 'getSettings').mockReturnValue({ deviceId: name });
       tracks.push(track);
     }
@@ -39,7 +39,11 @@ beforeEach(async () => {
     return new MediaStream(tracks);
   });
   vi.spyOn(navigator.mediaDevices, 'enumerateDevices').mockImplementation(async () =>
-    cameras.map((deviceId) => ({ kind: 'videoinput', deviceId }) as MediaDeviceInfo),
+    // Elles n'ont pas de nom tant qu'aucune n'a servi.
+    cameras.map((name) => {
+      const deviceId = opened.some((track) => track.kind === 'video') ? name : '';
+      return { kind: 'videoinput', deviceId } as MediaDeviceInfo;
+    }),
   );
 });
 
@@ -256,6 +260,22 @@ test('a restart, then goodbye', async () => {
   await new Promise((resolve) => setTimeout(resolve, 500));
   expect(lea.said).toHaveLength(count);
   for (const one of [lea.film('friend'), lea.sound]) expect(one.srcObject).toBeNull();
+});
+
+test('what the app asks to draw around the pictures', () => {
+  const { page, body } = new Side();
+  const drawn = body.querySelector('svg')!;
+  page.obey({ do: 'dress', around: '#2036a8', lines: '#8a9cf0', tile: 'M8,0A8,8 0 0 1 0,8', width: 192, height: 120 });
+  expect(body.style.backgroundColor).toBe('rgb(32, 54, 168)');
+  expect(drawn).toBeVisible();
+  expect(drawn.querySelector('path')!.getAttribute('d')).toBe('M8,0A8,8 0 0 1 0,8');
+  expect(getComputedStyle(drawn.querySelector('path')!).stroke).toBe('rgb(138, 156, 240)');
+  const pattern = drawn.querySelector('pattern')!;
+  expect([pattern.width.baseVal.value, pattern.height.baseVal.value]).toEqual([192, 120]);
+  // Derrière une image, une couleur unie.
+  page.obey({ do: 'dress', around: '#080c2b', lines: null, tile: '', width: 192, height: 120 });
+  expect(body.style.backgroundColor).toBe('rgb(8, 12, 43)');
+  expect(drawn).not.toBeVisible();
 });
 
 test('nonsense changes nothing', async () => {

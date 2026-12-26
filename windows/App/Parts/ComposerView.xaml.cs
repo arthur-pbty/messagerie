@@ -85,6 +85,12 @@ public sealed partial class ComposerView : UserControl
         Show();
     }
 
+    /// <summary>Le micro est libre.</summary>
+    public bool Listens
+    {
+        set => Talking.IsEnabled = value;
+    }
+
     /// <summary>Montre pourquoi ça n'a pas marché, ou rien.</summary>
     public void Tell(string? code)
     {

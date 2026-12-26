@@ -150,6 +150,21 @@ public class RowsTest
         Assert.Equal("Appel refusé", Told(new Outcome.Declined(), false));
         Assert.Equal("Pas de réponse", Told(new Outcome.Declined(), true));
     }
+
+    [Fact]
+    public void ACallThatFailedCanBeRedialed()
+    {
+        Balloon Of(Outcome outcome, bool fromMe, Friendship friendship = Friendship.Friends) => Rows.Of(
+            [new Shown(Message(1, fromMe: fromMe, content: new Content.Call(true, outcome)))], With("Léa") with { Friendship = friendship }, Now)[0];
+        var missed = Of(new Outcome.Missed(), false);
+        Assert.Equal((true, true), (missed.Missed, missed.Redials));
+        // On sait déjà que personne n'a répondu.
+        Assert.Equal((false, true), (Of(new Outcome.Missed(), true).Missed, Of(new Outcome.Missed(), true).Redials));
+        Assert.Equal((false, true), (Of(new Outcome.Declined(), false).Missed, Of(new Outcome.Declined(), false).Redials));
+        Assert.False(Of(new Outcome.Answered(60), false).Redials);
+        Assert.False(Of(new Outcome.Missed(), false, Friendship.Removed).Redials);
+        Assert.False(Rows.Of([new Shown(Message(1))], With("Léa"), Now)[0].Redials);
+    }
 }
 
 public class ReadAloudTest

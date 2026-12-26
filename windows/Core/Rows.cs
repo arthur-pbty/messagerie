@@ -86,6 +86,15 @@ public sealed record Balloon(
     /// <summary>Un message que personne n'a écrit : un appel, un réglage, une suppression.</summary>
     public bool Notice => Message.Content is not (Content.Text or Content.File);
 
+    /// <summary>L'appel dont il est la trace.</summary>
+    public Content.Call? Call => Message.Content as Content.Call;
+
+    /// <summary>L'ami a appelé pour rien.</summary>
+    public bool Missed => !Mine && Call?.Outcome is Outcome.Missed;
+
+    /// <summary>Personne n'a répondu : on peut essayer de nouveau.</summary>
+    public bool Redials => Friends && Call is { Outcome: not Outcome.Answered };
+
     /// <summary>L'envoi d'un fichier se voit déjà avancer.</summary>
     public bool Waiting => Message.State == State.Pending && (Shown.Outgoing == null || Offline);
 
