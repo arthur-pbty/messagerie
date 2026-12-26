@@ -1,0 +1,58 @@
+# Décisions du morceau 12 : l'app Android, prête à installer
+
+Ce qui a été choisi en codant, en plus du
+[plan](../superpowers/plans/2026-12-25-android-installer.md), et ce que cela coûte si c'est
+une erreur.
+
+## Photos, vidéos et partage
+
+- La photo est prise par l'app photo du téléphone, pas par la nôtre : elle est meilleure et
+  la personne la connaît. L'original est effacé dès que la discussion l'a gardé, et ne va pas
+  dans la galerie. *Coût : une photo prise ici ne se retrouve que dans la discussion.*
+- « Partager » vers Messagerie demande à quel ami, puis met les fichiers dans sa discussion
+  sans les envoyer. *Coût : une touche de plus.*
+- D'une autre app, seules les adresses `content://` qui ne sont pas les nôtres sont lues :
+  sinon une app pourrait nous faire envoyer nos propres fichiers. *Coût : une très vieille
+  app qui donne un chemin ne partage rien.*
+
+## L'app finale
+
+- Elle contient de quoi marcher sur tous les téléphones ARM, et pèse 22 Mo au lieu de 69.
+  *Coût : pas d'app sur les rares Chromebooks à processeur Intel, qui ont le site.*
+- Un essai de bout en bout passe une soirée avec le site, sur l'app raccourcie comme celle
+  qu'on installe. Seuls changent le processeur, le nom et le serveur. *Coût : deux minutes de
+  plus dans la suite.*
+
+## Installer et mettre à jour
+
+- L'app se télécharge depuis le site, pas depuis un magasin : ni compte, ni examen, ni nom
+  d'ami donné à Google. *Coût : voir « Limites connues ».*
+- Le site ne la propose qu'à un téléphone Android, et seulement si elle est là. *Coût : un
+  navigateur réglé sur « version pour ordinateur » ne la voit pas.*
+- `/android/version.txt` contient un nombre, et rien d'autre. Le plan disait `version.json` :
+  il n'y a qu'une chose à dire. *Coût : rien.*
+- Ce nombre est celui des changements enregistrés dans Git : impossible d'oublier de
+  l'augmenter. *Coût : réécrire l'historique le ferait baisser, et Android refuserait la mise
+  à jour. `make android-publish` refuse un dossier modifié ou un historique incomplet.*
+- L'app le regarde une fois par jour, à l'ouverture, et le dit en haut de la liste des
+  discussions. Elle ne télécharge et n'installe rien elle-même : il lui faudrait le droit
+  d'installer des apps. *Coût : la personne doit ouvrir le fichier.*
+- Le bandeau attend que le code de secours soit noté. *Coût : rien.*
+
+## Limites connues
+
+- Une app ne peut pas vérifier que la mise à jour vient bien de nous, mais Android si : il
+  refuse un fichier signé par une autre clé. À la première installation, en revanche, tout
+  repose sur le site.
+- Google vérifie l'identité des développeurs d'apps installées hors de son magasin : dans
+  quatre pays depuis septembre 2026, partout « en 2027 », sans date pour la France. Une app
+  inconnue de Google demandera alors un réglage de plus et un temps d'attente. Google
+  annonce un compte gratuit, sans pièce d'identité, limité à 20 appareils : c'est à Arthur
+  de choisir. [La page de Google](https://developer.android.com/developer-verification).
+- Sans sa clé de signature, l'app installée ne peut plus être mise à jour.
+
+## Essayer
+
+- `make android-test` lance tout, et `android/tests.sh site` seulement l'app et le site
+  ensemble.
+- Pas essayé : de vrais téléphones, un processeur ARM de 32 bits, Android 8 à 14.

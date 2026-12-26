@@ -18,7 +18,7 @@ jour.
 3. **L'app finale.** Un seul fichier pour tous les téléphones ARM, bibliothèques compressées,
    servi par le site à `/android/messagerie.apk`. L'écran d'accueil du site le propose sur un
    téléphone Android.
-4. **Les mises à jour.** Le site dit la dernière version (`/android/version.json`) ; l'app la
+4. **Les mises à jour.** Le site dit la dernière version (`/android/version.txt`) ; l'app la
    regarde une fois par jour en s'ouvrant, et propose de la télécharger. Android refuse de
    lui-même un fichier qui n'a pas la même signature.
 5. **Les liens d'ami** s'ouvrent dans l'app sans demander : `/.well-known/assetlinks.json`,
@@ -38,12 +38,12 @@ jour.
   de secours attend d'être noté.
 - Partage rejoué depuis les apps récentes.
 - Plus de fichiers que permis, fichier trop lourd, fichier disparu.
-- Pas de `version.json` sur le serveur : ne rien dire.
+- Pas de `version.txt` sur le serveur : ne rien dire.
 
 ## Tâches
 - [x] 1. Prendre une photo, filmer.
 - [x] 2. Partager vers Messagerie.
 - [x] 3. App finale : taille, essai de bout en bout avec R8.
-- [ ] 4. Site : proposer l'app ; serveur : `version.json` ; app : bandeau de mise à jour.
+- [x] 4. Site : proposer l'app ; serveur : `version.txt` ; app : bandeau de mise à jour.
 - [ ] 5. Clé de signature et `assetlinks.json` (accord d'Arthur).
 - [ ] 6. Relecture, décisions, fusion locale.
