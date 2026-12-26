@@ -1,5 +1,7 @@
 //! Une discussion ouverte : les messages, et de quoi en écrire un.
 
+mod acting;
+
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -7,20 +9,20 @@ use std::{
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use messagerie_app::{Conversation, Draft, Failure, Friendship};
+use messagerie_app::{Conversation, Friendship};
 
 use super::{
     balloon::Row,
+    composer::Composer,
     parts::{Shared, View, appear, arrow, button, column, minutely, problem, say, sentence, text},
 };
 use crate::{
     dates,
     discussion::Discussion,
     live::Live,
-    rows::{self, Balloon},
+    rows::{self, Around, Balloon, Shown},
     session::Screen,
     words,
-    writing::Writing,
 };
 
 const WIDEST: i32 = 776;
@@ -192,6 +194,7 @@ impl Page {
             page.show();
             page.mark();
         });
+        session.sending.watch(self, |page, _| page.show());
         session.typing.watch(self, |page, _| page.introduce());
         session.watched.watch(self, |page, _| page.mark());
         session.online.watch(self, |page, online| {
@@ -242,6 +245,10 @@ impl Page {
         copying.set_propagation_phase(gtk::PropagationPhase::Capture);
         let page = Rc::downgrade(self);
         copying.connect_key_pressed(move |_, key, _, held| match page.upgrade() {
+            Some(page) if page.is_menu(key, held) => {
+                page.open_pointed();
+                glib::Propagation::Stop
+            }
             Some(page)
                 if held.contains(gdk::ModifierType::CONTROL_MASK)
                     && matches!(key, gdk::Key::c | gdk::Key::C) =>
@@ -251,6 +258,15 @@ impl Page {
             _ => glib::Propagation::Proceed,
         });
         whole.add_controller(copying);
+        // Arrête d'abord de répondre ou de modifier.
+        let leaving = gtk::EventControllerKey::new();
+        let page = Rc::downgrade(self);
+        leaving.connect_key_pressed(move |_, key, _, _| {
+            let stops =
+                key == gdk::Key::Escape && page.upgrade().is_some_and(|page| page.composer.quit());
+            if stops { glib::Propagation::Stop } else { glib::Propagation::Proceed }
+        });
+        whole.add_controller(leaving);
         // Un seul texte choisi à la fois dans toute la discussion.
         let choosing = gtk::GestureClick::new();
         choosing.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -297,6 +313,7 @@ impl Page {
         self.doing.set_label(doing);
         self.doing.set_visible(!doing.is_empty());
         let friends = rows::are_friends(&now);
+        self.composer.introduce(&now);
         self.composer.widget.set_visible(friends);
         self.closed.set_visible(!friends);
         let is_deleted = now.friendship == Friendship::Deleted;
@@ -305,12 +322,15 @@ impl Page {
 
     fn show(self: &Rc<Self>) {
         let Some(now) = self.now() else { return };
-        let balloons = rows::balloons(
-            &self.discussion.messages.get(),
-            &now,
-            dates::now(),
-            &rows::Around::default(),
-        );
+        // Ce qui attend l'envoi d'un fichier vient après tout le reste.
+        let sending = self.session.sending.get();
+        let sending = sending.iter().filter(|one| one.conversation == self.id).map(Shown::leaving);
+        let messages = self.discussion.messages.get();
+        let messages: Vec<_> = messages.iter().cloned().chain(sending).collect();
+        let quote = |message: &str, friend: &str| self.discussion.quote(message, friend);
+        let around =
+            Around { offline: !self.session.online.get(), quote: Some(&quote), shelf: None };
+        let balloons = rows::balloons(&messages, &now, dates::now(), &around);
         let empty = balloons.is_empty();
         let newest = balloons.last().cloned();
         let is_new = self.settle(balloons);
@@ -351,13 +371,11 @@ impl Page {
                 before[at].clone()
             } else {
                 let page = Rc::downgrade(self);
-                let row = Rc::new(Row::new(balloon, move |message| {
+                Row::new(balloon, move |row, act| {
                     if let Some(page) = page.upgrade() {
-                        page.discard(message);
+                        page.act(row, act);
                     }
-                }));
-                row.fill();
-                row
+                })
             };
             now.push(row);
         }
@@ -421,7 +439,8 @@ impl Page {
             let said = words::said(&newest.friend, &words::summary(message));
             self.list.announce(&said, gtk::AccessibleAnnouncementPriority::Medium);
         }
-        if first || newest.shown.unsaved || self.follows.get() {
+        let is_mine = newest.shown.unsaved || newest.shown.outgoing.is_some();
+        if first || is_mine || self.follows.get() {
             self.descend();
         } else {
             self.arrived.set(true);
@@ -508,7 +527,7 @@ impl Page {
     /// Ce qui est choisi à la souris, ou le message qui a le clavier. Choisir un texte ne donne
     /// pas le clavier au message : il reste souvent dans le champ.
     fn copy(&self) -> glib::Propagation {
-        if self.composer.entry.buffer().has_selection() {
+        if self.composer.entry.buffer().has_selection() || self.is_elsewhere() {
             return glib::Propagation::Proceed;
         }
         let rows = self.rows.borrow();
@@ -523,8 +542,20 @@ impl Page {
         }
     }
 
+    /// Dans un menu, ou dans la liste des emojis : les touches sont à eux.
+    fn is_elsewhere(&self) -> bool {
+        let held = self.list.root().and_then(|root| root.focus());
+        held.and_then(|one| one.native()) != self.list.native()
+    }
+
+    fn is_menu(&self, key: gdk::Key, held: gdk::ModifierType) -> bool {
+        let shift = held.contains(gdk::ModifierType::SHIFT_MASK);
+        let asked = key == gdk::Key::Menu || (key == gdk::Key::F10 && shift);
+        asked && self.has_keyboard() && !self.is_elsewhere()
+    }
+
     fn press(&self, key: gdk::Key, held: gdk::ModifierType) -> glib::Propagation {
-        if held.contains(gdk::ModifierType::CONTROL_MASK) {
+        if held.contains(gdk::ModifierType::CONTROL_MASK) || self.is_elsewhere() {
             return glib::Propagation::Proceed;
         }
         let rows = self.rows.borrow();
@@ -567,26 +598,6 @@ impl Page {
         }
     }
 
-    /// Efface un message qui ne partira pas. Son texte revient dans le champ.
-    fn discard(self: &Rc<Self>, message: &str) {
-        let (page, message) = (self.clone(), message.to_owned());
-        self.session.run(async move |session| {
-            let (id, refused) = (page.id.clone(), message.clone());
-            match session.attempt(async |engine| engine.discard(id, refused).await).await {
-                Ok(()) => {
-                    let all = page.discussion.messages.get();
-                    let gone = all.iter().find(|one| one.message.id == message);
-                    if let Some(gone) = gone.filter(|one| !one.message.text.is_empty()) {
-                        page.composer.writing.give_back(&gone.message.text);
-                    }
-                    page.discussion.forget(&message);
-                    page.enter();
-                }
-                Err(code) => say(&page.composer.trouble, &sentence(&code)),
-            }
-        });
-    }
-
     fn enter(&self) {
         if self.composer.widget.is_visible() {
             self.composer.enter();
@@ -597,155 +608,4 @@ impl Page {
             }
         }
     }
-}
-
-struct Composer {
-    widget: gtk::Box,
-    session: Shared,
-    id: String,
-    discussion: Rc<Discussion>,
-    writing: Rc<Writing>,
-    entry: gtk::TextView,
-    trouble: gtk::Label,
-    /// L'app remet un texte : la personne n'écrit pas.
-    filling: Cell<bool>,
-}
-
-impl Composer {
-    fn new(session: &Shared, id: &str, discussion: &Rc<Discussion>) -> Rc<Self> {
-        let writing = session.draft(id);
-        let entry = gtk::TextView::builder()
-            .wrap_mode(gtk::WrapMode::WordChar)
-            .accepts_tab(false)
-            .hexpand(true)
-            .top_margin(9)
-            .bottom_margin(9)
-            .left_margin(12)
-            .right_margin(12)
-            .build();
-        entry.update_property(&[gtk::accessible::Property::Label(words::WRITE)]);
-        let scroll = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .propagate_natural_height(true)
-            .max_content_height(170)
-            .child(&entry)
-            .build();
-        let hint = text(words::WRITE, "hint");
-        hint.set_wrap(false);
-        hint.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        hint.set_can_target(false);
-        hint.set_halign(gtk::Align::Start);
-        hint.set_valign(gtk::Align::Start);
-        hint.set_margin_top(9);
-        hint.set_margin_start(12);
-        hint.set_margin_end(12);
-        // Le champ porte déjà ce nom.
-        hint.update_state(&[gtk::accessible::State::Hidden(true)]);
-        let over = gtk::Overlay::builder().child(&scroll).css_classes(["field"]).build();
-        over.add_overlay(&hint);
-        over.set_hexpand(true);
-
-        let widget = column(8);
-        let trouble = problem();
-        widget.append(&trouble);
-        let composer = Rc::new(Self {
-            widget,
-            session: session.clone(),
-            id: id.to_owned(),
-            discussion: discussion.clone(),
-            writing,
-            entry,
-            trouble,
-            filling: Cell::default(),
-        });
-        let sending = Rc::downgrade(&composer);
-        let send = button(words::SEND, "primary", move || {
-            if let Some(composer) = sending.upgrade() {
-                composer.send();
-            }
-        });
-        send.set_valign(gtk::Align::End);
-        let line = gtk::Box::builder().spacing(10).build();
-        line.append(&over);
-        line.append(&send);
-        composer.widget.append(&line);
-
-        let buffer = composer.entry.buffer();
-        composer.writing.text.show(&composer, move |composer, text| {
-            hint.set_visible(text.is_empty());
-            let buffer = composer.entry.buffer();
-            if text_of(&buffer) != text {
-                composer.filling.set(true);
-                buffer.set_text(&text);
-                composer.filling.set(false);
-                buffer.place_cursor(&buffer.end_iter());
-            }
-        });
-        let typing = Rc::downgrade(&composer);
-        buffer.connect_changed(move |buffer| {
-            let Some(composer) = typing.upgrade().filter(|one| !one.filling.get()) else { return };
-            let text = text_of(buffer);
-            if composer.writing.text.get() != text {
-                if !text.is_empty() {
-                    composer.session.wrote(&composer.id);
-                }
-                composer.writing.text.set(text);
-            }
-        });
-        composer.listen();
-        composer
-    }
-
-    /// Entrée envoie, sauf avec Maj, ou quand elle finit un caractère composé.
-    fn listen(self: &Rc<Self>) {
-        let composing = Rc::new(Cell::new(false));
-        let told = composing.clone();
-        self.entry.connect_preedit_changed(move |_, preedit| told.set(!preedit.is_empty()));
-        let keys = gtk::EventControllerKey::new();
-        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let composer = Rc::downgrade(self);
-        keys.connect_key_pressed(move |_, key, _, held| {
-            let is_enter = matches!(key, gdk::Key::Return | gdk::Key::KP_Enter);
-            let is_line = held.contains(gdk::ModifierType::SHIFT_MASK);
-            match composer.upgrade() {
-                Some(composer) if is_enter && !is_line && !composing.get() => {
-                    composer.send();
-                    glib::Propagation::Stop
-                }
-                _ => glib::Propagation::Proceed,
-            }
-        });
-        self.entry.add_controller(keys);
-    }
-
-    fn enter(&self) {
-        self.entry.grab_focus();
-    }
-
-    fn send(self: &Rc<Self>) {
-        let text = self.writing.text.get();
-        if text.trim().is_empty() {
-            return;
-        }
-        self.writing.text.set(String::new());
-        self.session.sent(&self.id);
-        say(&self.trouble, "");
-        self.enter();
-        let composer = self.clone();
-        self.session.run(async move |session| {
-            let draft = Draft { text: text.clone(), file: None, reply_to: None, at: None };
-            let id = composer.id.clone();
-            let sent = session.ask(async |engine| engine.send(id, draft).await);
-            if let Err(Failure::Refused { code }) =
-                composer.discussion.send(&text, None, sent).await
-            {
-                composer.writing.give_back(&text);
-                say(&composer.trouble, &sentence(&code));
-            }
-        });
-    }
-}
-
-fn text_of(buffer: &gtk::TextBuffer) -> String {
-    buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string()
 }

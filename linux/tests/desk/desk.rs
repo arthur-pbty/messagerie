@@ -225,6 +225,31 @@ impl Desk {
         self.ask("wake", &[""; 0]);
     }
 
+    /// Ouvre le menu de ce message.
+    pub fn menu(&mut self, message: &str) {
+        self.ask("menu", &[message]);
+    }
+
+    /// Ouvre le menu de ce message, et y choisit ceci.
+    pub fn act(&mut self, message: &str, what: &str) {
+        self.menu(message);
+        self.answer(what);
+    }
+
+    /// Clique sur le dernier bouton de ce nom : celui de la question ou du menu, devant.
+    pub fn answer(&mut self, name: &str) {
+        self.ask("answer", &[name]);
+    }
+
+    pub fn press_shift_f10(&mut self) {
+        self.ask("press", &["-M", "shift", "-k", "F10", "-m", "shift"]);
+    }
+
+    /// Le temps qu'un mouvement que rien n'annonce soit fini.
+    pub fn pause(&mut self, milliseconds: u64) {
+        std::thread::sleep(std::time::Duration::from_millis(milliseconds));
+    }
+
     pub fn copy(&mut self) {
         self.ask("press", &["-M", "ctrl", "c", "-m", "ctrl"]);
     }

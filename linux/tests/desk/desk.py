@@ -73,9 +73,29 @@ def until(what, found):
         time.sleep(0.05)
 
 
-def click(text):
+def last(text):
+    return next((one for one in reversed(list(shown())) if told(one) == text and acts(one)
+                 and one.get_role() != Atspi.Role.LABEL), None)
+
+
+def menu(text):
+    """Ouvre le menu du message qui dit cela : son bouton est caché tant que rien ne le survole."""
     def done():
-        node = find(text, acting=True)
+        for node in reversed([one for one in shown() if told(one) == text]):
+            line = node
+            while line and line.get_role() != Atspi.Role.LIST_ITEM:
+                line = line.get_parent()
+            for one in everything(line, 2) if line else []:
+                if told(one) == "Actions" and acts(one):
+                    return one.do_action(0)
+        return False
+
+    until(f"le menu de « {text} »", done)
+
+
+def click(text, finder=lambda text: find(text, acting=True)):
+    def done():
+        node = finder(text)
         states = node and node.get_state_set()
         if not states or not states.contains(Atspi.StateType.SENSITIVE):
             return False
@@ -192,6 +212,10 @@ def obey(order):
         return find(given[0]) is not None
     elif act == "click":
         click(given[0])
+    elif act == "answer":
+        click(given[0], last)
+    elif act == "menu":
+        menu(given[0])
     elif act == "write":
         write(*given)
     elif act == "reach":

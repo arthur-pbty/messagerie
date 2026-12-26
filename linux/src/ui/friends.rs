@@ -14,6 +14,7 @@ use messagerie_app::Conversation;
 use super::{
     account::copying,
     drawing::{Drawing, portrait, qr},
+    durations::Durations,
     field::{Field, fill},
     parts::{
         Shared, Sheet, View, appear, button, column, minutely, problem, say, selectable, sentence,
@@ -31,6 +32,9 @@ use crate::{
     session::{self, Received, Screen},
     words::{self, Asked},
 };
+
+/// Pour les messages éphémères.
+const TIMERS: [u32; 4] = [3_600, 86_400, 7 * 86_400, 30 * 86_400];
 
 struct List {
     session: Shared,
@@ -531,6 +535,13 @@ struct Card {
     checked: gtk::Box,
     digits: gtk::Grid,
     digits_use: gtk::Label,
+    timer: gtk::Box,
+    timer_use: gtk::Label,
+    lasts: Rc<Durations>,
+    /// Le réglage que garde le serveur. `None` : pas encore lu.
+    kept: Cell<Option<Option<u32>>>,
+    trouble: gtk::Label,
+    apply: gtk::Button,
     remove: gtk::Button,
 }
 
@@ -577,6 +588,18 @@ pub fn card(session: &Shared, id: &str) -> Option<View> {
     page.append(&checked);
 
     let card = Rc::new_cyclic(|this: &Weak<Card>| {
+        let changed = this.clone();
+        let lasts = Durations::new(words::NO_TIMER, &TIMERS, move || {
+            if let Some(this) = changed.upgrade() {
+                this.offer();
+            }
+        });
+        let applied = this.clone();
+        let apply = button(words::APPLY, "small", move || {
+            if let Some(this) = applied.upgrade() {
+                this.apply();
+            }
+        });
         let this = this.clone();
         let remove = button("", "danger", move || {
             if let Some(this) = this.upgrade() {
@@ -593,9 +616,26 @@ pub fn card(session: &Shared, id: &str) -> Option<View> {
             checked,
             digits,
             digits_use,
+            timer: column(0),
+            timer_use: text("", "soft"),
+            lasts,
+            kept: Cell::default(),
+            trouble: problem(),
+            apply,
             remove,
         }
     });
+    card.timer.set_margin_top(32);
+    card.timer_use.set_margin_top(6);
+    card.timer_use.set_margin_bottom(8);
+    card.trouble.set_margin_top(8);
+    card.apply.set_margin_top(12);
+    card.timer.append(&text(words::TIMER, "section"));
+    card.timer.append(&card.timer_use);
+    card.timer.append(&card.lasts.widget);
+    card.timer.append(&card.trouble);
+    card.timer.append(&card.apply);
+    page.append(&card.timer);
     page.append(&card.remove);
     session.conversations.watch(&card, |card, _| card.show());
     card.show();
@@ -616,6 +656,13 @@ impl Card {
         self.name.set_label(&now.name);
         let friends = rows::are_friends(&now);
         self.checked.set_visible(friends);
+        self.timer.set_visible(friends);
+        self.timer_use.set_label(&words::timer_hint(name));
+        // Changé, ici ou par l'ami.
+        if self.kept.replace(Some(now.lasts)) != Some(now.lasts) {
+            self.lasts.fill(now.lasts);
+        }
+        self.offer();
         self.digits_use.set_label(&words::friend_code_use(name));
         while let Some(old) = self.digits.first_child() {
             self.digits.remove(&old);
@@ -625,6 +672,24 @@ impl Card {
         }
         let remove = if friends { words::friend_remove(name) } else { words::FRIEND_ERASE.into() };
         self.remove.set_label(&remove);
+    }
+
+    fn offer(&self) {
+        let changed = self.kept.get().is_some_and(|kept| kept != self.lasts.value());
+        // Avant qu'il parte, le clavier va juste à côté : la page ne bouge pas.
+        if !changed && self.apply.has_focus() {
+            self.lasts.enter();
+        }
+        self.apply.set_visible(changed);
+    }
+
+    fn apply(self: &Rc<Self>) {
+        let (card, wanted) = (self.clone(), self.lasts.value());
+        self.session.run(async move |session| {
+            let id = card.id.clone();
+            let set = session.attempt(async |engine| engine.set_timer(id, wanted).await).await;
+            say(&card.trouble, &set.err().map(|code| sentence(&code)).unwrap_or_default());
+        });
     }
 
     fn leave(&self) {

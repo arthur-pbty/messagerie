@@ -2,13 +2,18 @@
 
 mod account;
 mod balloon;
+mod composer;
 mod conversation;
 mod drawing;
+mod durations;
 mod envelope;
 mod field;
 mod friends;
+mod menu;
 mod parts;
 mod question;
+mod schedule;
+mod scheduled;
 mod screens;
 mod shell;
 mod theme;

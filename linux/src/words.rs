@@ -124,8 +124,6 @@ pub const YESTERDAY: &str = "hier";
 
 pub const ACTIONS: &str = "Actions";
 pub const OTHER_EMOJI: &str = "Autre emoji";
-pub const EMOJI: &str = "Un emoji de ton clavier";
-pub const NOT_EMOJI: &str = "Il faut un emoji, et un seul.";
 pub const REPLY: &str = "Répondre";
 pub const EDIT: &str = "Modifier";
 pub const DELETE: &str = "Supprimer";
@@ -140,6 +138,7 @@ pub const SCHEDULE: &str = "Programmer";
 pub const SCHEDULE_MESSAGE: &str = "Message";
 pub const SCHEDULE_DAY: &str = "Jour";
 pub const SCHEDULE_TIME: &str = "Heure";
+pub const SCHEDULE_MINUTES: &str = "Minutes";
 pub const SCHEDULE_NO_MESSAGE: &str = "Écris d'abord ton message.";
 pub const PAST: &str = "Choisis une heure à venir.";
 pub const TOO_FAR: &str = "Un an à l'avance, c'est le maximum.";
@@ -204,7 +203,6 @@ pub const SOUND_PLAY: &str = "Écouter";
 pub const SOUND_PAUSE: &str = "Pause";
 pub const SOUND_SEEK: &str = "Avancer";
 pub const VOICE_RECORD: &str = "Message vocal";
-pub const EMOJI_HINT: &str = "Pour ouvrir le choix, appuie sur Ctrl et le point.";
 
 pub const ADD_USE: &str =
     "Envoie ce lien à une seule personne. Il marche une fois, pendant 10 minutes.";
@@ -288,6 +286,8 @@ pub fn error(code: &str, asked: Asked) -> &'static str {
         "files_changed" => FILES_CHANGED,
         "too_many_files" => TOO_MANY_FILES,
         "schedule_too_many" => SCHEDULE_TOO_MANY,
+        "past" => PAST,
+        "too_far" => TOO_FAR,
         "storage_full" => {
             "Tu n'as plus de place. Supprime des photos ou des fichiers pour tous, puis réessaie."
         }

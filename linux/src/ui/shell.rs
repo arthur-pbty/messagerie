@@ -14,7 +14,7 @@ use super::{
     envelope::Envelope,
     friends,
     parts::{self, Banner, Shared, View, button, column, text},
-    screens,
+    scheduled, screens,
 };
 use crate::{
     lining,
@@ -343,6 +343,7 @@ impl Inside {
             Page::Screen(Screen::AddFriend) => friends::add(session),
             Page::Screen(Screen::Invited) => friends::invited(session),
             Page::Screen(Screen::Friend(id)) => friends::card(session, id)?,
+            Page::Screen(Screen::Scheduled(id)) => scheduled::scheduled(session, id)?,
             Page::Screen(Screen::Conversation(id)) => {
                 conversation::conversation(session, id, &self.beside)?
             }

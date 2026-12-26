@@ -91,6 +91,12 @@ pub fn short(at: i64, now: i64) -> String {
     }
 }
 
+/// « Lundi 28 décembre »
+pub fn date(at: i64) -> String {
+    let then = here(at);
+    capitalized(&format!("{} {} {}", weekday(&then), then.day_of_month(), month(&then).0))
+}
+
 /// « demain à 8:00 », « le lundi 28 décembre à 8:00 »
 pub fn moment(at: i64, now: i64) -> String {
     let (then, today) = (here(at), here(now));

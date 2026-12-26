@@ -43,12 +43,12 @@ pub fn last(now: i64) -> i64 {
     now.saturating_add(FURTHEST)
 }
 
-/// Pourquoi cette heure est impossible.
+/// Pourquoi cette heure est impossible : le code de l'erreur.
 pub fn refusal(at: i64, now: i64) -> Option<&'static str> {
     if at <= now {
-        Some(words::PAST)
+        Some("past")
     } else if at > last(now) {
-        Some(words::TOO_FAR)
+        Some("too_far")
     } else {
         None
     }

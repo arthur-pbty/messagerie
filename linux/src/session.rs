@@ -69,12 +69,13 @@ pub enum Screen {
     /// Ceux qui n'existent qu'avec cette discussion.
     Conversation(String),
     Friend(String),
+    Scheduled(String),
 }
 
 impl Screen {
     pub fn conversation(&self) -> Option<&str> {
         match self {
-            Self::Conversation(id) | Self::Friend(id) => Some(id),
+            Self::Conversation(id) | Self::Friend(id) | Self::Scheduled(id) => Some(id),
             _ => None,
         }
     }

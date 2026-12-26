@@ -123,3 +123,38 @@ dialog sheet, .question { background: var(--paper); color: var(--ink); }
 .question { padding: 24px; }
 
 windowcontrols button { color: #FFFFFF; }
+
+/* Ce qu'on fait d'un message. */
+button.sign { min-width: 44px; min-height: 46px; padding: 0; }
+button.more { min-width: 36px; min-height: 36px; padding: 0; margin-left: 4px; margin-right: 4px; opacity: 0; }
+.message:hover button.more, .message:focus-visible button.more { opacity: 1; }
+button.quote { color: inherit; padding: 3px 0 4px; font-size: 10.9pt; }
+.cited { border-left: 3px solid currentColor; padding-left: 9px; min-height: 40px; }
+label.author { font-weight: 600; }
+.balloon.found { outline: 3px solid var(--action); outline-offset: 0; }
+.balloon.mine.found { outline-color: var(--marker); }
+button.mark { background: none; color: var(--ink); border: 1.5px solid var(--line); border-radius: 4px; box-shadow: none; padding: 2px 8px; min-height: 26px; min-width: 0; font-weight: 400; }
+button.mark:hover { background: color-mix(in srgb, var(--action) 12%, transparent); }
+button.mark.mine { background: var(--gum); border-color: var(--action); }
+button.mark:focus-visible, button.face:focus-visible, button.choice:focus-visible { outline: 3px solid var(--action); outline-offset: -1px; }
+.about { border-left: 3px solid var(--action); padding-left: 10px; }
+
+popover.choices > contents { background: var(--paper); color: var(--ink); border: 1.5px solid var(--line); border-radius: 4px; padding: 6px; }
+button.choice { background: none; color: var(--ink); border: none; border-radius: 4px; box-shadow: none; padding: 9px 12px; font-weight: 400; }
+button.choice.red { color: var(--red); }
+button.face { background: none; border: none; border-radius: 4px; box-shadow: none; color: var(--ink); padding: 0; min-width: 42px; min-height: 42px; font-size: 16pt; }
+button.face.mine { background: var(--gum); box-shadow: inset 0 0 0 1.5px var(--action); }
+button.choice:hover, button.face:hover { background: color-mix(in srgb, var(--action) 12%, transparent); }
+.faces { border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 6px; }
+
+checkbutton radio { color: var(--on-action); border: 2px solid var(--line); background: none; box-shadow: none; margin-right: 6px; }
+checkbutton radio:checked { background: var(--action); border-color: var(--action); }
+
+menubutton.day-button > button { background: none; color: var(--ink); border: 2px solid var(--line); border-radius: 4px; box-shadow: none; padding: 7px 12px; font-weight: 400; }
+menubutton.day-button > button:focus-visible { border-color: var(--action); outline: none; box-shadow: 0 0 0 1px var(--action); }
+spinbutton { background: none; color: var(--ink); border: 2px solid var(--line); border-radius: 4px; box-shadow: none; outline: none; }
+spinbutton:focus-within { border-color: var(--action); box-shadow: 0 0 0 1px var(--action); }
+
+popover.emoji-picker > contents { background: var(--paper); color: var(--ink); border: 1.5px solid var(--line); border-radius: 4px; }
+popover.emoji-picker entry { background: none; color: var(--ink); border: 2px solid var(--line); border-radius: 4px; outline: none; }
+popover.emoji-picker entry:focus-within { border-color: var(--action); }

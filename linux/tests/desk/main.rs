@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, reason = "un essai qui échoue ici doit le dire")]
 
 mod account;
+mod actions;
 mod comfort;
 mod desk;
 mod friends;
@@ -10,7 +11,11 @@ mod opening;
 #[path = "../../../crates/app/tests/support/mod.rs"]
 mod support;
 
-use std::sync::LazyLock;
+use std::{
+    sync::LazyLock,
+    thread,
+    time::{Duration, Instant},
+};
 
 use messagerie_app::Message;
 use messagerie_linux::words;
@@ -60,6 +65,20 @@ impl Talk {
     /// Paul écrit.
     fn says(&self, text: &str) -> Message {
         SERVERS.block_on(self.paul.write(&self.id, text))
+    }
+
+    /// Attend un message comme celui-ci dans les derniers de la discussion, chez Paul.
+    fn paul_sees(&self, what: &str, is_it: impl Fn(&Message) -> bool) -> Message {
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            let page = self.paul.engine.messages(self.id.clone(), None);
+            let all = SERVERS.block_on(page).map(|page| page.messages).unwrap_or_default();
+            if let Some(one) = all.iter().find(|one| is_it(one)) {
+                return one.clone();
+            }
+            assert!(Instant::now() < end, "Paul n'a jamais vu : {what}. À la place : {all:#?}");
+            thread::sleep(Duration::from_millis(100));
+        }
     }
 
     /// Attend que Léa ait lu ce message de Paul.
