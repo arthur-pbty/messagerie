@@ -5,3 +5,8 @@ android = true
 # Les téléphones d’avant Android 13 n’ont pas `java.lang.ref.Cleaner`.
 java_8_compatible = true
 android_cleaner = false
+
+[bindings.csharp]
+namespace = "Messagerie.Engine"
+cdylib_name = "messagerie_app"
+access_modifier = "public"
