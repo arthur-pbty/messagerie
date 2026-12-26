@@ -153,6 +153,7 @@ async fn files_for_android_are_never_replaced_by_the_page() {
     for path in [
         "/android/version.txt",
         "/windows/annonce.txt",
+        "/linux/annonce.txt",
         "/.well-known/autre",
         "/android/../../messagerie.db",
     ] {

@@ -150,7 +150,7 @@ fn start(
     let dir = glib::user_data_dir().join(DATA);
     let vault = Vault::new(dir.clone(), Some(ID));
     let session = Session::new(dir.clone(), &server(), &glib::host_name(), vault);
-    let is_installed = program.as_ref().is_some_and(|file| *file == place.program());
+    let is_installed = program.as_ref().is_some_and(|file| place.is_installed(file));
     let updates = Updates::new(
         &session,
         is_installed.then(|| place.clone()),
@@ -172,13 +172,13 @@ fn start(
         // À l'ouverture de la session, le bureau n'est pas toujours là avant l'app : ce qui
         // attendait serait lu sans être annoncé.
         let mut tries = 0;
-        while is_hidden && !there.is_there.get() && tries < 100 {
+        while is_hidden && !there.is_open.get() && tries < 100 {
             tries += 1;
             glib::timeout_future(Duration::from_millis(100)).await;
         }
         opening.open();
     });
-    Shell::new(app, &session, &alerts, &system, &updates, next)
+    Shell::new(app, &session, &alerts, &system, &updates, place, next)
 }
 
 /// Au réveil, l'app repart tout de suite : les connexions d'avant la veille sont mortes.

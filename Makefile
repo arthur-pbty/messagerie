@@ -26,7 +26,8 @@ setup: .tools/wasm-bindgen-$(WASM_BINDGEN) ## Installe les outils du projet, san
 	touch $@
 
 wasm: .tools/wasm-bindgen-$(WASM_BINDGEN) ## Compile le noyau pour le navigateur
-	cargo build --package messagerie-wasm --target wasm32-unknown-unknown --profile wasm
+	@# Les chemins de cet ordinateur ne regardent personne, et pèsent sur la page.
+	RUSTFLAGS='--remap-path-prefix=$(HOME)=~' cargo build --package messagerie-wasm --target wasm32-unknown-unknown --profile wasm
 	.tools/bin/wasm-bindgen --target web --remove-name-section --remove-producers-section \
 		--out-dir web/src/core/pkg target/wasm32-unknown-unknown/wasm/messagerie_wasm.wasm
 

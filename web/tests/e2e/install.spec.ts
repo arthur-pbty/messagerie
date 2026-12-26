@@ -43,6 +43,23 @@ for (const [name, system] of [
   });
 }
 
+test.describe('on an Android phone that asks for the computer page', () => {
+  test.use({
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36',
+  });
+
+  test('the Linux app is not offered', async ({ page }) => {
+    await publishLinux(page, true);
+    await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'Linux armv81' }));
+    let asked = 0;
+    page.on('request', (request) => void (asked += Number(request.url().includes('/linux/'))));
+    await page.goto('/');
+    await expect(page.getByRole('link', { name: 'Créer un compte' })).toBeVisible();
+    await expect(offerOnComputer(page)).toHaveCount(0);
+    expect(asked).toBe(0);
+  });
+});
+
 test.describe('on a Linux computer', () => {
   test.use({
     userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36',

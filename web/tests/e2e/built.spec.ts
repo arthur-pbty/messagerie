@@ -189,7 +189,11 @@ test('no blocked content and no other server', async ({ page, otherPage, thirdPa
   const complaints: string[] = [];
   const hosts = new Set<string>();
   for (const context of [page.context(), otherPage.context(), thirdPage.context()]) {
-    context.on('console', (message) => complaints.push(message.text()));
+    context.on('console', (message) => {
+      // Ce site d'essai n'a pas d'app à proposer.
+      const isAsked = message.location().url.endsWith('/annonce.txt');
+      if (!isAsked) complaints.push(message.text());
+    });
     context.on('weberror', ({ error }) => complaints.push(String(error())));
     context.on('request', (request) => hosts.add(new URL(request.url()).origin));
   }

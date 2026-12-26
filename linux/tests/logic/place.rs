@@ -2,9 +2,10 @@
 
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::Command,
+    time::{Duration, Instant},
 };
 
 use messagerie_linux::place::Place;
@@ -143,6 +144,57 @@ fn it_offers_only_what_the_person_downloaded() {
     assert!(!place.is_downloaded(Path::new("/usr/bin/env")));
     place.install(&file).unwrap();
     assert!(!place.is_downloaded(&place.program()));
+}
+
+/// Un dossier personnel rangé ailleurs : le système donne le vrai chemin du programme.
+#[test]
+fn a_linked_home_is_the_same_place() {
+    let home = Home::new();
+    let link = home.at("lien");
+    symlink(home.0.path(), &link).unwrap();
+    let place = Place::new(ID, "messagerie", &link, &home.at("data"), &home.at("config"));
+    place.install(&home.downloaded("130")).unwrap();
+    let real = fs::canonicalize(place.program()).unwrap();
+    assert_ne!(real, place.program());
+    assert!(!place.is_downloaded(&real));
+    assert!(
+        place.is_installed(&real) && !place.is_installed(&home.at("Téléchargements/messagerie"))
+    );
+}
+
+/// Un programme qui ne finit jamais n'empêche pas d'en installer un autre.
+#[test]
+fn a_stuck_one_is_not_waited_for() {
+    let home = Home::new();
+    let place = home.place();
+    place.install(&home.downloaded("130")).unwrap();
+    fs::write(place.program(), "#!/bin/sh\nexec sleep 40\n").unwrap();
+    let start = Instant::now();
+    assert_eq!(place.installed(), None);
+    assert!(start.elapsed() < Duration::from_secs(20));
+}
+
+/// Coupée ou enlevée dans les réglages du bureau, l'ouverture avec la session le reste.
+#[test]
+fn the_desktop_settings_win() {
+    let home = Home::new();
+    let place = home.place();
+    let autostart = home.at(&format!("config/autostart/{ID}.desktop"));
+    let here = Path::new("/ici/messagerie");
+    place.keep_with_session(here).unwrap();
+    assert!(!autostart.exists());
+
+    place.open_with_session(Path::new("/ailleurs/messagerie"), true).unwrap();
+    place.keep_with_session(here).unwrap();
+    let kept = fs::read_to_string(&autostart).unwrap();
+    assert!(kept.contains("/ici/messagerie"), "{kept}");
+
+    for off in ["Hidden=true", "X-GNOME-Autostart-enabled=false"] {
+        let cut = format!("{}{off}\n", kept.replace("/ici/", "/ailleurs/"));
+        fs::write(&autostart, &cut).unwrap();
+        place.keep_with_session(here).unwrap();
+        assert_eq!(fs::read_to_string(&autostart).unwrap(), cut);
+    }
 }
 
 /// Déjà réglée pour s'ouvrir avec la session, elle le reste, de sa nouvelle place.

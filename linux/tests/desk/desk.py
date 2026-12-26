@@ -439,12 +439,11 @@ def obey(order):
             assert same()
         except AssertionError as error:
             raise AssertionError(f"attendu : {wanted}, vu : {seen}. {error}") from None
-    elif act == "restart_beside":
+    elif act == "stop_beside":
         beside.kill()
         beside.wait()
-        time.sleep(0.5)
+    elif act == "start_beside":
         start_beside()
-        time.sleep(0.5)
     elif act == "shut":
         subprocess.run(["swaymsg", "[title=.*] kill"], check=True, stdout=sys.stderr)
         until("la fenêtre fermée", lambda: windows() == 0)

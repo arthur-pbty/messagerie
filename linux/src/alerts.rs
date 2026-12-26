@@ -21,6 +21,9 @@ pub trait Desktop: Board {
     /// Il sait montrer des notifications.
     fn allows(&self) -> bool;
 
+    /// L'app a pu changer de dossier depuis : le bureau l'apprend, sans rien rallumer.
+    fn keep_with_session(&self);
+
     /// Lance l'app, cachée, à chaque ouverture de la session.
     fn open_with_session(&self, on: bool) -> io::Result<()>;
 }
@@ -112,6 +115,11 @@ impl Alerts {
         }
     }
 
+    /// L'app se ferme : plus personne n'ouvrirait ses notifications.
+    pub fn leave(&self) {
+        self.notices.seen();
+    }
+
     /// Le bureau a pu changer.
     pub fn refresh(&self) {
         let state = if self.session.account.get().is_none() || !self.desktop.allows() {
@@ -156,7 +164,7 @@ impl Alerts {
             }
         } else if self.answer.get() == Some(true) && !self.retold.get() {
             // L'app a pu changer de dossier depuis.
-            let _ = self.keep(Some(true));
+            self.desktop.keep_with_session();
         }
         self.retold.set(true);
         self.refresh();
@@ -189,7 +197,7 @@ impl Alerts {
 impl Ear for Alerts {
     fn heard(&self, news: &News) {
         let is_away = !self.session.watched.get();
-        self.notices.heard(news, self.state.get() == State::On && is_away);
+        self.notices.heard(news, self.is_wanted() && is_away);
     }
 
     fn posted(&self, _: &Posted) {}

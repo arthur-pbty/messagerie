@@ -29,6 +29,8 @@ TEST = """<node><interface name="essai.Bureau">
 <arg type="s" direction="out"/></method>
 </interface></node>"""
 
+# Partie de l'écran, elle est encore dans la liste du bureau.
+listed = {}
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 shown, icons, sounds, count = {}, {}, 0, 0
 
@@ -45,7 +47,7 @@ def notices(method, given):
     if method == "GetServerInformation":
         return GLib.Variant("(ssss)", ("essai", "essai", "1", "1.2"))
     if method == "CloseNotification":
-        if shown.pop(given[0], None):
+        if shown.pop(given[0], None) or listed.pop(given[0], None):
             tell("NotificationClosed", "(uu)", given[0], 3)
         return None
     _, old, _, title, body, actions, hints, _ = given
@@ -84,6 +86,20 @@ def test(what, which):
             tell("ActionInvoked", "(us)", number, "default")
         del shown[number]
         tell("NotificationClosed", "(uu)", number, 2)
+        return None
+    if what == "listed":
+        return len(listed)
+    if what == "expire":
+        number = next(at for at, one in shown.items() if one["title"] == which)
+        listed[number] = shown.pop(number)
+        tell("NotificationClosed", "(uu)", number, 1)
+        return None
+    if what == "late":
+        # Certains bureaux la retirent avant de dire qu'elle est touchée.
+        number = next(at for at, one in shown.items() if one["title"] == which)
+        del shown[number]
+        tell("NotificationClosed", "(uu)", number, 2)
+        tell("ActionInvoked", "(us)", number, "default")
         return None
     if what == "icons":
         return len(icons)

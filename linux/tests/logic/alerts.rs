@@ -65,6 +65,10 @@ impl Desktop for FakeDesktop {
         self.opens.set(on);
         Ok(())
     }
+
+    fn keep_with_session(&self) {
+        self.opens.set(true);
+    }
 }
 
 fn start(one: &Computer, desktop: &Rc<FakeDesktop>) -> Rc<Alerts> {

@@ -374,11 +374,22 @@ impl Desk {
 
     /// Lance un autre programme que l'app d'essai, avec ses mots à lui.
     pub fn run(&mut self, program: &Path, with: &[&str]) {
+        let command = self.other(program, with);
+        self.ask("launch", &command);
+    }
+
+    /// Pareil, l'app étant déjà ouverte.
+    pub fn again(&mut self, program: &Path, with: &[&str]) {
+        let command = self.other(program, with);
+        assert_eq!(self.ask("relaunch", &command), 0);
+    }
+
+    fn other(&self, program: &Path, with: &[&str]) -> Vec<String> {
         let mut command = self.command();
         command.pop();
         command.push(program.to_str().unwrap().to_owned());
         command.extend(with.iter().map(ToString::to_string));
-        self.ask("launch", &command);
+        command
     }
 
     /// Comme à l'ouverture de la session.
@@ -404,9 +415,12 @@ impl Desk {
         self.ask("notified", &[json!(wanted).to_string()]);
     }
 
-    /// Le bureau s'arrête, puis revient.
-    pub fn restart_beside(&mut self) {
-        self.ask("restart_beside", &[""; 0]);
+    pub fn stop_beside(&mut self) {
+        self.ask("stop_beside", &[""; 0]);
+    }
+
+    pub fn start_beside(&mut self) {
+        self.ask("start_beside", &[""; 0]);
     }
 
     /// Ferme la fenêtre : l'app reste ouverte.

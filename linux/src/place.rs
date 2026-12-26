@@ -4,10 +4,12 @@
 use std::{
     env,
     fs::{self, File, Permissions},
-    io::{self, ErrorKind},
+    io::{self, ErrorKind, Read},
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
 
 use crate::words;
@@ -18,6 +20,9 @@ pub const VERSION: &str = "--version";
 pub const UNINSTALL: &str = "--desinstaller";
 /// L'app marche de là où elle est.
 pub const ANYWHERE: &str = "--sans-installer";
+
+/// Pour un programme qui dit sa version. Au-delà, il ne démarre pas.
+const LONGEST_START: Duration = Duration::from_secs(10);
 
 const ICON: &str = include_str!("../data/icon.svg");
 const NAME: &str = "messagerie";
@@ -75,7 +80,30 @@ impl Place {
             return false;
         }
         let owner = |path: &Path| fs::metadata(path).map(|about| about.uid()).ok();
-        file != self.program() && owner(file).is_some() && owner(file) == owner(&self.home)
+        !self.is_installed(file) && owner(file).is_some() && owner(file) == owner(&self.home)
+    }
+
+    /// `file` est l'app installée.
+    pub fn is_installed(&self, file: &Path) -> bool {
+        // Le système donne le vrai chemin : le dossier personnel peut passer par un lien.
+        let real = |path: &Path| fs::canonicalize(path).ok();
+        let there = self.program();
+        file == there || real(file).is_some_and(|file| Some(file) == real(&there))
+    }
+
+    /// L'app a pu changer de dossier. Ce que la personne a coupé dans son bureau le reste.
+    pub fn keep_with_session(&self, program: &Path) -> io::Result<()> {
+        let Ok(kept) = fs::read_to_string(&self.autostart) else { return Ok(()) };
+        let mut lines = kept.lines().map(str::trim);
+        let is_off = lines.any(|one| {
+            one.eq_ignore_ascii_case("Hidden=true")
+                || one.eq_ignore_ascii_case("X-GNOME-Autostart-enabled=false")
+        });
+        let line = format!("Exec={}", command(program, Some(HIDDEN))?);
+        if is_off || kept.lines().any(|one| one == line) {
+            return Ok(());
+        }
+        self.open_with_session(program, true)
     }
 
     /// Copie ce programme à sa place, d'un coup, et le met dans le menu.
@@ -151,9 +179,28 @@ impl Place {
 
 /// La version que dit ce programme. `None` : il ne démarre pas ici.
 fn says(program: &Path) -> Option<u32> {
-    let asked = Command::new(program).arg(VERSION).stdin(Stdio::null()).output().ok()?;
-    let said = asked.status.success().then_some(asked.stdout)?;
-    str::from_utf8(&said).ok()?.trim().parse().ok()
+    let mut asked = Command::new(program)
+        .arg(VERSION)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let start = Instant::now();
+    let ended = loop {
+        match asked.try_wait() {
+            Ok(Some(ended)) => break ended,
+            Ok(None) if start.elapsed() < LONGEST_START => thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = asked.kill();
+                let _ = asked.wait();
+                return None;
+            }
+        }
+    };
+    let mut said = [0; 32];
+    let length = asked.stdout.take()?.read(&mut said).ok()?;
+    ended.success().then(|| str::from_utf8(&said[..length]).ok()?.trim().parse().ok()).flatten()
 }
 
 fn write(to: &Path, text: &str) -> io::Result<()> {

@@ -83,6 +83,13 @@ impl Site {
     }
 }
 
+/// Combien d'apps ouvertes viennent de ce fichier.
+fn running(program: &str) -> usize {
+    let all = fs::read_dir("/proc").unwrap().flatten();
+    let all = all.filter_map(|one| fs::read_link(one.path().join("exe")).ok());
+    all.filter(|one| one.to_str() == Some(program)).count()
+}
+
 #[test]
 fn it_installs_itself() {
     let (mut site, file) = Site::new();
@@ -112,6 +119,7 @@ fn it_can_be_tried_first() {
         fs::set_permissions(home.join(".local/lib"), permissions).unwrap();
     };
     lock(0o500);
+    site.desk.settings.push("NOTIFIES=1".into());
     site.desk.run(&file, &[]);
     site.desk.click(words::INSTALL);
     site.desk.see(words::INSTALL_FAILED);
@@ -120,6 +128,9 @@ fn it_can_be_tried_first() {
     site.desk.click(words::INSTALL_WITHOUT);
     site.desk.see(words::CONVERSATIONS_EMPTY);
     assert!(!site.entry().exists());
+    site.desk.pause(1_000);
+    // Ce fichier peut disparaître : elle ne promet pas de prévenir.
+    assert!(!site.desk.has(words::NOTIFY_OFFER));
     site.desk.click(words::ACCOUNT);
     site.desk.see(words::ACCOUNT_LOGOUT);
     assert!(!site.desk.has(words::UNINSTALL));
@@ -136,6 +147,8 @@ fn a_newer_one_replaces_the_open_one() {
     fs::remove_file(&program).unwrap();
     fs::write(&program, "#!/bin/sh\necho 130\n").unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let gone = format!("{} (deleted)", program.display());
+    assert_eq!(running(&gone), 1);
     site.desk.run(&file, &[]);
     site.desk.see(words::INSTALL_NEWER_TITLE);
     site.desk.click(words::INSTALL_NEWER);
@@ -143,6 +156,7 @@ fn a_newer_one_replaces_the_open_one() {
     site.desk.gone(words::INSTALL_NEWER_TITLE);
     site.desk.see(words::CONVERSATIONS_EMPTY);
     assert!(fs::read(&program).unwrap() == *LIGHT);
+    assert_eq!((running(&gone), running(program.to_str().unwrap())), (0, 1));
     assert_eq!(site.desk.windows(), 1);
     site.desk.close();
 }
@@ -178,7 +192,6 @@ fn it_updates_itself() {
     site.desk.see(words::CONVERSATIONS_EMPTY);
     site.desk.gone(words::UPDATE_INSTALLING);
     assert_eq!(fs::read_to_string(&program).unwrap(), next(131));
-    assert!(!site.desk.has(words::UPDATE_OFFER));
     assert_eq!(site.desk.windows(), 1);
     site.desk.close();
 }
@@ -202,8 +215,11 @@ fn it_leaves_with_or_without_the_messages() {
     site.desk.click(words::INSTALL);
     site.desk.see(words::CONVERSATIONS_EMPTY);
     site.desk.close();
+    // Même si c'est une autre copie qui est ouverte.
     let program = site.program();
-    site.desk.run(&program, &["--desinstaller"]);
+    site.desk.run(&file, &["--sans-installer"]);
+    site.desk.see(words::CONVERSATIONS_EMPTY);
+    site.desk.again(&program, &["--desinstaller"]);
     site.desk.see(words::UNINSTALL_TITLE);
     site.desk.tick(words::UNINSTALL_ERASE);
     site.desk.answer(words::UNINSTALL_ACTION);

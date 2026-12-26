@@ -51,13 +51,17 @@ fn a_friend_is_announced_window_closed() {
     talk.desk.shut();
     let menu = talk.desk.beside("menu", "");
     assert_eq!(menu, serde_json::json!([words::OPEN, words::QUIT]));
+    // Partie, elle ne laisse rien que personne ne pourrait plus ouvrir.
+    talk.says("bonne nuit");
+    talk.desk.notified(&[["Paul", words::NEW_MESSAGE]]);
     talk.desk.beside("choose", words::QUIT);
     talk.desk.over_with();
+    talk.desk.notified(&[]);
 
     // La session s'ouvre : l'app aussi, sans se montrer.
     talk.says("au réveil");
     talk.desk.open_hidden();
-    talk.desk.notified(&[["Paul", words::NEW_MESSAGE]]);
+    talk.desk.notified(&[["Paul", &words::unread(2)]]);
     talk.desk.launch_again_hidden();
     talk.desk.pause(500);
     assert_eq!(talk.desk.windows(), 0);
@@ -92,6 +96,27 @@ fn it_can_be_quit_without_an_icon() {
     talk.desk.over_with();
 }
 
+/// Partie de l'écran toute seule, une notification revient avec le message suivant.
+#[test]
+fn a_notice_can_come_back() {
+    let mut talk = Talk::with("Paul", BESIDE);
+    talk.desk.press("Escape");
+    talk.desk.click(words::NOTIFY_TURN_ON);
+    talk.desk.see(words::NOTIFY_STARTED);
+    talk.desk.shut();
+    talk.says("un");
+    talk.desk.notified(&[["Paul", words::NEW_MESSAGE]]);
+    talk.desk.beside("expire", "Paul");
+    talk.desk.notified(&[]);
+    talk.says("deux");
+    talk.desk.notified(&[["Paul", &words::unread(2)]]);
+    // Celle d'avant n'est plus dans la liste.
+    assert_eq!(talk.desk.beside("listed", ""), 0);
+    talk.desk.beside("late", "Paul");
+    talk.is_read("deux");
+    talk.desk.terminate();
+}
+
 /// Le bureau qui redémarre ne ferme pas l'app cachée, et la retrouve.
 #[test]
 fn the_desktop_can_restart() {
@@ -100,8 +125,11 @@ fn the_desktop_can_restart() {
     talk.desk.click(words::NOTIFY_TURN_ON);
     talk.desk.see(words::NOTIFY_STARTED);
     talk.desk.shut();
-    talk.desk.restart_beside();
+    talk.desk.stop_beside();
+    // Rien ne peut l'annoncer : elle attend le bureau.
     talk.says("toujours là ?");
+    talk.desk.pause(1_000);
+    talk.desk.start_beside();
     talk.desk.notified(&[["Paul", words::NEW_MESSAGE]]);
     assert_eq!(talk.desk.beside("icon", ""), words::APP_NAME);
     // La session se ferme.

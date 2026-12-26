@@ -85,6 +85,11 @@ pub fn install() {
     style.connect_high_contrast_notify(|_| paint());
 }
 
+/// L'app s'en va de cet ordinateur.
+pub fn forget() {
+    let _ = fs::remove_dir_all(glib::user_cache_dir().join("messagerie"));
+}
+
 /// Pango ne lit une police que dans un fichier.
 fn font() -> io::Result<PathBuf> {
     let dir = glib::user_cache_dir().join("messagerie");

@@ -68,6 +68,9 @@ pub const INSTALL_WITHOUT: &str = "Ouvrir sans installer";
 pub const INSTALL_FAILED: &str =
     "L'app n'a pas pu s'installer. Vérifie qu'il reste de la place sur ton disque, puis réessaie.";
 
+pub const INSTALL_STILL_OPEN: &str =
+    "L'app est installée, mais l'ancienne est encore ouverte. Ferme-la, puis réessaie.";
+
 pub const UPDATE_OFFER: &str = "Une nouvelle version de l'app est prête.";
 pub const UPDATE_TAKE: &str = "Mettre à jour";
 pub const UPDATE_FETCHING: &str = "Téléchargement de la nouvelle version…";

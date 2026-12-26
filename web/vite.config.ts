@@ -1,7 +1,7 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { glob, readFile, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { brotliCompress } from 'node:zlib';
+import { brotliCompress, constants } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 import { APP_NAME } from './src/lib/app.ts';
 import { text } from './src/lib/messages.ts';
@@ -23,7 +23,9 @@ const compressed: Plugin = {
   apply: 'build',
   async writeBundle({ dir }) {
     for await (const file of glob(`${dir}/**/*.{css,html,js,svg,wasm}`)) {
-      await writeFile(`${file}.br`, await promisify(brotliCompress)(await readFile(file)));
+      // Le code compilé se compresse un peu mieux ainsi.
+      const params = file.endsWith('.wasm') ? { [constants.BROTLI_PARAM_NPOSTFIX]: 1 } : {};
+      await writeFile(`${file}.br`, await promisify(brotliCompress)(await readFile(file), { params }));
     }
   },
 };

@@ -12,9 +12,13 @@
   ];
 
   async function offered() {
-    const app = apps.find(({ runs }) => runs.test(navigator.userAgent));
+    // Un téléphone qui demande la page pour ordinateur se dit sous Linux. Sa plateforme le trahit.
+    const isOther = /Linux (?!x86_64)/.test(navigator.platform) && !/Android/.test(navigator.userAgent);
+    const app = isOther ? undefined : apps.find(({ runs }) => runs.test(navigator.userAgent));
     const answer = app && (await fetch(app.there).catch(() => undefined));
-    return answer?.ok ? app : undefined;
+    // La page d'accueil, à la place d'un fichier absent.
+    const isPage = answer?.headers.get('content-type')?.includes('text/html');
+    return answer?.ok && !isPage ? app : undefined;
   }
   const found = offered();
 </script>

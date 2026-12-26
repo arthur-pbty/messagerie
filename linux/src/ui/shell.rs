@@ -4,6 +4,7 @@
 use std::{
     cell::{Cell, OnceCell, RefCell},
     rc::Rc,
+    sync::Arc,
 };
 
 use adw::prelude::*;
@@ -17,7 +18,7 @@ use super::{
     parts::{self, Banner, Shared, View, button, column, spaced, text},
     picture,
     question::{Answer, Question},
-    scheduled, screens,
+    scheduled, screens, theme,
     tray::Tray,
     viewer,
 };
@@ -26,7 +27,7 @@ use crate::{
     desktop::{self, System},
     lining,
     live::Live,
-    place,
+    place::{self, Place},
     session::{Received, Screen, Stage},
     updates::{State, Updates},
     words,
@@ -60,7 +61,11 @@ struct Inside {
     /// Donnée une fois la fenêtre faite.
     tray: OnceCell<Rc<Tray>>,
     leaving: Cell<bool>,
+    system: Rc<System>,
     updates: Rc<Updates>,
+    place: Arc<Place>,
+    /// L'app s'ouvre encore : la question attend.
+    uninstalls: Cell<bool>,
     /// Ce qui s'ouvre une fois l'app fermée.
     next: Rc<RefCell<Next>>,
     flap: Envelope,
@@ -88,6 +93,7 @@ impl Shell {
         alerts: &Rc<Alerts>,
         system: &Rc<System>,
         updates: &Rc<Updates>,
+        place: &Arc<Place>,
         next: Rc<RefCell<Next>>,
     ) -> Self {
         let window = adw::ApplicationWindow::builder()
@@ -154,7 +160,10 @@ impl Shell {
             alerts: alerts.clone(),
             tray: OnceCell::new(),
             leaving: Cell::default(),
+            system: system.clone(),
             updates: updates.clone(),
+            place: place.clone(),
+            uninstalls: Cell::default(),
             next,
             flap,
             side,
@@ -241,13 +250,18 @@ impl Inside {
         let quitting = acts(Self::quit);
         let ending = desktop::ending();
         glib::spawn_future_local(async move {
-            if ending.recv().await.is_ok() {
+            while ending.recv().await.is_ok() {
                 quitting();
             }
         });
 
         self.alerts.state.watch(self, |shell, _| shell.stay());
-        self.session.stage.watch(self, |shell, _| shell.stay());
+        self.session.stage.watch(self, |shell, stage| {
+            shell.stay();
+            if stage != Stage::Opening && shell.uninstalls.take() {
+                shell.uninstall();
+            }
+        });
         self.stay();
     }
 
@@ -259,6 +273,11 @@ impl Inside {
         let shell = Rc::downgrade(self);
         self.updates.on_ready(move |program| {
             if let Some(shell) = shell.upgrade() {
+                // La personne l'a fermée : la nouvelle attendra la prochaine fois.
+                if shell.leaving.get() {
+                    shell.updates.stayed();
+                    return;
+                }
                 // Cachée pendant ce temps, elle le reste.
                 let with = (!shell.window.is_visible()).then_some(place::HIDDEN);
                 shell.next.replace(Some((program, with)));
@@ -280,7 +299,14 @@ impl Inside {
     }
 
     fn uninstall(self: &Rc<Self>) {
-        let Some(place) = self.updates.place().cloned() else { return };
+        if self.session.stage.get() == Stage::Opening {
+            self.uninstalls.set(true);
+            return;
+        }
+        let place = self.place.clone();
+        if !place.program().exists() {
+            return;
+        }
         let question = Question::new(&self.session, words::UNINSTALL_TITLE);
         question.inside.append(&text(words::UNINSTALL_TEXT, ""));
         let erase = gtk::CheckButton::builder().child(&text(words::UNINSTALL_ERASE, "")).build();
@@ -297,6 +323,7 @@ impl Inside {
                 if erases {
                     shell.session.erase().await?;
                 }
+                theme::forget();
                 shell.quit();
                 Ok(())
             }
@@ -339,6 +366,10 @@ impl Inside {
         let (shell, app) = (self.clone(), self.window.application());
         glib::spawn_future_local(async move {
             shell.session.finish().await;
+            if shell.turn.get() == turn {
+                shell.alerts.leave();
+                shell.system.settled().await;
+            }
             if shell.turn.get() != turn {
                 return;
             }

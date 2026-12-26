@@ -105,8 +105,12 @@ fn open(
             let program = place.program();
             let copied = gio::spawn_blocking(move || place.install(&from)).await;
             if matches!(copied, Ok(Ok(()))) {
-                close_open(id).await;
-                finish(Some((program, None)));
+                if close_open(id).await {
+                    finish(Some((program, None)));
+                } else {
+                    all.set_sensitive(true);
+                    say(&told, words::INSTALL_STILL_OPEN);
+                }
             } else {
                 all.set_sensitive(true);
                 say(&told, words::INSTALL_FAILED);
@@ -132,9 +136,9 @@ fn open(
     install.grab_focus();
 }
 
-/// L'app déjà ouverte est l'ancienne : elle finit ce qu'elle fait, et s'arrête.
-async fn close_open(id: &str) {
-    let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else { return };
+/// L'app déjà ouverte est l'ancienne : elle finit ce qu'elle fait, et s'arrête. `false` : toujours pas.
+async fn close_open(id: &str) -> bool {
+    let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else { return true };
     let ask = async |to: &str, path: &str, kind: &str, what: &str, given: glib::Variant| {
         let flags = gio::DBusCallFlags::NO_AUTO_START;
         bus.call_future(Some(to), path, kind, what, Some(&given), None, flags, 5_000).await
@@ -146,16 +150,18 @@ async fn close_open(id: &str) {
         asked.await.ok().and_then(|answer| answer.get::<(bool,)>()).is_some_and(|(open,)| open)
     };
     if !is_open().await {
-        return;
+        return true;
     }
     let path = format!("/{}", id.replace('.', "/"));
     let nothing = (Vec::<glib::Variant>::new(), glib::VariantDict::new(None).end());
     let given =
         glib::Variant::tuple_from_iter(["quitter".to_variant(), nothing.0.to_variant(), nothing.1]);
     let _ = ask(id, &path, "org.gtk.Actions", "Activate", given).await;
-    let mut tries = 0;
-    while tries < LONGEST_CLOSE && is_open().await {
-        tries += 1;
+    for _ in 0..LONGEST_CLOSE {
+        if !is_open().await {
+            return true;
+        }
         glib::timeout_future(Duration::from_millis(200)).await;
     }
+    false
 }
