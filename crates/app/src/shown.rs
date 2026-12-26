@@ -287,6 +287,9 @@ pub struct News {
     pub changes: Vec<ToldChange>,
     /// Les discussions à relire avec `messages`.
     pub reload: Vec<String>,
+    /// Ce que l'ami avait écrit dans une discussion qu'il a fallu relire : `messages` ne l'a
+    /// pas dit. Pour l'annoncer. Il y a aussi des messages déjà lus.
+    pub missed: Vec<Told>,
     /// Les discussions où l'ami vient d'écrire quelque chose, sans l'envoyer encore.
     pub typing: Vec<String>,
     /// `false` : le serveur ne répond plus. Le moteur réessaie tout seul.

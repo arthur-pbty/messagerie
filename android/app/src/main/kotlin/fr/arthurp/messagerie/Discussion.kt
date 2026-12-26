@@ -173,7 +173,7 @@ class Discussion(
         // Programmé, il n'est pas encore dans la discussion.
         if (posted.conversation != id || posted.message.at != null) return
         keys[posted.message.id] = posted.outgoing
-        heard(News(null, true, emptyList(), listOf(Told(id, posted.message)), emptyList(), emptyList(), emptyList(), true))
+        heard(News(null, true, emptyList(), listOf(Told(id, posted.message)), emptyList(), emptyList(), emptyList(), emptyList(), true))
     }
 
     private fun learn(news: News) {

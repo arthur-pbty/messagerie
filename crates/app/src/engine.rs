@@ -502,6 +502,16 @@ impl Inside {
 
     /// Dit à l'écran ce qui a changé depuis la dernière fois.
     fn publish(&self, core: &Core, update: Option<&Update>, typing: Vec<String>) {
+        self.publish_with(core, update, typing, Vec::new());
+    }
+
+    fn publish_with(
+        &self,
+        core: &Core,
+        update: Option<&Update>,
+        typing: Vec<String>,
+        missed: Vec<Told>,
+    ) {
         let state = News {
             account: account(core),
             known: core.knows_friends(),
@@ -509,10 +519,11 @@ impl Inside {
             messages: Vec::new(),
             changes: Vec::new(),
             reload: Vec::new(),
+            missed: Vec::new(),
             typing: Vec::new(),
             online: self.online.load(Ordering::SeqCst),
         };
-        let mut news = News { typing, ..state.clone() };
+        let mut news = News { typing, missed, ..state.clone() };
         if let Some(update) = update {
             let told = |(id, new): &(ConversationId, _)| Told {
                 conversation: id.to_string(),
@@ -620,27 +631,37 @@ impl Inside {
             self.cutter.allow();
             let done = self.reread(&mut core, &id).await;
             let cut = self.cutter.forbid();
+            let mut missed = Vec::new();
             match done {
                 Err(Error::Network) if cut && enough.load(Ordering::SeqCst) => return Ok(()),
                 Err(Error::Network) if cut => continue,
                 Err(Error::Network) => return Err(Error::Network),
                 // Retirée entre-temps, ou en panne : elle seule.
-                _ => stale.remove(&id),
-            };
-            self.publish(&core, None, Vec::new());
+                Err(_) => {}
+                Ok(found) => missed = found,
+            }
+            stale.remove(&id);
+            self.publish_with(&core, None, Vec::new(), missed);
         }
         Ok(())
     }
 
-    /// Et oublie les fichiers des messages effacés sans qu'on l'ait appris un par un.
-    async fn reread(&self, core: &mut Core, id: &ConversationId) -> Result<(), Error> {
+    /// Et oublie les fichiers des messages effacés sans qu'on l'ait appris un par un. Rend
+    /// ceux de l'ami, s'il y en a de non lus.
+    async fn reread(&self, core: &mut Core, id: &ConversationId) -> Result<Vec<Told>, Error> {
         let last = core.messages(id, None).await?.messages;
         let conversation = id.to_string();
+        let unread = core.conversations().iter().any(|one| one.id == *id && one.unread > 0);
+        let missed: Vec<_> = last
+            .iter()
+            .filter(|one| unread && !one.from_me && one.seq.is_some())
+            .map(|one| Told { conversation: conversation.clone(), message: Message::from(one) })
+            .collect();
         let mut held = self.held(&conversation);
         // Pas encore parti : le serveur ne le connaît pas, mais il n'est pas effacé.
         held.retain(|held| !last.iter().any(|one| one.id == *held && one.seq.is_none()));
         if held.is_empty() {
-            return Ok(());
+            return Ok(missed);
         }
         let found = core.find(id, &held).await?;
         let alive = |held: &MessageId| {
@@ -650,7 +671,7 @@ impl Inside {
         for gone in held.iter().filter(|held| !alive(held)) {
             self.release(&conversation, Some(&gone.to_string()));
         }
-        Ok(())
+        Ok(missed)
     }
 
     /// Ce que les appareils des amis viennent de dire.

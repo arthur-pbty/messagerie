@@ -36,6 +36,9 @@ class Notices(private val context: Context) {
         /** Ce qui suit n'a pas encore été vu : c'est ce qu'on annonce. */
         var seen = last
         var lines = emptyList<Message>()
+
+        /** Celles que montre la notification. */
+        var said = emptyList<Message>()
     }
 
     /** `null` avant la première nouvelle, qui dit ce que l'app avait déjà. */
@@ -60,13 +63,18 @@ class Notices(private val context: Context) {
         for (one in news.conversations) {
             val last = one.last
             // Le moteur dit parfois qu'il y a un message avant de dire lequel.
-            val told = (listOfNotNull(last) + news.messages.filter { it.conversation == one.id }.map { it.message })
-                .filter { !it.fromMe && it.seq != null }
+            val arrived = news.messages.filter { it.conversation == one.id }.map { it.message }
+            val missed = news.missed.filter { it.conversation == one.id }.map { it.message }
+            val told = (listOfNotNull(last) + arrived + missed).filter { !it.fromMe && it.seq != null }
             val top = told.maxOfOrNull { it.seq!! } ?: -1
             val place = now.getOrPut(one.id) { Known(kept.getLong(one.id, if (before == null) top else -1)) }
-            if (top > place.last || !kept.contains(one.id)) further[one.id] = maxOf(top, place.last)
+            // Arrivé après que le serveur a compté : la nouvelle suivante dira s'il est lu.
+            val uncounted = one.unread == 0u && arrived.any { !it.fromMe && (it.seq ?: -1) > place.last }
+            if (!uncounted && top > place.last || !kept.contains(one.id)) {
+                further[one.id] = if (uncounted) place.last else maxOf(top, place.last)
+            }
             // Lu, ici ou sur un autre appareil. Le serveur ne compte ni les nôtres ni les effacés.
-            if (one.unread == 0u) {
+            if (one.unread == 0u && !uncounted) {
                 place.last = maxOf(place.last, top)
                 quiet(one.id)
                 continue
@@ -79,14 +87,17 @@ class Notices(private val context: Context) {
                 .filter { (it.seq ?: -1) > place.seen && it.id !in erased && it.content !is Content.Deleted }
                 .distinctBy { it.id }.map { line -> edited[line.id]?.let { line.copy(text = it) } ?: line }
                 .sortedBy { it.seq }.takeLast(MOST_LINES)
+            place.lines = lines
+            if (uncounted) continue
             val new = lines.any { it.seq!! > place.last }
             place.last = maxOf(place.last, top)
-            val changed = lines != place.lines
-            place.lines = lines
-            if (lines.isEmpty()) {
+            val said = lines.takeLast(minOf(one.unread, MOST_LINES.toUInt()).toInt())
+            val changed = said != place.said
+            place.said = said
+            if (said.isEmpty()) {
                 // Annoncé par l'app d'avant, dont on n'a plus les lignes : l'une n'est plus vraie.
                 if (one.id in shown && (changed || erased.isNotEmpty() || edited.isNotEmpty())) blur(one.id)
-            } else if (telling && new || changed && one.id in shown) tell(one, lines, again = !new)
+            } else if (telling && new || changed && one.id in shown) tell(one, said, again = !new)
         }
         if (gone.isNotEmpty() || further.isNotEmpty()) kept.edit {
             gone.forEach(::remove)
@@ -123,6 +134,7 @@ class Notices(private val context: Context) {
         known?.get(id)?.let {
             it.seen = it.last
             it.lines = emptyList()
+            it.said = emptyList()
         }
         if (shown.remove(id)) manager.cancel(id, MESSAGES)
     }

@@ -33,7 +33,7 @@ class DiscussionTest {
         vararg messages: Message,
         changes: List<ToldChange> = emptyList(),
         reload: List<String> = emptyList(),
-    ) = News(null, true, emptyList(), messages.map { Told("d", it) }, changes, reload, emptyList(), true)
+    ) = News(null, true, emptyList(), messages.map { Told("d", it) }, changes, reload, emptyList(), emptyList(), true)
 
     private fun Discussion.texts() = messages.map { it.message.text }
 

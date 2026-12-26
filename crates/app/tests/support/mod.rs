@@ -159,6 +159,16 @@ impl Phone {
         tokio::task::spawn_blocking(move || screen.wait(shown)).await.unwrap()
     }
 
+    /// Attend que le moteur l'ait dit, même si autre chose l'a déjà remplacé à l'écran.
+    pub async fn once(&self, said: impl Fn(&News) -> bool + Send + 'static) -> News {
+        let screen = self.screen.clone();
+        let wait = move || {
+            screen.wait_all(|all| all.iter().any(&said));
+            screen.told.lock().unwrap().iter().find(|news| said(news)).unwrap().clone()
+        };
+        tokio::task::spawn_blocking(wait).await.unwrap()
+    }
+
     pub async fn write(&self, id: &str, text: &str) -> Message {
         self.engine.send(id.to_owned(), draft(text)).await.unwrap()
     }

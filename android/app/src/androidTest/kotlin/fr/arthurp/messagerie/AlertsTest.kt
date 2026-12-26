@@ -8,8 +8,11 @@ import android.os.Parcelable
 import android.service.notification.StatusBarNotification
 import androidx.test.platform.app.InstrumentationRegistry
 import fr.arthurp.messagerie.engine.Draft
+import fr.arthurp.messagerie.engine.Message
+import fr.arthurp.messagerie.engine.News
 import fr.arthurp.messagerie.engine.Reason
 import fr.arthurp.messagerie.engine.Stage
+import fr.arthurp.messagerie.engine.Told
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -139,6 +142,58 @@ class AlertsTest {
         phone.reborn {}
         Thread.sleep(4_000)
         assertEquals(first, shown(Notification.CATEGORY_MESSAGE)!!.postTime)
+    }
+
+    @Test
+    fun the_first_messages_of_a_friend_all_show() {
+        val tom = warned()
+        phone.reborn {
+            tom.send("Un")
+            tom.send("Deux")
+            // Arrivés chez le serveur tous les deux : l'app ne les voit pas venir un par un.
+            tom.until { news -> news.conversations.single().last.let { it?.text == "Deux" && it.seq != null } }
+        }
+        phone.away("les deux", { texts() }) { texts() == listOf("Un", "Deux") }
+    }
+
+    /** Le serveur compte les non lus, et le moteur dit parfois un message avant d'avoir le compte. */
+    @Test
+    fun only_what_is_not_read_shows_and_nothing_is_lost() {
+        val tom = phone.with("Tom")
+        tom.send("Zéro")
+        phone.sees("Zéro")
+        val model = phone.session.conversations.single()
+        val zero = model.last!!
+        phone.onMain { phone.session.close() }
+        phone.onMain {
+            val notices = Notices(app)
+            fun says(unread: Int, last: Message?, vararg arrived: Message) {
+                val one = model.copy(id = "essai", unread = unread.toUInt(), last = last)
+                notices.heard(
+                    News(null, false, listOf(one), arrived.map { Told("essai", it) }, emptyList(), emptyList(), emptyList(), emptyList(), true),
+                    telling = true,
+                )
+            }
+            val (un, deux, trois) = listOf("Un", "Deux", "Trois").mapIndexed { rank, text ->
+                zero.copy(id = text, seq = 10L + rank, text = text)
+            }
+            says(0, null)
+            assertEquals(emptyList<String>(), texts())
+            says(0, un, un)
+            assertEquals(emptyList<String>(), texts())
+            says(1, un)
+            assertEquals(listOf("Un"), texts())
+            says(1, deux, deux)
+            assertEquals(listOf("Deux"), texts())
+            says(2, deux)
+            assertEquals(listOf("Un", "Deux"), texts())
+            assertEquals(2, notices.rung)
+            // Les deux premiers viennent d'être lus sur un autre appareil.
+            says(1, trois, trois)
+            assertEquals(listOf("Trois"), texts())
+            says(0, trois)
+            assertEquals(emptyList<String>(), texts())
+        }
     }
 
     @Test

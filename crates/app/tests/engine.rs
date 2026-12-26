@@ -83,6 +83,26 @@ async fn two_friends_write_to_each_other() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn all_that_arrived_while_closed_is_told() {
+    let server = Server::start().await;
+    let (lea, tom, id, dirs) = server.friends().await;
+    drop(tom);
+    // Tom n'est encore jamais entré dans cette discussion : il va la relire entière.
+    for text in ["Un", "Deux"] {
+        lea.write(&id, text).await;
+    }
+    let tom = server.open(dirs[1].path()).await;
+    assert!(tom.engine.wake(9_000).await);
+    let news = tom.once(|news| news.missed.len() == 2).await;
+    let texts: Vec<_> = news.missed.iter().map(|told| told.message.text.as_str()).collect();
+    assert_eq!((texts, news.conversations[0].unread), (vec!["Un", "Deux"], 2));
+
+    lea.write(&id, "Trois").await;
+    assert!(tom.engine.wake(9_000).await);
+    tom.once(|news| news.messages.iter().any(|told| told.message.text == "Trois")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_invitation_waits_for_an_account() {
     let server = Server::start().await;
     let (lea, _one) = server.person("Léa").await;
