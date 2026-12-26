@@ -13,6 +13,7 @@ public sealed partial class MainWindow : Window
     private const int StartHeight = 740;
     private const int LeastWidth = 380;
     private const int LeastHeight = 420;
+    private static readonly TimeSpan LongestSettling = TimeSpan.FromSeconds(3);
     private readonly nint handle;
 
     /// <summary>Gardé : sans lui, Windows ne prévient plus.</summary>
@@ -57,7 +58,6 @@ public sealed partial class MainWindow : Window
 
         Activated += (_, change) => Watch(change.WindowActivationState != WindowActivationState.Deactivated);
         AppWindow.Closing += Leave;
-        Closed += (_, _) => Tray.Shown = false;
         Tray.Set(() => DispatcherQueue.TryEnqueue(ComeForward), () => DispatcherQueue.TryEnqueue(Quit));
         App.Alerts.PropertyChanged += (_, _) => Stay();
         App.Session.PropertyChanged += (_, change) =>
@@ -91,7 +91,8 @@ public sealed partial class MainWindow : Window
         Watch(false);
         Recorder.Hush();
         Sound.Hush();
-        App.Session.Calls.Hush();
+        // Celui que Windows fait maintenant sonner attend toujours sa réponse.
+        if (leaving || App.Alerts.Rings != null) App.Session.Calls.Hush();
     }
 
     /// <summary>Finit ce que l'app faisait, puis la ferme.</summary>
@@ -105,8 +106,10 @@ public sealed partial class MainWindow : Window
         // Relancée entre-temps, elle reste.
         if (!leaving) return;
         App.Session.Close();
-        await desktop.Settled;
-        Close();
+        await Task.WhenAny(desktop.Settled, Task.Delay(LongestSettling));
+        // Pas `Close` : il défait l'écran, et ce qui y touche encore ensuite arrête l'app
+        // brutalement. Une fenêtre jamais montrée, elle, ne se fermerait pas. Tout est rangé.
+        User32.TerminateProcess(-1, 0);
     }
 
     /// <summary>Jamais ouverte sans que cela se voie : une icône, sinon une fenêtre.</summary>

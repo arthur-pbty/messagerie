@@ -16,6 +16,7 @@ internal static unsafe partial class Tray
     /// <summary>La barre des tâches vient d'être refaite.</summary>
     private static uint remade;
     private static nint icon;
+    private static bool added;
     private static Action? open;
     private static Action? quit;
 
@@ -49,9 +50,14 @@ internal static unsafe partial class Tray
         if (icon != 0) DestroyIcon(icon);
         var size = GetSystemMetricsForDpi(49, GetDpiForSystem());
         icon = LoadImage(0, Path.Combine(AppContext.BaseDirectory, "Assets", "icon.ico"), 1, size, size, 0x10);
-        // Il en reste une si l'app s'est arrêtée d'un coup.
-        Tell(Command.Add);
+        added = Tell(Command.Add);
         Tell(Command.Version);
+    }
+
+    /// <summary>À l'ouverture de Windows, la barre des tâches est parfois trop occupée pour la prendre.</summary>
+    public static void Insist()
+    {
+        if (Shown && !added) Add();
     }
 
     private static void Make()
@@ -65,7 +71,7 @@ internal static unsafe partial class Tray
         }
     }
 
-    private static void Tell(Command what)
+    private static bool Tell(Command what)
     {
         var data = new Icon
         {
@@ -79,7 +85,7 @@ internal static unsafe partial class Tray
             Version = 4,
         };
         Words.AppName.CopyTo(new Span<char>(data.Name, 127));
-        ShellNotifyIcon(what, data);
+        return ShellNotifyIcon(what, data);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

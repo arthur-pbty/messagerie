@@ -42,9 +42,11 @@ internal sealed class Desk : IDisposable
     }
 
     /// <param name="hidden">Comme à l'ouverture de Windows.</param>
-    public Process Launch(bool hidden = false)
+    public Process Launch(bool hidden = false) => Launch(hidden ? "--discret" : "");
+
+    public Process Launch(string arguments)
     {
-        var start = new ProcessStartInfo(Exe, hidden ? "--discret" : "")
+        var start = new ProcessStartInfo(Exe, arguments)
         {
             UseShellExecute = false,
             Environment = { ["MESSAGERIE_DIR"] = dir, ["MESSAGERIE_SERVER"] = server },
@@ -91,7 +93,7 @@ internal sealed class Desk : IDisposable
     public void Close()
     {
         Window.Close();
-        Assert.True(process!.WaitForExit(Longest), "l'app ne se ferme pas");
+        Over();
     }
 
     /// <summary>Ferme la fenêtre, mais pas l'app.</summary>
@@ -114,7 +116,12 @@ internal sealed class Desk : IDisposable
     }
 
     /// <summary>L'app se ferme d'elle-même.</summary>
-    public void Over() => Assert.True(process!.WaitForExit(Longest), "l'app ne se ferme pas");
+    public void Over()
+    {
+        if (!process!.WaitForExit(Longest)) Screenshot($"echec-{TestContext.Current.TestMethod?.MethodName}");
+        Assert.True(process.HasExited, "l'app ne se ferme pas");
+        Assert.True(process.ExitCode == 0, $"l'app s'est arrêtée au lieu de se fermer : {process.ExitCode:X}");
+    }
 
     /// <summary>Ce que Windows ouvre par-dessus tout : les notifications, et ce qui ne tient pas à côté de l'heure.</summary>
     private AutomationElement? Above(string text) => automation.GetDesktop()

@@ -65,6 +65,7 @@ public sealed partial class App : Application
         minute.Tick += (_, _) =>
         {
             TimeZoneInfo.ClearCachedData();
+            Tray.Insist();
             Look();
         };
         minute.Start();

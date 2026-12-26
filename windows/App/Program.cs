@@ -22,6 +22,8 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
+        // Windows retient le dossier courant d'un programme : le sien, l'app ne se remplacerait pas.
+        Environment.CurrentDirectory = Environment.SystemDirectory;
         WinRT.ComWrappersSupport.InitializeComWrappers();
         if (Has(Gone))
         {

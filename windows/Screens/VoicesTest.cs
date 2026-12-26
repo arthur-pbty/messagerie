@@ -243,7 +243,7 @@ public sealed class VoicesTest
         desk.Until("le micro rendu", () => Desk.Hears ? null : desk);
         Assert.False(desk.IsOver, "l'app était déjà fermée : cet essai n'a rien montré");
         wire.Frozen = false;
-        desk.Until("la fin", () => desk.IsOver ? desk : null);
+        desk.Over();
     }
 
     [Fact]

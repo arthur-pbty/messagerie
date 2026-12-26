@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Messagerie.Native;
 using Messagerie.Tests;
 using Microsoft.Win32;
@@ -51,6 +52,12 @@ public sealed class AlertsTest : IDisposable
         desk.Reopened();
         desk.Shut();
         desk.FromIcon(Words.Quit);
+        desk.Over();
+
+        // L'installateur la ferme, même si on ne l'a jamais vue.
+        desk.Open(hidden: true);
+        desk.Icon();
+        using (var asked = desk.Launch("--quitter")) Assert.True(asked.WaitForExit(10_000));
         desk.Over();
 
         // Windows s'ouvre : l'app aussi, sans se montrer.
@@ -121,6 +128,50 @@ public sealed class AlertsTest : IDisposable
         desk.Close();
     }
 
+    /// <summary>L'app désinstallée, le nom des amis ne reste pas dans Windows.</summary>
+    [Fact]
+    public async Task ForgottenItLeavesNothingInWindows()
+    {
+        using var tom = new Computer();
+        using var desk = await Talk.With(tom, name: "Tom");
+        desk.Click(Words.NotifyTurnOn);
+        desk.Shut();
+        await tom.Says("coucou");
+        desk.Toast(Words.NewMessage);
+        var kept = Kept();
+        Assert.Contains("Tom", kept.Said);
+        using (var asked = desk.Launch("--quitter")) Assert.True(asked.WaitForExit(10_000));
+        desk.Over();
+        Assert.Contains("Tom", Kept(kept.Id).Said);
+        using (var asked = desk.Launch("--oublier")) Assert.True(asked.WaitForExit(10_000));
+        Assert.DoesNotContain("Tom", Kept(kept.Id).Said);
+        Assert.Null(Launched);
+    }
+
+    /// <summary>Ce que Windows garde des notifications de l'app, demandé à lui.</summary>
+    private static (string Id, string Said) Kept(string? id = null)
+    {
+        const string All = @"Software\Classes\AppUserModelId";
+        if (id == null)
+        {
+            var exe = Environment.GetEnvironmentVariable("MESSAGERIE_APP")!.Replace('\\', '.');
+            using var app = Registry.CurrentUser.OpenSubKey($@"{All}\{exe}")!;
+            id = (string)app.GetValue(app.GetValueNames().Single())!;
+        }
+        var ask = "[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime];"
+            + $"[Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('{id}') | ForEach-Object {{ $_.Content.InnerText }}";
+        using var shell = Process.Start(new ProcessStartInfo("powershell.exe", ["-NoProfile", "-Command", ask])
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        })!;
+        var said = shell.StandardOutput.ReadToEnd();
+        shell.WaitForExit();
+        return (id, said);
+    }
+
     [Fact]
     public async Task ACallRingsWindowClosed()
     {
@@ -138,9 +189,16 @@ public sealed class AlertsTest : IDisposable
         tom.Do(session => session.Calls.Dismiss());
         tom.Until("la ligne libre", session => session.Calls.Now == null);
 
-        // Il renonce : plus rien ne sonne.
+        // Fermer la fenêtre pendant que ça sonne n'est pas refuser : Windows prend la suite.
+        using (var second = desk.Launch()) Assert.True(second.WaitForExit(10_000));
+        desk.Reopened();
         tom.Do(session => session.Calls.Start(id, false));
+        desk.See(Words.CallDecline);
+        desk.Shut();
         desk.Toast(Words.CallDecline);
+        desk.Until("la sonnerie de Windows", () => Unplugged.Loudness() > 0.01 ? desk : null);
+
+        // Il renonce : plus rien ne sonne.
         tom.Do(session => session.Calls.HangUp());
         desk.Untoasted(Words.CallDecline);
         desk.Toast("Appel manqué");

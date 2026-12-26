@@ -47,7 +47,9 @@ internal sealed class Desktop : IDesktop
         using (var programs = Registry.CurrentUser.OpenSubKey(AtLaunch, writable: true)) programs?.DeleteValue(Place.Name, throwOnMissingValue: false);
         try
         {
-            AppNotificationManager.Default.UnregisterAll();
+            var all = AppNotificationManager.Default;
+            Task.Run(() => all.RemoveAllAsync().AsTask()).Wait(TimeSpan.FromSeconds(3));
+            all.UnregisterAll();
         }
         // Son service peut être arrêté : il n'a alors rien à oublier.
         catch (Exception)
