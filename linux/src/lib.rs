@@ -4,6 +4,7 @@
 pub mod alerts;
 pub mod composer;
 pub mod dates;
+pub mod desktop;
 pub mod discussion;
 pub mod emojis;
 pub mod files;

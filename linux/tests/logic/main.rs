@@ -4,6 +4,7 @@
 mod alerts;
 mod composer;
 mod computer;
+mod desktop;
 mod discussion;
 mod files;
 mod form;

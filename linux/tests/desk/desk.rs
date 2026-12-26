@@ -372,6 +372,54 @@ impl Desk {
         assert_eq!(self.ask("relaunch", &command), 0);
     }
 
+    /// Comme à l'ouverture de la session.
+    pub fn open_hidden(&mut self) {
+        let mut command = self.command();
+        command.push("--discret".into());
+        self.ask("launch", &command);
+    }
+
+    pub fn launch_again_hidden(&mut self) {
+        let mut command = self.command();
+        command.push("--discret".into());
+        assert_eq!(self.ask("relaunch", &command), 0);
+    }
+
+    /// Demande au bureau ce qu'il montre, ou y touche. Voir `bureau.py`.
+    pub fn beside(&mut self, what: &str, which: &str) -> Value {
+        self.ask("beside", &[what, which])
+    }
+
+    /// Attend ces notifications, et rien d'autre.
+    pub fn notified(&mut self, wanted: &[[&str; 2]]) {
+        self.ask("notified", &[json!(wanted).to_string()]);
+    }
+
+    /// Le bureau s'arrête, puis revient.
+    pub fn restart_beside(&mut self) {
+        self.ask("restart_beside", &[""; 0]);
+    }
+
+    /// Ferme la fenêtre : l'app reste ouverte.
+    pub fn shut(&mut self) {
+        self.ask("shut", &[""; 0]);
+    }
+
+    /// Attend que l'app se soit arrêtée d'elle-même, sans erreur.
+    pub fn over_with(&mut self) {
+        assert_eq!(self.ask("over_with", &[""; 0]), 0);
+    }
+
+    /// Le système demande à l'app de s'arrêter, et attend.
+    pub fn terminate(&mut self) {
+        assert_eq!(self.ask("terminate", &[""; 0]), 0);
+    }
+
+    /// Le dossier personnel de ce bureau.
+    pub fn home(&mut self) -> String {
+        self.ask("home", &[""; 0]).as_str().unwrap().to_owned()
+    }
+
     pub fn windows(&mut self) -> u64 {
         self.ask("windows", &[""; 0]).as_u64().unwrap()
     }

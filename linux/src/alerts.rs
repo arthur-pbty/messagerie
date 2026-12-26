@@ -86,8 +86,13 @@ impl Alerts {
 
     /// Fermer la fenêtre ne ferme pas l'app.
     pub fn stays(&self) -> bool {
+        self.is_wanted() && self.desktop.allows()
+    }
+
+    /// L'app cachée a une raison de le rester, même si le bureau s'est arrêté un instant.
+    pub fn is_wanted(&self) -> bool {
         let is_open = !matches!(self.session.stage.get(), Stage::Failed(_));
-        self.answer.get() == Some(true) && self.desktop.allows() && is_open
+        self.answer.get() == Some(true) && is_open
     }
 
     /// L'erreur est un code.

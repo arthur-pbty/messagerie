@@ -21,6 +21,8 @@ LONGEST = 10
 app = None
 giver = None
 mouse = None
+beside = None
+absent = []
 
 
 def everything(node, depth=0):
@@ -235,6 +237,29 @@ def pointer():
     return mouse
 
 
+def start_beside():
+    """Les notifications et la barre, que ce bureau n'a pas sinon."""
+    global beside
+    script = str(pathlib.Path(__file__).with_name("bureau.py"))
+    beside = subprocess.Popen(["python3", script, *absent], stdout=sys.stderr)
+
+    def there():
+        try:
+            ask_beside("sounds")
+            return True
+        except GLib.Error:
+            return False
+
+    until("le bureau", there)
+
+
+def ask_beside(what, which=""):
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    told = bus.call_sync("essai.Bureau", "/", "essai.Bureau", "Do",
+                         GLib.Variant("(ss)", (what, which)), None, 0, 10_000, None)
+    return json.loads(told.unpack()[0])
+
+
 def obey(order):
     global app
     act, given = order["act"], order.get("given", [])
@@ -247,6 +272,9 @@ def obey(order):
                 kept.parent.mkdir(parents=True, exist_ok=True)
                 dpi = int(float(one[8:]) * 96 * 1024)
                 kept.write_text(f"[Settings]\ngtk-xft-dpi={dpi}\n")
+            if one.startswith("NOTIFIES=") and not beside:
+                absent[:] = [one[9:]]
+                start_beside()
         app = subprocess.Popen(given, stdout=sys.stderr)
     elif act == "relaunch":
         return subprocess.run(given, stdout=sys.stderr, timeout=LONGEST).returncode
@@ -395,6 +423,40 @@ def obey(order):
         path = "/org/freedesktop/login1"
         bus.emit_signal(None, path, f"{login}.Manager", "PrepareForSleep", said)
         bus.flush_sync()
+    elif act == "beside":
+        return ask_beside(*given)
+    elif act == "notified":
+        wanted, seen = json.loads(given[0]), []
+
+        def same():
+            seen[:] = ask_beside("shown")
+            return seen == wanted
+
+        try:
+            until("les notifications", same)
+            # Rien ne vient juste après.
+            time.sleep(0.4)
+            assert same()
+        except AssertionError as error:
+            raise AssertionError(f"attendu : {wanted}, vu : {seen}. {error}") from None
+    elif act == "restart_beside":
+        beside.kill()
+        beside.wait()
+        time.sleep(0.5)
+        start_beside()
+        time.sleep(0.5)
+    elif act == "shut":
+        subprocess.run(["swaymsg", "[title=.*] kill"], check=True, stdout=sys.stderr)
+        until("la fenêtre fermée", lambda: windows() == 0)
+        time.sleep(0.5)
+        assert app.poll() is None, "l'app s'est arrêtée"
+    elif act == "over_with":
+        return app.wait(LONGEST)
+    elif act == "terminate":
+        app.terminate()
+        return app.wait(LONGEST)
+    elif act == "home":
+        return str(pathlib.Path.home())
     elif act == "kill":
         app.kill()
         app.wait()
@@ -409,6 +471,7 @@ for line in sys.stdin:
     except Exception as error:  # noqa: BLE001 : tout se dit à l'essai
         answer = {"error": f"{type(error).__name__}: {error}"}
     print(json.dumps(answer), flush=True)
-if app and app.poll() is None:
-    app.kill()
-    app.wait()
+for one in (app, beside):
+    if one and one.poll() is None:
+        one.kill()
+        one.wait()

@@ -166,6 +166,19 @@ pub const TIMER: &str = "Messages éphémères";
 pub const NO_TIMER: &str = "Désactivés";
 pub const APPLY: &str = "Appliquer";
 pub const DONE: &str = "C'est fait.";
+pub const NOTIFY: &str = "Notifications";
+pub const NOTIFY_OFFER: &str =
+    "Être prévenu quand un ami t'écrit, même si la fenêtre est fermée\u{A0}?";
+pub const NOTIFY_HINT: &str = "Même si la fenêtre est fermée\u{A0}: l'app s'ouvre avec ta session et reste ouverte sans se montrer. Une notification dit qui t'écrit, jamais quoi.";
+pub const NOTIFY_ON: &str = "Cet ordinateur te prévient des messages, même si la fenêtre est fermée\u{A0}: l'app reste alors ouverte sans se montrer.";
+pub const NOTIFY_STARTED: &str = "Cet ordinateur te prévient maintenant des messages. Fermer la fenêtre laisse l'app ouverte\u{A0}: pour la quitter, va dans «\u{A0}Mon compte\u{A0}».";
+pub const NOTIFY_TURN_ON: &str = "Me prévenir sur cet ordinateur";
+pub const NOTIFY_LATER: &str = "Plus tard";
+pub const NOTIFY_TURN_OFF: &str = "Ne plus me prévenir";
+pub const OPEN: &str = "Ouvrir";
+pub const QUIT: &str = "Quitter";
+pub const QUIT_APP: &str = "Quitter l'app";
+
 pub const PRIVACY: &str = "Confidentialité";
 pub const PRESENCE: &str = "Montrer quand je lis et quand j'écris";
 pub const PRESENCE_HINT: &str =

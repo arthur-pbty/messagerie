@@ -2,21 +2,25 @@
 //! liste des discussions reste à côté.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     rc::Rc,
 };
 
 use adw::prelude::*;
-use gtk::glib;
+use gtk::{gio, glib};
 
 use super::{
     account, conversation,
     envelope::Envelope,
     friends,
     parts::{self, Banner, Shared, View, button, column, text},
-    picture, scheduled, screens, viewer,
+    picture, scheduled, screens,
+    tray::Tray,
+    viewer,
 };
 use crate::{
+    alerts::Alerts,
+    desktop::{self, System},
     lining,
     live::Live,
     session::{Received, Screen, Stage},
@@ -47,6 +51,10 @@ pub struct Shell(Rc<Inside>);
 struct Inside {
     window: adw::ApplicationWindow,
     session: Shared,
+    alerts: Rc<Alerts>,
+    /// Donnée une fois la fenêtre faite.
+    tray: OnceCell<Rc<Tray>>,
+    leaving: Cell<bool>,
     flap: Envelope,
     side: adw::Bin,
     middle: adw::Bin,
@@ -65,7 +73,12 @@ struct Inside {
 }
 
 impl Shell {
-    pub fn new(app: &adw::Application, session: &Shared) -> Self {
+    pub fn new(
+        app: &adw::Application,
+        session: &Shared,
+        alerts: &Rc<Alerts>,
+        system: &Rc<System>,
+    ) -> Self {
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title(words::APP_NAME)
@@ -125,6 +138,9 @@ impl Shell {
         let shell = Rc::new(Inside {
             window,
             session: session.clone(),
+            alerts: alerts.clone(),
+            tray: OnceCell::new(),
+            leaving: Cell::default(),
             flap,
             side,
             middle,
@@ -139,18 +155,122 @@ impl Shell {
             turn: Cell::default(),
         });
         shell.follow();
+        shell.stay_beside(app, system);
         shell.settle();
         Self(shell)
     }
 
-    pub fn present(&self) {
-        // Relancée pendant qu'elle finissait de se fermer, elle reste.
-        self.0.turn.set(self.0.turn.get() + 1);
-        self.0.window.present();
+    pub fn present(&self, token: Option<&str>) {
+        self.0.present(token);
     }
 }
 
 impl Inside {
+    /// `token` : ce que donne le bureau pour passer devant les autres fenêtres.
+    fn present(self: &Rc<Self>, token: Option<&str>) {
+        // Relancée pendant qu'elle finissait de se fermer, elle reste.
+        self.turn.set(self.turn.get() + 1);
+        self.leaving.set(false);
+        if let Some(token) = token {
+            self.window.set_startup_id(token);
+        }
+        self.window.present();
+        self.stay();
+    }
+
+    /// Ce qui rouvre l'app ou la quitte quand sa fenêtre est fermée.
+    fn stay_beside(self: &Rc<Self>, app: &adw::Application, system: &Rc<System>) {
+        let acts = |act: fn(&Rc<Self>)| {
+            let shell = Rc::downgrade(self);
+            move || {
+                if let Some(shell) = shell.upgrade() {
+                    act(&shell);
+                }
+            }
+        };
+        let shell = Rc::downgrade(self);
+        let tray = Tray::new(
+            system.id(),
+            move |token| {
+                if let Some(shell) = shell.upgrade() {
+                    shell.present(token.as_deref());
+                }
+            },
+            acts(Self::quit),
+        );
+        let _ = self.tray.set(tray);
+
+        let shell = Rc::downgrade(self);
+        system.on_touch(move |conversation, token| {
+            if let Some(shell) = shell.upgrade() {
+                shell.alerts.clicked(conversation);
+                shell.present(token.as_deref());
+            }
+        });
+
+        let quit = gio::SimpleAction::new("quitter", None);
+        let quitting = acts(Self::quit);
+        quit.connect_activate(move |_, _| quitting());
+        app.add_action(&quit);
+        // La session se ferme.
+        let quitting = acts(Self::quit);
+        let ending = desktop::ending();
+        glib::spawn_future_local(async move {
+            if ending.recv().await.is_ok() {
+                quitting();
+            }
+        });
+
+        self.alerts.state.watch(self, |shell, _| shell.stay());
+        self.session.stage.watch(self, |shell, _| shell.stay());
+        self.stay();
+    }
+
+    /// Jamais ouverte pour rien : cachée sans personne à prévenir, elle se montre.
+    fn stay(self: &Rc<Self>) {
+        if let Some(tray) = self.tray.get() {
+            tray.show(self.alerts.is_wanted() && !self.leaving.get());
+        }
+        let is_opening = self.session.stage.get() == Stage::Opening;
+        if self.window.is_visible() || self.leaving.get() || is_opening || self.alerts.is_wanted() {
+            return;
+        }
+        let shell = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            let Some(shell) = shell.upgrade() else { return };
+            if !shell.leaving.get() && !shell.alerts.is_wanted() {
+                shell.present(None);
+            }
+        });
+    }
+
+    fn hide(&self) {
+        self.window.set_visible(false);
+        self.session.watched.set(false);
+    }
+
+    /// Finit ce que l'app faisait, puis la ferme.
+    fn quit(self: &Rc<Self>) {
+        if self.leaving.replace(true) {
+            return;
+        }
+        self.hide();
+        self.stay();
+        let turn = self.turn.get() + 1;
+        self.turn.set(turn);
+        let (shell, app) = (self.clone(), self.window.application());
+        glib::spawn_future_local(async move {
+            shell.session.finish().await;
+            if shell.turn.get() != turn {
+                return;
+            }
+            shell.session.close();
+            if let Some(app) = app {
+                app.quit();
+            }
+        });
+    }
+
     /// Ce qui change l'écran, et les touches.
     fn follow(self: &Rc<Self>) {
         let session = &self.session;
@@ -217,23 +337,14 @@ impl Inside {
         }
 
         let shell = Rc::downgrade(self);
-        self.window.connect_close_request(move |window| {
+        self.window.connect_close_request(move |_| {
             let Some(shell) = shell.upgrade() else { return glib::Propagation::Proceed };
             // Elle disparaît tout de suite, et finit derrière ce qu'elle faisait.
-            window.set_visible(false);
-            let turn = shell.turn.get() + 1;
-            shell.turn.set(turn);
-            let app = window.application();
-            glib::spawn_future_local(async move {
-                shell.session.finish().await;
-                if shell.turn.get() != turn {
-                    return;
-                }
-                shell.session.close();
-                if let Some(app) = app {
-                    app.quit();
-                }
-            });
+            if shell.alerts.stays() {
+                shell.hide();
+            } else {
+                shell.quit();
+            }
             glib::Propagation::Stop
         });
     }
@@ -349,10 +460,12 @@ impl Inside {
             Page::Screen(Screen::SignUp) => account::sign_up(session),
             Page::Screen(Screen::Login) => account::login(session),
             Page::Screen(Screen::Recover) => account::recover(session),
-            Page::Screen(Screen::Account) => account::account(session)?,
+            Page::Screen(Screen::Account) => account::account(session, &self.alerts)?,
             Page::Screen(Screen::RenewCode) => account::renew_code(session),
             Page::Screen(Screen::DeleteAccount) => account::delete_account(session),
-            Page::Screen(Screen::Conversations) => friends::conversations(session, &self.beside),
+            Page::Screen(Screen::Conversations) => {
+                friends::conversations(session, &self.alerts, &self.beside)
+            }
             Page::Screen(Screen::AddFriend) => friends::add(session),
             Page::Screen(Screen::Invited) => friends::invited(session),
             Page::Screen(Screen::Friend(id)) => friends::card(session, id)?,

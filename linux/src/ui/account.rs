@@ -6,12 +6,14 @@ use adw::prelude::*;
 use gtk::{gdk, glib};
 
 use super::{
+    alerts::setting,
     field::{Field, fill},
     parts::{self, Shared, Sheet, View, button, column, problem, say, sentence, spaced, text},
     question::{self, Answer},
     settings::SettingsView,
 };
 use crate::{
+    alerts::Alerts,
     dates,
     form::{Entry, Form},
     rows::{self, DeviceLine},
@@ -131,7 +133,7 @@ pub fn save_code(session: &Shared, code: &str) -> View {
     sheet.view()
 }
 
-pub fn account(session: &Shared) -> Option<View> {
+pub fn account(session: &Shared, alerts: &Rc<Alerts>) -> Option<View> {
     let account = session.account.get()?;
     let sheet = Sheet::back(&account.name, session);
     let page = &sheet.inside;
@@ -148,6 +150,7 @@ pub fn account(session: &Shared) -> Option<View> {
     mine.append(&text(words::ID_USE, "soft"));
     page.append(&mine);
     page.append(&devices(session));
+    page.append(&setting(alerts));
     let settings = SettingsView::new(session);
     page.append(&settings.widget);
 

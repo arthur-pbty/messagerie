@@ -13,6 +13,7 @@ use messagerie_app::Conversation;
 
 use super::{
     account::copying,
+    alerts::offer,
     drawing::{Drawing, portrait, qr},
     durations::Durations,
     field::{Field, fill},
@@ -24,6 +25,7 @@ use super::{
     screens::ways,
 };
 use crate::{
+    alerts::{Alerts, State},
     dates,
     form::{Entry, Form},
     links,
@@ -38,6 +40,9 @@ const TIMERS: [u32; 4] = [3_600, 86_400, 7 * 86_400, 30 * 86_400];
 
 struct List {
     session: Shared,
+    alerts: Rc<Alerts>,
+    /// Être prévenu, une fois qu'il y a de qui.
+    offer: adw::Bin,
     lines: gtk::ListBox,
     rows: RefCell<Vec<Row>>,
     add: gtk::Button,
@@ -49,7 +54,7 @@ struct List {
 }
 
 /// `beside` : à côté d'une discussion, la liste a un titre plus petit.
-pub fn conversations(session: &Shared, beside: &Live<bool>) -> View {
+pub fn conversations(session: &Shared, alerts: &Rc<Alerts>, beside: &Live<bool>) -> View {
     let head = adw::WrapBox::builder()
         .child_spacing(16)
         .justify(adw::JustifyMode::Spread)
@@ -74,6 +79,13 @@ pub fn conversations(session: &Shared, beside: &Live<bool>) -> View {
 
     let list = Rc::new(List {
         session: session.clone(),
+        alerts: alerts.clone(),
+        offer: adw::Bin::builder()
+            .margin_top(4)
+            .margin_bottom(20)
+            .margin_start(12)
+            .margin_end(12)
+            .build(),
         lines,
         rows: RefCell::default(),
         add,
@@ -93,6 +105,7 @@ pub fn conversations(session: &Shared, beside: &Live<bool>) -> View {
     page.append(&list.offline);
     page.append(&list.nobody);
     page.append(&list.searching);
+    page.append(&list.offer);
     page.append(&list.lines);
     page.append(&list.add);
     let middle = adw::Clamp::builder().maximum_size(472).tightening_threshold(472).child(&page);
@@ -110,6 +123,13 @@ pub fn conversations(session: &Shared, beside: &Live<bool>) -> View {
             list.session.open_conversation(&id);
         }
     });
+    let answered = Rc::downgrade(&list);
+    list.offer.set_child(Some(&offer(session, alerts, move || {
+        if let Some(list) = answered.upgrade() {
+            list.enter();
+        }
+    })));
+    alerts.state.watch(&list, |list, _| list.show());
     session.conversations.watch(&list, |list, _| list.show());
     session.typing.watch(&list, |list, _| list.show());
     session.known.watch(&list, |list, _| list.show());
@@ -151,6 +171,7 @@ impl List {
         let empty = rows.is_empty();
         self.rows.replace(rows);
         self.lines.set_visible(!empty);
+        self.offer.set_visible(!empty && self.alerts.state.get() == State::Offered);
         appear(&self.offline, !session.online.get());
         self.nobody.set_visible(session.known.get() && empty);
         appear(&self.searching, !session.known.get() && empty);

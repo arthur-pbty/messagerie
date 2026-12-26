@@ -3,6 +3,7 @@
 
 mod account;
 mod actions;
+mod alerts;
 mod comfort;
 mod desk;
 mod files;
