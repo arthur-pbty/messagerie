@@ -1,0 +1,21 @@
+<UserControl
+    x:Class="Messagerie.Screens.UnavailablePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    IsTabStop="False">
+    <parts:Sheet x:Name="Sheet" Title="{x:Bind w:Words.UnavailableTitle}">
+        <StackPanel>
+            <TextBlock Text="{x:Bind Advice(w:App.Session.Unreadable), Mode=OneWay}" />
+            <StackPanel Margin="0,32,0,0" Spacing="12">
+                <Button Click="{x:Bind Again}" Content="{x:Bind w:Words.Retry}" Style="{StaticResource PrimaryButton}" />
+                <Button
+                    Click="{x:Bind StartOver}"
+                    Content="{x:Bind w:Words.StartOver}"
+                    Style="{StaticResource DangerButton}"
+                    Visibility="{x:Bind parts:See.If(w:App.Session.Stuck), Mode=OneWay}" />
+            </StackPanel>
+        </StackPanel>
+    </parts:Sheet>
+</UserControl>

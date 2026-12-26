@@ -1,0 +1,40 @@
+<UserControl
+    x:Class="Messagerie.Parts.LineView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    IsTabStop="False">
+    <Grid Margin="12,0,12,0" Padding="0,13,0,13" BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1" ColumnSpacing="16">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <parts:Portrait Id="{x:Bind Line.Friend, Mode=OneWay}" />
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock
+                x:Name="Named"
+                MaxLines="2"
+                Style="{StaticResource SectionText}"
+                Text="{x:Bind Line.Name, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis" />
+            <TextBlock x:Name="Same" Style="{StaticResource Soft}" />
+            <TextBlock
+                x:Name="Said"
+                Foreground="{ThemeResource InkSoft}"
+                Style="{StaticResource Body}"
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="NoWrap" />
+        </StackPanel>
+        <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="4">
+            <TextBlock HorizontalAlignment="Right" Style="{StaticResource Small}" Text="{x:Bind Line.When, Mode=OneWay}" />
+            <Border
+                HorizontalAlignment="Right"
+                Style="{StaticResource MarkerPaper}"
+                Visibility="{x:Bind parts:See.If(Line.IsUnread), Mode=OneWay}">
+                <TextBlock Foreground="{ThemeResource OnMarker}" Style="{StaticResource Strong}" Text="{x:Bind Line.Unread, Mode=OneWay}" />
+            </Border>
+        </StackPanel>
+    </Grid>
+</UserControl>

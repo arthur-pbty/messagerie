@@ -1,0 +1,38 @@
+<UserControl
+    x:Class="Messagerie.Screens.RecoverPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    IsTabStop="False">
+    <parts:Sheet x:Name="Sheet" Returns="True">
+        <StackPanel>
+            <TextBlock Text="{x:Bind w:Words.RecoverIntro}" />
+            <parts:Field
+                x:Name="Id"
+                Capitals="True"
+                Entered="{x:Bind Send}"
+                Error="{x:Bind Form.Id, Mode=OneWay}"
+                Label="{x:Bind w:Words.YourId}" />
+            <parts:Field
+                x:Name="Code"
+                Capitals="True"
+                Entered="{x:Bind Send}"
+                Error="{x:Bind Form.Code, Mode=OneWay}"
+                Hint="{x:Bind w:Words.RecoverCodeHint}"
+                Label="{x:Bind w:Words.YourCode}" />
+            <parts:Field
+                x:Name="Password"
+                Entered="{x:Bind Send}"
+                Error="{x:Bind Form.Password, Mode=OneWay}"
+                Hint="{x:Bind w:Words.PasswordHint}"
+                Label="{x:Bind w:Words.RecoverPassword}"
+                Secret="True" />
+            <parts:Submit
+                Form="{x:Bind Form}"
+                Sent="{x:Bind Send}"
+                Text="{x:Bind w:Words.RecoverSubmit}"
+                Waiting="{x:Bind w:Words.Changing}" />
+        </StackPanel>
+    </parts:Sheet>
+</UserControl>

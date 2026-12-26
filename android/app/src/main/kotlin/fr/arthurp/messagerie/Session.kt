@@ -35,6 +35,7 @@ import fr.arthurp.messagerie.engine.Outgoing
 import fr.arthurp.messagerie.engine.Posted
 import fr.arthurp.messagerie.engine.newDeviceName
 import java.io.File
+import java.security.GeneralSecurityException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -82,7 +83,7 @@ class Session(
     var online by mutableStateOf(true)
         private set
 
-    /** L'app n'a pas pu s'ouvrir, plusieurs fois de suite. */
+    /** Ce que l'appareil garde est illisible, plusieurs fois de suite. */
     var stuck by mutableStateOf(false)
         private set
 
@@ -135,7 +136,8 @@ class Session(
     val calls = Calls(context, this) { engine }
     val alerts = Alerts(context, this, dir)
     private val notices = Notices(context)
-    private var failed = false
+    /** Le dernier essai n'a pas pu lire ce que l'appareil garde. */
+    private var unreadable = false
     private var active = false
     private val listeners = mutableSetOf<Ear>()
 
@@ -156,12 +158,14 @@ class Session(
             try {
                 start()
                 stuck = false
-                failed = false
+                unreadable = false
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
-                stuck = failed
-                failed = true
+            } catch (error: Exception) {
+                // Faute de place, par exemple, tout effacer ne réparerait rien.
+                val again = unreadable
+                unreadable = error is GeneralSecurityException || (error as? Failure.Refused)?.code == "unreadable"
+                stuck = again && unreadable
                 stage = Stage.Unavailable
             }
         }

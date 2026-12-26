@@ -1,0 +1,29 @@
+<UserControl
+    x:Class="Messagerie.Screens.AddFriendPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    IsTabStop="False">
+    <parts:Sheet x:Name="Sheet" Title="{x:Bind w:Words.Add}" Returns="True">
+        <StackPanel>
+            <TextBlock x:Name="Making" Style="{StaticResource Soft}" Text="{x:Bind w:Words.AddBusy}" />
+            <parts:Problem x:Name="Trouble" Margin="0,0,0,16" />
+            <TextBlock x:Name="Expired" Margin="0,0,0,16" Text="{x:Bind w:Words.AddExpired}" Visibility="Collapsed" />
+            <Button x:Name="Again" Click="{x:Bind Make}" Style="{StaticResource PrimaryButton}" Visibility="Collapsed" />
+            <StackPanel x:Name="Ready" Visibility="Collapsed">
+                <TextBlock Text="{x:Bind w:Words.AddUse}" />
+                <parts:Field x:Name="Link" Label="{x:Bind w:Words.AddLink}" ReadOnly="True" />
+                <parts:Wrap>
+                    <parts:CopyButton x:Name="Copying" Label="{x:Bind w:Words.AddCopy}" />
+                    <TextBlock x:Name="Left" Style="{StaticResource Soft}" />
+                </parts:Wrap>
+                <TextBlock Margin="0,24,0,16" Text="{x:Bind w:Words.AddScan}" />
+                <parts:QrCode x:Name="Squares" />
+            </StackPanel>
+            <TextBlock Margin="0,36,0,0" Style="{StaticResource SectionText}" Text="{x:Bind w:Words.ReceivedTitle}" />
+            <parts:Field x:Name="Received" Entered="{x:Bind Open}" Label="{x:Bind w:Words.Received}" />
+            <Button Click="{x:Bind Open}" Content="{x:Bind w:Words.ReceivedOpen}" Style="{StaticResource SmallButton}" />
+        </StackPanel>
+    </parts:Sheet>
+</UserControl>

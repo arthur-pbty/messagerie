@@ -1,11 +1,14 @@
 WASM_BINDGEN := 0.2.130
 
 CARGO_NDK := 4.1.2
+CARGO_XWIN := 0.25.0
+# Le générateur C#, et la version d'uniffi qu'il suit : la même que dans Cargo.toml.
+BINDGEN_CS := v0.12.1+v0.32.2
 
 export ANDROID_HOME ?= $(HOME)/Android/Sdk
 export ANDROID_NDK_HOME ?= $(ANDROID_HOME)/ndk/30.0.16248370
 
-.PHONY: android android-engine android-publish android-test build dev help relay setup test wasm
+.PHONY: android android-engine android-publish android-test build dev help relay setup test wasm windows-engine windows-test
 
 help: ## Affiche cette aide
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -56,11 +59,45 @@ target/relay/usr/bin/turnserver: web/tests/relay.sha256
 # ABIS=x86_64 suffit au téléphone virtuel.
 ABIS := arm64-v8a armeabi-v7a x86_64
 
+# Compiler pour Windows accepte la licence des bibliothèques de Microsoft, que `cargo xwin`
+# télécharge chez elle. Le compilateur C est celui du NDK d'Android.
+.tools/cargo-xwin-$(CARGO_XWIN):
+	cargo install cargo-xwin --version $(CARGO_XWIN) --locked --force --root .tools
+	touch $@
+
+.tools/uniffi-bindgen-cs-$(BINDGEN_CS):
+	cargo install --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$(BINDGEN_CS)" \
+		uniffi-bindgen-cs --locked --force --root .tools
+	touch $@
+
+# PROFILE=dev compile plus vite, pour les essais.
+PROFILE := app
+LLVM := $(ANDROID_NDK_HOME)/toolchains/llvm/prebuilt/linux-x86_64/bin
+
+windows-engine: .tools/cargo-xwin-$(CARGO_XWIN) .tools/uniffi-bindgen-cs-$(BINDGEN_CS) ## Construit le moteur de l'app Windows
+	mkdir -p target/windows/llvm target/windows/engine
+	ln -sf $(LLVM)/clang target/windows/llvm/clang-cl
+	for tool in lld-link llvm-lib llvm-rc llvm-ar; do ln -sf $(LLVM)/$$tool target/windows/llvm/; done
+	PATH="$(CURDIR)/target/windows/llvm:$(CURDIR)/.tools/bin:$$PATH" XWIN_ARCH=x86_64 AWS_LC_SYS_PREBUILT_NASM=1 \
+		CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static" \
+		cargo xwin build --target x86_64-pc-windows-msvc --package messagerie-app --profile $(PROFILE)
+	# Un Windows neuf n'a pas les bibliothèques de Visual C++ : le moteur doit s'en passer.
+	! $(LLVM)/llvm-objdump --private-headers target/x86_64-pc-windows-msvc/$(PROFILE:dev=debug)/messagerie_app.dll | grep -i vcruntime
+	cp target/x86_64-pc-windows-msvc/$(PROFILE:dev=debug)/messagerie_app.dll target/windows/engine/
+	.tools/bin/uniffi-bindgen-cs --library --no-format --config crates/app/uniffi.toml \
+		--out-dir target/windows/engine target/windows/engine/messagerie_app.dll
+
+windows-test: windows-engine ## Vérifie l'app Windows : ici, puis sur la machine Windows, qui doit être allumée
+	windows/core.sh
+	windows/run.sh core
+	windows/run.sh screens
+
 android-engine: .tools/cargo-ndk-$(CARGO_NDK)
 	PATH="$(CURDIR)/.tools/bin:$$PATH" cargo ndk $(addprefix --target ,$(ABIS)) --platform 26 \
 		--output-dir target/android/jni build --package messagerie-app --profile app
+	rm -rf target/android/kotlin
 	cargo run --quiet --package uniffi-bindgen -- generate --language kotlin --no-format \
-		--out-dir target/android/kotlin src:messagerie-app
+		--out-dir target/android/kotlin target/android/jni/$(firstword $(ABIS))/libmessagerie_app.so
 
 android: android-engine ## Construit l'app Android
 	mise exec -- android/gradlew --project-dir android assembleRelease

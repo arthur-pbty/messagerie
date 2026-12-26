@@ -3,5 +3,9 @@ package_name = "fr.arthurp.messagerie.engine"
 generate_immutable_records = true
 android = true
 # Les téléphones d’avant Android 13 n’ont pas `java.lang.ref.Cleaner`.
-java_8_compatible = true
-android_cleaner = false
+disable_java_cleaner = true
+
+[bindings.csharp]
+namespace = "Messagerie.Native"
+cdylib_name = "messagerie_app"
+access_modifier = "public"

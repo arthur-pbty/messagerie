@@ -144,6 +144,14 @@ class Phone : ExternalResource() {
         File(dir, "messagerie.db").writeBytes(ByteArray(4_096) { 7 })
     }
 
+    /** L'app ne peut plus ouvrir sa base, le temps de `meanwhile`. Rien n'est abîmé. */
+    fun blocked(meanwhile: () -> Unit) {
+        val (base, aside) = File(dir, "messagerie.db") to File(dir, "ailleurs")
+        check(base.renameTo(aside) && base.mkdir())
+        meanwhile()
+        check(base.delete() && aside.renameTo(base))
+    }
+
     /** La personne range son téléphone, puis le ressort. */
     fun leave() {
         val _ = activity!!.moveToState(Lifecycle.State.CREATED)

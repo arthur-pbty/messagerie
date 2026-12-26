@@ -1,3 +1,4 @@
 [tools]
 pnpm = "12.30.1"
 java = "temurin-21.0.13.1+2.0.LTS"
+dotnet = "10.0.405"

@@ -1,0 +1,12 @@
+<UserControl
+    x:Class="Messagerie.Parts.Submit"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    IsTabStop="False">
+    <StackPanel Margin="0,8,0,0">
+        <parts:Problem Margin="0,0,0,16" Text="{x:Bind Form.Failure, Mode=OneWay}" />
+        <Button Click="{x:Bind Send}" Content="{x:Bind Told(w:App.Session.Busy), Mode=OneWay}" Style="{x:Bind Look}" />
+    </StackPanel>
+</UserControl>

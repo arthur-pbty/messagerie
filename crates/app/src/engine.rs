@@ -1,7 +1,7 @@
 //! Le moteur : un seul travail à la fois, et une boucle qui suit le serveur.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     future::Future,
     path::Path,
     sync::{
@@ -41,6 +41,8 @@ use crate::{
 const PATIENCE: Duration = Duration::from_millis(300);
 /// Ni l'écoute des nouveautés : pendant ce temps, un appel ne sonnerait pas.
 const LISTENER_PATIENCE: Duration = Duration::from_secs(2);
+/// Les messages commencés, dans la base.
+const DRAFT: &str = "draft/";
 /// Après chaque échec, de plus en plus tard.
 pub(crate) const RETRIES: [Duration; 5] = [
     Duration::from_secs(1),
@@ -124,48 +126,11 @@ impl Engine {
         let key = Zeroizing::new(key);
         let work = async move {
             let key = key.as_slice().try_into().map_err(|_| Error::Storage)?;
-            let disk =
-                Disk::open(&Path::new(&dir).join("messagerie.db"), key).map_err(Error::from)?;
-            let (pool, cutter) = (Arc::new(Pool::new(server)), Arc::<Cutter>::default());
-            let http = Http {
-                pool: pool.clone(),
-                cutter: Some(cutter.clone()),
-                patience: LONGEST_REQUEST,
-            };
-            let shelf =
-                Shelf::open(Path::new(&dir).join("files"), key).map_err(|_| Error::Storage)?;
-            let core = Client::open(http, disk.clone()).await?;
-            if core.account().is_none() {
-                shelf.clear();
-            }
-            let (line, errands) = Line::new();
-            let inside = Arc::new(Inside {
-                line,
-                core: tokio::sync::Mutex::new(core),
-                outbox: Outbox::open(&disk)?,
-                disk,
-                shelf,
-                lanes: Lanes::default(),
-                returned: Notify::new(),
-                cutter,
-                pool,
-                device_name,
-                listener,
-                online: AtomicBool::new(true),
-                active: AtomicBool::new(false),
-                awake: AtomicU64::new(0),
-                begun: AtomicU64::new(0),
-                ended: watch::Sender::default(),
-                pause: Mutex::default(),
-                closed: CancellationToken::new(),
-                published: Mutex::default(),
-            });
-            inside.publish(&*inside.core.lock().await, None, Vec::new());
-            inside.shelf.tidy(&inside.outbox.files());
-            follow_calls(&inside, errands);
-            RUNTIME.spawn(follow(inside.clone()));
-            inside.resume();
-            Ok(Arc::new(Self(inside)))
+            let disk = Disk::open(&Path::new(&dir).join("messagerie.db"), key)?;
+            let kept = disk.clone();
+            Self::start(dir, key, disk, server, device_name, listener)
+                .await
+                .map_err(|error| if kept.is_damaged() { Error::Unreadable } else { error })
         };
         finish(work).await
     }
@@ -364,6 +329,37 @@ impl Engine {
         .await
     }
 
+    /// Les messages commencés, par discussion.
+    pub async fn drafts(&self) -> Result<HashMap<String, String>, Failure> {
+        let inside = self.0.clone();
+        finish(async move {
+            let kept = inside.disk.list(DRAFT)?.into_iter().filter_map(|(key, text)| {
+                let id = key.strip_prefix(DRAFT)?.to_owned();
+                Some((id, String::from_utf8(text.to_vec()).ok()?))
+            });
+            Ok(kept.collect())
+        })
+        .await
+    }
+
+    /// Garde ce message commencé. Vide : il n'y en a plus.
+    pub async fn keep_draft(&self, id: String, text: String) -> Result<(), Failure> {
+        let inside = self.0.clone();
+        finish(async move {
+            // L'ami vient peut-être d'être retiré.
+            let published = inside.published.lock().unwrap_or_else(PoisonError::into_inner);
+            let here =
+                published.iter().flat_map(|news| &news.conversations).any(|one| one.id == id);
+            if here {
+                let text = Some(text).filter(|text| !text.is_empty());
+                let text = text.map(|text| Zeroizing::new(text.into_bytes()));
+                inside.disk.put(format!("{DRAFT}{id}"), text)?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
     /// Répond dès que le message est enregistré ici. Il part ensuite tout seul.
     pub async fn send(&self, id: String, draft: Draft) -> Result<Message, Failure> {
         let inside = self.0.clone();
@@ -455,6 +451,54 @@ pub(crate) async fn finish<R: Send + 'static>(
 ) -> Result<R, Failure> {
     let done = RUNTIME.spawn(work).await;
     done.unwrap_or(Err(Error::Server)).map_err(Failure::from)
+}
+
+impl Engine {
+    async fn start(
+        dir: String,
+        key: &[u8; 32],
+        disk: Disk,
+        server: String,
+        device_name: String,
+        listener: Arc<dyn Listener>,
+    ) -> Result<Arc<Self>, Error> {
+        let (pool, cutter) = (Arc::new(Pool::new(server)), Arc::<Cutter>::default());
+        let http =
+            Http { pool: pool.clone(), cutter: Some(cutter.clone()), patience: LONGEST_REQUEST };
+        let shelf = Shelf::open(Path::new(&dir).join("files"), key).map_err(|_| Error::Storage)?;
+        let core = Client::open(http, disk.clone()).await?;
+        if core.account().is_none() {
+            shelf.clear();
+        }
+        let (line, errands) = Line::new();
+        let inside = Arc::new(Inside {
+            line,
+            core: tokio::sync::Mutex::new(core),
+            outbox: Outbox::open(&disk)?,
+            disk,
+            shelf,
+            lanes: Lanes::default(),
+            returned: Notify::new(),
+            cutter,
+            pool,
+            device_name,
+            listener,
+            online: AtomicBool::new(true),
+            active: AtomicBool::new(false),
+            awake: AtomicU64::new(0),
+            begun: AtomicU64::new(0),
+            ended: watch::Sender::default(),
+            pause: Mutex::default(),
+            closed: CancellationToken::new(),
+            published: Mutex::default(),
+        });
+        inside.publish(&*inside.core.lock().await, None, Vec::new());
+        inside.shelf.tidy(&inside.outbox.files());
+        follow_calls(&inside, errands);
+        RUNTIME.spawn(follow(inside.clone()));
+        inside.resume();
+        Ok(Arc::new(Self(inside)))
+    }
 }
 
 impl Inside {
@@ -577,7 +621,10 @@ impl Inside {
             .map(|one| one.id.clone())
             .collect();
         if !gone.is_empty() {
-            gone.iter().for_each(|id| self.release(id, None));
+            for id in &gone {
+                self.release(id, None);
+                let _ = self.disk.put(format!("{DRAFT}{id}"), None);
+            }
             self.abandon(&gone);
         }
     }

@@ -1,0 +1,25 @@
+<UserControl
+    x:Class="Messagerie.Screens.RenewCodePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    IsTabStop="False">
+    <parts:Sheet x:Name="Sheet" Title="{x:Bind w:Words.RenewTitle}" Returns="True">
+        <StackPanel>
+            <TextBlock Text="{x:Bind w:Words.RenewIntro}" />
+            <parts:Field
+                x:Name="Password"
+                Entered="{x:Bind Send}"
+                Error="{x:Bind Form.Password, Mode=OneWay}"
+                Label="{x:Bind w:Words.Password}"
+                Secret="True" />
+            <parts:Submit
+                Form="{x:Bind Form}"
+                Look="{StaticResource PrimaryButton}"
+                Sent="{x:Bind Send}"
+                Text="{x:Bind w:Words.RenewSubmit}"
+                Waiting="{x:Bind w:Words.Changing}" />
+        </StackPanel>
+    </parts:Sheet>
+</UserControl>

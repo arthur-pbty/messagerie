@@ -4,12 +4,12 @@
 mod support;
 
 use std::{
-    sync::atomic::Ordering,
+    sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
 
-use messagerie_app::{Draft, Opened, Page, State};
-use support::{PASSWORD, Server, code, draft};
+use messagerie_app::{Disk, Draft, Engine, Failure, Opened, Page, State};
+use support::{PASSWORD, Screen, Server, code, draft};
 use tempfile::TempDir;
 use tokio::time::sleep;
 
@@ -284,4 +284,55 @@ async fn the_newest_version_is_known_when_the_server_tells_it() {
     assert_eq!(phone.engine.newest().await, None);
     server.go_away().await;
     assert_eq!(phone.engine.newest().await, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_started_message_is_kept_until_its_friend_goes() {
+    let server = Server::start().await;
+    let (lea, tom, id, dirs) = server.friends().await;
+    assert!(tom.engine.drafts().await.unwrap().is_empty());
+    tom.engine.keep_draft(id.clone(), "Je pensais à".into()).await.unwrap();
+    tom.engine.keep_draft(id.clone(), "Je pensais à toi".into()).await.unwrap();
+    drop(tom);
+
+    let tom = server.open(dirs[1].path()).await;
+    let kept = tom.engine.drafts().await.unwrap();
+    assert_eq!(kept.get(&id).map(String::as_str), Some("Je pensais à toi"));
+    tom.engine.keep_draft(id.clone(), String::new()).await.unwrap();
+    assert!(tom.engine.drafts().await.unwrap().is_empty());
+
+    tom.engine.set_active(true);
+    tom.engine.keep_draft(id.clone(), "Encore".into()).await.unwrap();
+    tom.engine.remove_friend(id).await.unwrap();
+    tom.until(|news| news.conversations.is_empty()).await;
+    assert!(tom.engine.drafts().await.unwrap().is_empty(), "plus personne à qui l'envoyer");
+    drop(lea);
+}
+
+/// Sinon, une panne passagère ferait tout effacer pour rien.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_what_cannot_be_read_says_so() {
+    let refused = async |dir: &TempDir| code(open(dir).await);
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("messagerie.db"), [7; 8_192]).unwrap();
+    assert_eq!(refused(&dir).await, "unreadable");
+
+    let dir = TempDir::new().unwrap();
+    std::fs::create_dir(dir.path().join("messagerie.db")).unwrap();
+    assert_eq!(refused(&dir).await, "storage");
+
+    // Le début du fichier est bon, la suite non.
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("messagerie.db");
+    drop(Disk::open(&path, &[7; 32]).unwrap());
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[4_096..].fill(7);
+    std::fs::write(&path, bytes).unwrap();
+    assert_eq!(refused(&dir).await, "unreadable");
+}
+
+async fn open(dir: &TempDir) -> Result<Arc<Engine>, Failure> {
+    let dir = dir.path().to_str().unwrap().to_owned();
+    let server = "http://127.0.0.1:1".to_owned();
+    Engine::open(dir, vec![7; 32], server, "Essai".to_owned(), Arc::new(Screen::default())).await
 }
