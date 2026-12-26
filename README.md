@@ -24,7 +24,8 @@ Fait, dans le navigateur et dans l'app Android :
 
 L'app Windows fait tout cela aussi, sauf lire un QR code : elle montre le sien au téléphone.
 
-L'app Linux est en cours. Elle a déjà les comptes, les amis et les messages texte.
+L'app Linux est en cours. Il lui manque les vocaux, la lecture des vidéos, les appels et les
+notifications.
 
 La suite est dans
 [la conception](docs/superpowers/specs/2026-12-22-messagerie-design.md), et ce qui
@@ -147,7 +148,7 @@ désinstalle, **et efface ce qu'elle gardait** : à ne lancer que sur une machin
 ## Essayer l'app Linux
 
 Il faut GTK 4.18, libadwaita 1.7 et libsecret, ou plus récents. Les essais demandent aussi
-`sway`, `wtype`, `grim`, `gnome-keyring`, `at-spi2-core` et `python-gobject`.
+`sway`, `wtype`, `wl-clipboard`, `grim`, `gnome-keyring`, `at-spi2-core` et `python-gobject`.
 
 Ils se servent de l'app comme un lecteur d'écran, chacun dans un bureau invisible avec son
 propre trousseau. Leurs images vont dans `target/tmp/desk`. Avec `MESSAGERIE_SERVER`, la
