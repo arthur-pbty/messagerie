@@ -17,7 +17,7 @@ public static class Dates
     /// <summary>Compte les minuits, pas les heures : hier soir n'est pas aujourd'hui.</summary>
     private static int Days(DateTime from, DateTime to) => (to.Date - from.Date).Days;
 
-    private static string Capitalized(string text) => string.Concat(char.ToUpper(text[0], French).ToString(), text.AsSpan(1));
+    internal static string Capitalized(string text) => string.Concat(char.ToUpper(text[0], French).ToString(), text.AsSpan(1));
 
     /// <summary>« 14:05 »</summary>
     public static string Time(long at) => Here(at).ToString("HH:mm", French);

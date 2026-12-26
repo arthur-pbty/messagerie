@@ -1,0 +1,79 @@
+<UserControl
+    x:Class="Messagerie.Screens.ScheduledPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    IsTabStop="False">
+    <parts:Sheet
+        x:Name="Sheet"
+        Title="{x:Bind w:Words.Scheduled}"
+        Reads="True"
+        Returns="True">
+        <StackPanel>
+            <TextBlock x:Name="To" Style="{StaticResource Soft}" />
+            <TextBlock x:Name="Told" Margin="0,12,0,0" Style="{StaticResource Strong}" Visibility="Collapsed" />
+            <parts:Problem x:Name="Trouble" Margin="0,12,0,0" />
+            <Button
+                x:Name="Again"
+                Margin="0,8,0,0"
+                Click="{x:Bind Read}"
+                Content="{x:Bind w:Words.Retry}"
+                Style="{StaticResource SmallButton}"
+                Visibility="Collapsed" />
+            <TextBlock x:Name="Nothing" Margin="0,16,0,0" Text="{x:Bind w:Words.ScheduledEmpty}" Visibility="Collapsed" />
+            <ItemsControl IsTabStop="False" ItemsSource="{x:Bind Lines}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="w:PlannedRow">
+                        <StackPanel Margin="0,28,0,0">
+                            <TextBlock Style="{StaticResource SectionText}" Text="{x:Bind Value.Moment, Mode=OneWay}" />
+                            <Border
+                                Margin="0,8,0,8"
+                                Padding="11,5,11,6"
+                                HorizontalAlignment="Left"
+                                Background="{ThemeResource Gum}"
+                                BackgroundSizing="OuterBorderEdge"
+                                BorderBrush="{ThemeResource Edge}"
+                                BorderThickness="2"
+                                CornerRadius="4">
+                                <TextBlock IsTextSelectionEnabled="True" Text="{x:Bind Value.Text, Mode=OneWay}" />
+                            </Border>
+                            <TextBlock
+                                Margin="0,0,0,8"
+                                Style="{StaticResource ErrorText}"
+                                Text="{x:Bind Value.Trouble, Mode=OneWay}"
+                                Visibility="{x:Bind parts:See.Any(Value.Trouble), Mode=OneWay, FallbackValue=Collapsed}" />
+                            <TextBlock
+                                Margin="0,0,0,8"
+                                Style="{StaticResource Soft}"
+                                Text="{x:Bind Value.Waits, Mode=OneWay}"
+                                Visibility="{x:Bind parts:See.Any(Value.Waits), Mode=OneWay, FallbackValue=Collapsed}" />
+                            <parts:Wrap LineGap="12">
+                                <Button
+                                    AutomationProperties.HelpText="{x:Bind Value.Text, Mode=OneWay}"
+                                    Click="Change"
+                                    Content="{x:Bind w:Words.Edit}"
+                                    DataContext="{x:Bind}"
+                                    Style="{StaticResource SmallButton}"
+                                    Visibility="{x:Bind parts:See.If(Value.CanChange), Mode=OneWay}" />
+                                <Button
+                                    AutomationProperties.HelpText="{x:Bind Value.Text, Mode=OneWay}"
+                                    Click="SendNow"
+                                    Content="{x:Bind w:Words.SendNow}"
+                                    DataContext="{x:Bind}"
+                                    Style="{StaticResource SmallButton}"
+                                    Visibility="{x:Bind parts:See.If(Value.CanChange), Mode=OneWay}" />
+                                <Button
+                                    AutomationProperties.HelpText="{x:Bind Value.Text, Mode=OneWay}"
+                                    Click="Remove"
+                                    Content="{x:Bind w:Words.Delete}"
+                                    DataContext="{x:Bind}"
+                                    Style="{StaticResource SmallDangerButton}" />
+                            </parts:Wrap>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </parts:Sheet>
+</UserControl>

@@ -1,8 +1,8 @@
 using Microsoft.UI;
+using Microsoft.UI.System;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Windows.UI;
-using Windows.UI.ViewManagement;
 using WinRT.Interop;
 
 namespace Messagerie;
@@ -14,6 +14,9 @@ public sealed partial class MainWindow : Window
     private const int LeastWidth = 380;
     private const int LeastHeight = 420;
     private readonly nint handle;
+
+    /// <summary>Gardé : sans lui, Windows ne prévient plus.</summary>
+    private readonly ThemeSettings contrast;
 
     /// <summary>Fermée par la personne, elle finit ce qu'elle faisait, cachée.</summary>
     private bool leaving;
@@ -33,7 +36,9 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(shell.Handle);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "icon.ico"));
-        Paint(AppWindow.TitleBar);
+        contrast = ThemeSettings.CreateForWindowId(AppWindow.Id);
+        contrast.Changed += (_, _) => DispatcherQueue.TryEnqueue(Paint);
+        Paint();
 
         var scale = User32.GetDpiForWindow(handle) / 96.0;
         var room = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
@@ -85,14 +90,16 @@ public sealed partial class MainWindow : Window
         else if (!User32.SetWindowDisplayAffinity(handle, User32.Excluded)) User32.SetWindowDisplayAffinity(handle, User32.Monitor);
     }
 
-    private static void Paint(AppWindowTitleBar bar)
+    /// <summary>Les boutons de la fenêtre, sur l'enveloppe. Avec un contraste élevé, Windows choisit.</summary>
+    private void Paint()
     {
-        // Avec un contraste élevé, Windows choisit.
-        if (new AccessibilitySettings().HighContrast) return;
-        bar.ButtonBackgroundColor = bar.ButtonInactiveBackgroundColor = Colors.Transparent;
-        bar.ButtonForegroundColor = bar.ButtonHoverForegroundColor = bar.ButtonPressedForegroundColor = Colors.White;
-        bar.ButtonInactiveForegroundColor = Color.FromArgb(0xC0, 0xFF, 0xFF, 0xFF);
-        bar.ButtonHoverBackgroundColor = Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF);
-        bar.ButtonPressedBackgroundColor = Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF);
+        var bar = AppWindow.TitleBar;
+        var ours = !contrast.HighContrast;
+        Color? Shade(byte alpha) => ours ? Color.FromArgb(alpha, 0xFF, 0xFF, 0xFF) : null;
+        bar.ButtonBackgroundColor = bar.ButtonInactiveBackgroundColor = ours ? Colors.Transparent : null;
+        bar.ButtonForegroundColor = bar.ButtonHoverForegroundColor = bar.ButtonPressedForegroundColor = Shade(0xFF);
+        bar.ButtonInactiveForegroundColor = Shade(0xC0);
+        bar.ButtonHoverBackgroundColor = Shade(0x33);
+        bar.ButtonPressedBackgroundColor = Shade(0x55);
     }
 }

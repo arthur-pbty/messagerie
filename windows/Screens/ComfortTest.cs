@@ -75,6 +75,9 @@ public class ComfortTest
         desk.Click(Words.FriendRemove("Paul"));
         desk.See(Words.FriendRemoveTitle("Paul"));
         desk.Picture("contraste-question");
+        desk.Answer(Words.FriendRemoveTitle("Paul"), Words.Cancel);
+        contrast.Dispose();
+        desk.Picture("contraste-eteint");
     }
 }
 

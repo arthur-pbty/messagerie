@@ -21,6 +21,16 @@ public sealed class LineRow(string key, Line line) : Row<Line>(key, line)
 /// <summary>Un appareil du compte.</summary>
 public sealed record DeviceLine(string Id, string Name, string Seen, bool Current, bool Verified);
 
+/// <summary>Un message programmé.</summary>
+/// <param name="Trouble">Pourquoi il ne partira pas.</param>
+/// <param name="Waits">Ce qu'il attend.</param>
+/// <param name="CanChange">Sinon, il ne reste qu'à le supprimer.</param>
+public sealed record Planned(Message Message, string Moment, string Text, string? Trouble, string? Waits, bool CanChange);
+
+public sealed class PlannedRow(string key, Planned planned) : Row<Planned>(key, planned);
+
+public sealed class DeviceRow(string key, DeviceLine device) : Row<DeviceLine>(key, device);
+
 /// <summary>Le message auquel un autre répond, en deux lignes.</summary>
 /// <param name="Author">Absent : introuvable, ou pas encore trouvé.</param>
 /// <param name="Said">Vide : pas encore trouvé.</param>
@@ -195,6 +205,21 @@ public static class Rows
         .. devices.Select(one => new DeviceLine(
             one.Id, one.Name ?? Words.AccountUnknownDevice, one.Current ? Words.AccountCurrent : Dates.LastSeen(one.LastSeenAt, now),
             one.Current, one.Verified)),
+    ];
+
+    /// <summary>Les messages programmés d'une discussion.</summary>
+    public static Planned[] Of(IReadOnlyList<Message> messages, long now, bool friends) =>
+    [
+        .. messages.Select(one => new Planned(
+            one, Dates.Capitalized(Dates.Moment(one.At ?? now, now)), Words.Summary(one),
+            one.State switch
+            {
+                State.Missed => Words.ScheduleMissed,
+                State.Refused => Words.ScheduleRefused,
+                State.Lost => Words.LostFile,
+                _ => null,
+            },
+            one.State == State.Pending ? Words.SchedulePending : null, friends && one.State != State.Lost)),
     ];
 
     private static string Preview(Message message)

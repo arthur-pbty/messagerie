@@ -12,6 +12,8 @@ public sealed partial class App : Application
 
     public static MainWindow Window { get; private set; } = null!;
 
+    private DispatcherQueueTimer? minute;
+
     public App()
     {
         InitializeComponent();
@@ -29,6 +31,11 @@ public sealed partial class App : Application
         Session.SetActive(true);
         Session.Open();
         AppInstance.GetCurrent().Activated += (_, _) => screen.TryEnqueue(Window.ComeForward);
+        // Le PC a pu changer de pays : les heures suivent.
+        minute = screen.CreateTimer();
+        minute.Interval = TimeSpan.FromMinutes(1);
+        minute.Tick += (_, _) => TimeZoneInfo.ClearCachedData();
+        minute.Start();
         // Le PC change de réseau, ou se réveille : la connexion d'avant ne vaut plus rien.
         NetworkInformation.NetworkStatusChanged += _ => screen.TryEnqueue(Session.NetworkChanged);
         PowerManager.SystemSuspendStatusChanged += (_, _) =>

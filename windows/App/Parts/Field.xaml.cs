@@ -14,10 +14,17 @@ public sealed partial class Field : UserControl
         Eye.Content = Words.PasswordShow;
         AutomationProperties.SetName(Eye, Words.PasswordShowName);
         Loaded += (_, _) => Look();
+        Written.TextChanged += (_, _) => Changed?.Invoke();
     }
 
     /// <summary>La touche Entrée.</summary>
     public event Action? Entered;
+
+    /// <summary>Le texte a changé.</summary>
+    public event Action? Changed;
+
+    /// <summary>Le clavier va dans le champ.</summary>
+    public void Enter() => Input.Focus(FocusState.Programmatic);
 
     private Control Input => Secret ? Hidden : Written;
 
@@ -67,6 +74,18 @@ public sealed partial class Field : UserControl
             field = value;
             Hidden.Visibility = Eye.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
             Written.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    /// <summary>Plusieurs lignes : Entrée va à la ligne.</summary>
+    public bool Tall
+    {
+        get => Written.AcceptsReturn;
+        set
+        {
+            Written.AcceptsReturn = value;
+            Written.TextWrapping = value ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            Written.MaxHeight = value ? 150 : double.PositiveInfinity;
         }
     }
 
@@ -120,7 +139,7 @@ public sealed partial class Field : UserControl
 
     private void Press(object sender, KeyRoutedEventArgs press)
     {
-        if (press.Key != VirtualKey.Enter) return;
+        if (press.Key != VirtualKey.Enter || Tall) return;
         press.Handled = true;
         Entered?.Invoke();
     }

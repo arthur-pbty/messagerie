@@ -29,6 +29,19 @@
                 <parts:Wrap x:Name="Code" Margin="0,12,0,12" Gap="20" LineGap="4" Most="3" />
                 <TextBlock x:Name="CodeUse" Style="{StaticResource Soft}" />
             </StackPanel>
+            <StackPanel x:Name="Vanishing" Margin="0,32,0,0">
+                <TextBlock Style="{StaticResource SectionText}" Text="{x:Bind w:Words.Timer}" />
+                <TextBlock x:Name="VanishingUse" Margin="0,6,0,8" Style="{StaticResource Soft}" />
+                <parts:Durations x:Name="Lasts" />
+                <parts:Problem x:Name="Trouble" Margin="0,8,0,0" />
+                <Button
+                    x:Name="Applying"
+                    Margin="0,12,0,0"
+                    Click="{x:Bind Apply}"
+                    Content="{x:Bind w:Words.Apply}"
+                    Style="{StaticResource SmallButton}"
+                    Visibility="Collapsed" />
+            </StackPanel>
             <Button x:Name="Remove" Margin="0,32,0,0" Click="{x:Bind Leave}" Style="{StaticResource DangerButton}" />
         </StackPanel>
     </parts:Sheet>

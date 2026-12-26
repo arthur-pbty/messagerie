@@ -94,7 +94,65 @@ internal sealed class Desk : IDisposable
     public TextBox Field(string name) => Until(
         $"le champ {name}", () => Window.FindFirstDescendant(one => one.ByName(name).And(one.ByControlType(ControlType.Edit)))).AsTextBox();
 
-    public void Click(string name) => Until($"le bouton {name} actif", () => Button(name) is { IsEnabled: true } found ? found : null).AsButton().Invoke();
+    public void Click(string name) => Invoke(Until($"le bouton {name} actif", () => Button(name) is { IsEnabled: true } found ? found : null));
+
+    /// <summary>Comme un lecteur d'écran : un choix se coche, un bouton s'enfonce.</summary>
+    private static void Invoke(AutomationElement button)
+    {
+        if (button.Patterns.Toggle.IsSupported) button.Patterns.Toggle.Pattern.Toggle();
+        else button.AsButton().Invoke();
+    }
+
+    /// <summary>Le premier de ces boutons qui existe : ce qu'on propose dépend du jour.</summary>
+    public void Click(params string[] names) => Click(Until(
+        $"un de ces boutons : {string.Join(", ", names)}", () => names.FirstOrDefault(name => Find(name) is { IsEnabled: true })));
+
+    /// <summary>Le bouton dont le nom commence ainsi.</summary>
+    public void Start(string name) => Until(
+        $"le bouton {name}…", () => Window.FindAllDescendants(one => one.ByControlType(ControlType.Button))
+            .FirstOrDefault(one => one.IsEnabled && one.Name.StartsWith(name, StringComparison.Ordinal))).AsButton().Invoke();
+
+    /// <summary>Choisit dans un menu de Windows.</summary>
+    public void Choose(string name) => Until(
+        $"« {name} » dans le menu", () => Window.FindFirstDescendant(one => one.ByName(name).And(one.ByControlType(ControlType.MenuItem))))
+        .Patterns.Invoke.Pattern.Invoke();
+
+    public void Pick(string name) => Until(
+        $"le choix {name}", () => Window.FindFirstDescendant(one => one.ByName(name).And(one.ByControlType(ControlType.RadioButton))))
+        .Patterns.SelectionItem.Pattern.Select();
+
+    /// <summary>Ce texte est dans la discussion, pas seulement dans la liste de gauche.</summary>
+    public bool Said(string text) => Message(text) != null;
+
+    private AutomationElement? Message(string text) =>
+        See(Words.Messages).FindFirstDescendant(one => one.ByName(text).And(one.ByControlType(ControlType.Text)));
+
+    /// <summary>Ouvre le menu de ce message, d'un clic droit.</summary>
+    public void Menu(string text)
+    {
+        var at = Until($"« {text} » dans la discussion", () => Message(text) is { IsOffscreen: false } found ? found : null).BoundingRectangle;
+        Mouse.RightClick(new(at.Left + at.Width / 2, at.Top + at.Height / 2));
+        See(Words.Delete);
+    }
+
+    /// <summary>Choisit cette action dans le menu de ce message.</summary>
+    public void Act(string text, string action)
+    {
+        Menu(text);
+        Click(action);
+        Gone(Words.OtherEmoji);
+    }
+
+    /// <summary>Maj + Tab, jusqu'à ce que le clavier soit là.</summary>
+    public void Backwards(Func<bool> there)
+    {
+        for (var i = 0; i < 30 && !there(); i++)
+        {
+            Press(VirtualKeyShort.SHIFT, VirtualKeyShort.TAB);
+            Thread.Sleep(80);
+        }
+        Until("le clavier au bon endroit", () => there() ? this : null);
+    }
 
     /// <summary>Répond à une question : son bouton a parfois le même nom que celui qui l'a posée.</summary>
     public void Answer(string question, string action) => Until(
@@ -142,7 +200,21 @@ internal sealed class Desk : IDisposable
     public static void Press(params VirtualKeyShort[] keys) => Keyboard.TypeSimultaneously(keys);
 
     /// <summary>Le nom de ce qui a le clavier.</summary>
-    public string Focused => automation.FocusedElement()?.Properties.Name.ValueOrDefault ?? "";
+    public string Focused
+    {
+        get
+        {
+            try
+            {
+                return automation.FocusedElement()?.Properties.Name.ValueOrDefault ?? "";
+            }
+            // Le clavier changeait de place.
+            catch (Exception change) when (change is System.Runtime.InteropServices.COMException or TimeoutException)
+            {
+                return "";
+            }
+        }
+    }
 
     /// <summary>Crée un compte et note son code. Rend l'ID.</summary>
     public string SignUp(string name)
@@ -165,10 +237,10 @@ internal sealed class Desk : IDisposable
     }
 
     /// <summary>Garde une image de la fenêtre, pour la relire.</summary>
-    public void Picture(string name)
+    /// <param name="settle">Le temps d'un mouvement.</param>
+    public void Picture(string name, int settle = 700)
     {
-        // Le temps d'un mouvement.
-        Thread.Sleep(700);
+        Thread.Sleep(settle);
         Capture.Rectangle(Window.BoundingRectangle).ToFile(Path.Combine(Pictures, $"{name}.png"));
     }
 

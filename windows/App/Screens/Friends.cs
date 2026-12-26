@@ -149,6 +149,12 @@ public sealed partial class FriendPage : UserControl, IEntered, IDisposable
     private readonly Session session = App.Session;
     private readonly string id;
 
+    /// <summary>Combien de temps durent les messages éphémères : 1 heure, 1, 7 et 30 jours.</summary>
+    private static readonly uint[] Choices = [3_600, 86_400, 7 * 86_400, 30 * 86_400];
+
+    /// <summary>Le réglage en vigueur.</summary>
+    private uint? lasts;
+
     private Form Form { get; } = new(App.Session);
 
     public FriendPage(Conversation conversation)
@@ -156,6 +162,9 @@ public sealed partial class FriendPage : UserControl, IEntered, IDisposable
         InitializeComponent();
         id = conversation.Id;
         Nickname.Text = conversation.Nickname ?? "";
+        lasts = conversation.Lasts;
+        Lasts.Fill(Words.NoTimer, Choices, lasts);
+        Lasts.Chosen += Offer;
         session.PropertyChanged += Changed;
         Show();
     }
@@ -181,7 +190,15 @@ public sealed partial class FriendPage : UserControl, IEntered, IDisposable
         RealName.Text = now.Name;
         Id.Text = now.Friend;
         var friends = now.AreFriends();
-        Checked.Visibility = See.If(friends);
+        Checked.Visibility = Vanishing.Visibility = See.If(friends);
+        VanishingUse.Text = Words.TimerHint(name);
+        if (lasts != now.Lasts)
+        {
+            // Changé, ici ou par l'ami.
+            lasts = now.Lasts;
+            Lasts.Fill(Words.NoTimer, Choices, lasts);
+        }
+        Offer();
         CodeUse.Text = Words.FriendCodeUse(name);
         Code.Children.Clear();
         foreach (var part in now.VerificationCode.Split(' '))
@@ -189,6 +206,20 @@ public sealed partial class FriendPage : UserControl, IEntered, IDisposable
             Code.Children.Add(new TextBlock { Style = App.Of<Style>("DigitsText"), Text = part });
         }
         Remove.Content = friends ? Words.FriendRemove(name) : Words.FriendErase;
+    }
+
+    private void Offer()
+    {
+        var here = Applying.FocusState != FocusState.Unfocused;
+        Applying.Visibility = See.If(Lasts.Value != lasts);
+        if (here) Sheet.Hold();
+    }
+
+    private async void Apply()
+    {
+        var wanted = Lasts.Value;
+        var error = await session.Attempt(engine => engine.SetTimer(id, wanted));
+        Trouble.Text = error == null ? null : Words.Error(error);
     }
 
     private async void Rename() => await Form.Submit(async engine =>
@@ -204,6 +235,7 @@ public sealed partial class FriendPage : UserControl, IEntered, IDisposable
         var (title, text, action) = now.AreFriends()
             ? (Words.FriendRemoveTitle(name), Words.FriendRemoveText(name), Words.FriendRemoveAction)
             : (Words.FriendEraseTitle(name), Words.FriendEraseText, Words.FriendEraseAction);
-        await Confirm.Ask(this, title, text, Words.Cancel, action, danger: true, () => session.Attempt(engine => engine.RemoveFriend(id)));
+        await Confirm.Ask(this, title, text, Words.Cancel,
+            new Answer(action, Danger: true, () => session.Attempt(engine => engine.RemoveFriend(id))));
     }
 }

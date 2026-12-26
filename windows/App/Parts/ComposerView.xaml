@@ -1,0 +1,78 @@
+<UserControl
+    x:Class="Messagerie.Parts.ComposerView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    IsTabStop="False">
+    <StackPanel>
+        <Button x:Name="Planned" Click="{x:Bind Plans}" Style="{StaticResource LinkButton}" Visibility="Collapsed" />
+        <TextBlock x:Name="Vanishing" Margin="0,0,0,6" Style="{StaticResource Small}" Visibility="Collapsed" />
+        <parts:Problem x:Name="Trouble" Margin="0,0,0,8" />
+        <Grid x:Name="About" Margin="0,0,0,8" ColumnSpacing="10" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Rectangle Width="3" Fill="{ThemeResource Action}" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock x:Name="Doing" Style="{StaticResource Strong}" />
+                <TextBlock
+                    x:Name="Citing"
+                    MaxLines="2"
+                    Style="{StaticResource Soft}"
+                    TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <Button x:Name="Stopping" Grid.Column="2" Click="{x:Bind GiveUp}" Style="{StaticResource IconButton}">
+                <parts:Sign Kind="Cross" />
+            </Button>
+        </Grid>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button
+                x:Name="Attach"
+                Margin="0,0,10,0"
+                Height="50"
+                VerticalAlignment="Bottom"
+                AutomationProperties.Name="{x:Bind w:Words.Attach}"
+                Style="{StaticResource IconButton}"
+                ToolTipService.ToolTip="{x:Bind w:Words.Attach}">
+                <Button.Flyout>
+                    <MenuFlyout Placement="TopEdgeAlignedLeft">
+                        <MenuFlyoutItem Click="{x:Bind Plan}" Text="{x:Bind w:Words.Schedule}" />
+                    </MenuFlyout>
+                </Button.Flyout>
+                <parts:Sign Kind="Plus" />
+            </Button>
+            <Grid
+                x:Name="Frame"
+                Grid.Column="1"
+                BorderBrush="{ThemeResource Line}"
+                BorderThickness="2"
+                CornerRadius="4">
+                <TextBox
+                    x:Name="Entry"
+                    MaxHeight="170"
+                    AcceptsReturn="True"
+                    AutomationProperties.Name="{x:Bind w:Words.Write}"
+                    PlaceholderText="{x:Bind w:Words.Write}"
+                    PreviewKeyDown="Press"
+                    ScrollViewer.VerticalScrollBarVisibility="Auto"
+                    TextChanged="Type"
+                    TextWrapping="Wrap" />
+            </Grid>
+            <Button
+                x:Name="Sending"
+                Grid.Column="2"
+                Margin="10,0,0,0"
+                VerticalAlignment="Bottom"
+                Click="{x:Bind Send}"
+                Style="{StaticResource PrimaryButton}" />
+        </Grid>
+    </StackPanel>
+</UserControl>

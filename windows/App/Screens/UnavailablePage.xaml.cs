@@ -14,5 +14,6 @@ public sealed partial class UnavailablePage : UserControl, IEntered
     private void Again() => App.Session.Open();
 
     private async void StartOver() => await Confirm.Ask(
-        this, Words.StartOverTitle, Words.StartOverText, Words.Cancel, Words.StartOverAction, danger: true, App.Session.StartOver);
+        this, Words.StartOverTitle, Words.StartOverText, Words.Cancel,
+        new Answer(Words.StartOverAction, Danger: true, App.Session.StartOver));
 }

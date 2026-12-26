@@ -44,6 +44,12 @@ public sealed partial class Sheet : ContentControl
         back.Click += (_, _) => App.Session.Back();
     }
 
+    /// <summary>Ce qui avait le clavier n'est peut-être plus là : il revient au début de la page.</summary>
+    public void Hold() => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+    {
+        if (!See.IsHeld(this)) back?.Focus(FocusState.Programmatic);
+    });
+
     /// <summary>Le clavier va au premier champ ou bouton de la page, après la flèche.</summary>
     public void Enter()
     {

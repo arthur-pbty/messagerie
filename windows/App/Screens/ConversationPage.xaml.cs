@@ -25,7 +25,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
     private readonly string id;
     private readonly long opened = Dates.Now;
     private readonly Discussion discussion;
-    private readonly Writing writing;
+    private readonly Composer composer;
     private readonly Action stop;
     private readonly DispatcherQueueTimer minute;
     private ScrollViewer? scroll;
@@ -40,14 +40,8 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
     {
         InitializeComponent();
         this.id = id;
-        writing = session.Draft(id);
-        Entry.Text = writing.Text;
-        writing.PropertyChanged += Rewrite;
-        discussion = new(
-            id,
-            before => session.Ask(engine => engine.Messages(id, before)),
-            () => session.Ask(engine => engine.Kept(id)),
-            messages => session.Ask(engine => engine.Find(id, messages)));
+        discussion = session.Discuss(id);
+        composer = Writes.Open(id, discussion);
         discussion.PropertyChanged += Read;
         stop = session.Listen(discussion);
         session.PropertyChanged += Changed;
@@ -57,8 +51,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         minute.Tick += (_, _) => Show();
         minute.Start();
         SizeChanged += (_, _) => Settle();
-        Entry.GotFocus += (_, _) => Look();
-        Entry.LostFocus += (_, _) => Look();
+        List.GettingFocus += Land;
         List.Loaded += (_, _) => Watch();
         Loaded += (_, _) => Mark();
         Introduce();
@@ -78,7 +71,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         gone = true;
         stop();
         minute.Stop();
-        writing.PropertyChanged -= Rewrite;
+        Writes.Close();
         discussion.PropertyChanged -= Read;
         session.PropertyChanged -= Changed;
         App.Window.WatchedChanged -= Mark;
@@ -86,7 +79,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
 
     public void Enter()
     {
-        if (Composer.Visibility == Visibility.Visible) Entry.Focus(FocusState.Programmatic);
+        if (Writes.Visibility == Visibility.Visible) Writes.Enter();
         else List.Focus(FocusState.Programmatic);
     }
 
@@ -99,11 +92,15 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
                 Show();
                 Mark();
                 break;
+            case nameof(Session.Sending):
+                Show();
+                break;
             case nameof(Session.Typing):
                 Introduce();
                 break;
             case nameof(Session.Online):
                 Introduce();
+                Show();
                 // Une lecture ratée faute de réseau reprend avec lui.
                 if (session.Online && discussion.Failure != null) discussion.Retry();
                 Mark();
@@ -122,7 +119,8 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         var same = session.Conversations.Any(one => one.Id != id && one.ShownName() == name);
         var doing = !session.Online ? null : session.Typing.Contains(id) ? Words.Typing : same ? now.Friend : null;
         (Doing.Text, Doing.Visibility) = (doing ?? "", See.Any(doing));
-        Composer.Visibility = See.If(now.AreFriends());
+        Writes.Introduce(now);
+        Writes.Visibility = See.If(now.AreFriends());
         Closed.Visibility = See.Not(now.AreFriends());
         Closed.Text = now.Friendship == Friendship.Deleted ? Words.DeletedAccount : Words.Removed;
     }
@@ -137,9 +135,11 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
     {
         if (Now is not { } now) return;
         var name = now.ShownName();
+        // Ce qui attend l'envoi d'un fichier vient après tout le reste.
+        var sending = session.Sending.Where(one => one.Conversation == id).Select(Shown.Of);
         Lists.Settle(
-            Balloons, Rows.Of(discussion.Messages, now.FriendRead, Dates.Now),
-            balloon => balloon.Shown.Key, (key, balloon) => new(key, balloon, name));
+            Balloons, Rows.Of([.. discussion.Messages, .. sending], now, Dates.Now, session.Online, discussion.Quote),
+            balloon => balloon.Shown.Key, (key, balloon) => new(key, balloon));
         var empty = Balloons.Count == 0;
         // Sans réseau, le haut de l'écran le dit déjà.
         var failure = session.Online || empty ? discussion.Failure : null;
@@ -153,12 +153,12 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
     /// <summary>Un nouveau message : on le suit si on est en bas, ou si c'est le nôtre.</summary>
     private void Arrive(string friend)
     {
-        if (discussion.Messages is not [.., var newest] || newest.Key == latest) return;
+        if (Balloons is not [.., { Value.Shown: var newest }] || newest.Key == latest) return;
         var first = latest == null;
         latest = newest.Key;
         var theirs = !newest.Message.FromMe && newest.Message.At >= opened;
         if (theirs && !first) List.Tell(Words.Said(friend, Words.Summary(newest.Message)));
-        if (first || newest.Unsaved || !IsAway) Follow();
+        if (first || newest.Unsaved || newest.Outgoing != null || !IsAway) Descend();
         else
         {
             arrived = true;
@@ -166,9 +166,19 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         }
     }
 
+    /// <summary>Venu d'ailleurs avec Tab, le clavier va au message le plus récent, tout près.</summary>
+    private void Land(UIElement sender, GettingFocusEventArgs moving)
+    {
+        if (moving.Direction is not (FocusNavigationDirection.Next or FocusNavigationDirection.Previous)) return;
+        if (Over(moving.OldFocusedElement as DependencyObject) != null || Balloons.Count == 0) return;
+        if (List.ContainerFromItem(Balloons[^1]) is not Control newest || newest == moving.NewFocusedElement) return;
+        // La liste remet le clavier où elle veut, sans fin, si on le change ici : on y va juste après.
+        if (moving.TryCancel()) DispatcherQueue.TryEnqueue(() => newest.Focus(FocusState.Keyboard));
+    }
+
     private bool IsAway => scroll != null && scroll.ScrollableHeight - scroll.VerticalOffset > Near;
 
-    private void Follow()
+    private void Descend()
     {
         if (Balloons.Count > 0) List.ScrollIntoView(Balloons[^1], ScrollIntoViewAlignment.Leading);
     }
@@ -182,7 +192,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
             Place();
             Reach();
         };
-        Follow();
+        Descend();
         Reach();
     }
 
@@ -229,64 +239,6 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
     {
         var side = Math.Max(20, (ActualWidth - 736) / 2);
         List.Padding = new(side, 0, side, 0);
-    }
-
-    private void Look()
-    {
-        var here = Entry.FocusState != FocusState.Unfocused;
-        Frame.BorderBrush = App.Of<Brush>(here ? "Action" : "Line");
-        Frame.BorderThickness = new(here ? 3 : 2);
-        Frame.Margin = new(here ? -1 : 0);
-    }
-
-    private void Type(object sender, TextChangedEventArgs change)
-    {
-        if (writing.Text == Written) return;
-        writing.Text = Written;
-        if (Written.Length > 0) session.Wrote(id);
-    }
-
-    /// <summary>Un message qui n'est pas parti a rendu son texte, peut-être à une page fermée depuis.</summary>
-    private void Rewrite(object? sender, PropertyChangedEventArgs change)
-    {
-        if (writing.Text == Written) return;
-        Entry.Text = writing.Text;
-        Entry.SelectionStart = Entry.Text.Length;
-    }
-
-    /// <summary>Windows sépare les lignes à sa façon.</summary>
-    private string Written => Entry.Text.ReplaceLineEndings("\n");
-
-    /// <summary>Entrée envoie, Maj + Entrée va à la ligne.</summary>
-    private void Press(object sender, KeyRoutedEventArgs press)
-    {
-        if (press.Key != VirtualKey.Enter) return;
-        var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
-        if (shift.HasFlag(CoreVirtualKeyStates.Down)) return;
-        press.Handled = true;
-        Send();
-    }
-
-    private async void Send()
-    {
-        var text = Written;
-        Entry.Focus(FocusState.Programmatic);
-        if (string.IsNullOrWhiteSpace(text)) return;
-        Trouble.Text = null;
-        writing.Text = "";
-        session.Sent(id);
-        var error = await session.Attempt(
-            _ => discussion.Send(text, null, () => session.Keep(engine => engine.Send(id, new(text, null, null, null)))));
-        if (error == null) return;
-        writing.GiveBack(text);
-        if (gone) session.Notice = Words.Error(error);
-        else Trouble.Text = Words.Error(error);
-    }
-
-    private async void Discard(object? sender, Balloon balloon)
-    {
-        var message = balloon.Message.Id;
-        if (await session.Attempt(engine => engine.Discard(id, message)) == null) discussion.Forget(message);
     }
 
     private void Retry() => discussion.Retry();

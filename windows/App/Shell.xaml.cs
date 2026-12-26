@@ -48,7 +48,7 @@ public sealed partial class Shell : UserControl
         var back = new KeyboardAccelerator { Key = key, Modifiers = with };
         back.Invoked += (_, press) =>
         {
-            if (Confirm.IsOpen) return;
+            if (Question.IsOpen) return;
             press.Handled = true;
             session.Back();
         };
@@ -153,6 +153,7 @@ public sealed partial class Shell : UserControl
             Screen.RenewCode => new RenewCodePage(),
             Screen.DeleteAccount => new DeleteAccountPage(),
             Screen.Conversation { Id: var id } => new ConversationPage(id),
+            Screen.Scheduled { Id: var id } => new ScheduledPage(id),
             Screen.Friend { Id: var id } when session.Conversations.FirstOrDefault(one => one.Id == id) is { } friend => new FriendPage(friend),
             _ => null,
         };

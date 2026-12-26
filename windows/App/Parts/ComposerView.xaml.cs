@@ -1,0 +1,219 @@
+using System.ComponentModel;
+using Messagerie.Native;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.UI.Core;
+using VirtualKey = Windows.System.VirtualKey;
+
+namespace Messagerie.Parts;
+
+/// <summary>Écrire à un ami, ou changer un message déjà envoyé.</summary>
+public sealed partial class ComposerView : UserControl
+{
+    private readonly Session session = App.Session;
+    private string id = "";
+    private string friend = "";
+    private Discussion discussion = null!;
+    private Composer composer = null!;
+    private Writing writing = new();
+
+    /// <summary>Un message déjà envoyé, en train de changer. Ce qui était commencé attend.</summary>
+    private Message? editing;
+    private bool gone;
+
+    public ComposerView()
+    {
+        InitializeComponent();
+        Entry.GotFocus += (_, _) => Look();
+        Entry.LostFocus += (_, _) => Look();
+    }
+
+    public Composer Open(string conversation, Discussion open)
+    {
+        (id, discussion, writing) = (conversation, open, session.Draft(conversation));
+        composer = new(session, open, conversation);
+        Entry.Text = writing.Text;
+        writing.PropertyChanged += Changed;
+        discussion.PropertyChanged += Found;
+        Show();
+        discussion.Answers(writing.ReplyTo);
+        return composer;
+    }
+
+    /// <summary>La page se ferme.</summary>
+    public void Close()
+    {
+        gone = true;
+        writing.PropertyChanged -= Changed;
+        discussion.PropertyChanged -= Found;
+    }
+
+    public void Enter() => Entry.Focus(FocusState.Programmatic);
+
+    /// <summary>Ce qui a changé chez l'ami, ou dans les réglages de la discussion.</summary>
+    public void Introduce(Conversation now)
+    {
+        friend = now.ShownName();
+        Planned.Content = Words.ScheduledCount((int)now.Scheduled);
+        Planned.Visibility = See.If(now.Scheduled > 0);
+        Vanishing.Text = now.Lasts is { } lasts ? Words.Vanishing(Dates.Duration(lasts)) : "";
+        Vanishing.Visibility = See.If(now.Lasts != null);
+        Show();
+    }
+
+    /// <summary>Montre pourquoi ça n'a pas marché, ou rien.</summary>
+    public void Tell(string? code)
+    {
+        if (gone && code != null) session.Notice = Words.Error(code);
+        else Trouble.Text = code == null ? null : Words.Error(code);
+    }
+
+    public void Reply(Message message)
+    {
+        Stop();
+        writing.ReplyTo = message.Id;
+        Enter();
+    }
+
+    public void Edit(Message message) => Edit(message, message.Text);
+
+    private void Edit(Message message, string text)
+    {
+        editing = message;
+        Fill(text);
+        Show();
+        Enter();
+    }
+
+    /// <summary>Ne répond plus, ou ne modifie plus. `false` : il n'y avait rien à arrêter.</summary>
+    public bool Stop()
+    {
+        if (editing != null)
+        {
+            editing = null;
+            Fill(writing.Text);
+            Show();
+            return true;
+        }
+        if (writing.ReplyTo == null) return false;
+        writing.ReplyTo = null;
+        return true;
+    }
+
+    private void GiveUp()
+    {
+        Stop();
+        Enter();
+    }
+
+    private void Show()
+    {
+        var replyTo = editing == null ? writing.ReplyTo : null;
+        var quoted = replyTo == null ? null : discussion.Quoted(replyTo);
+        About.Visibility = See.If(editing != null || replyTo != null);
+        Doing.Text = editing != null ? Words.Editing : Words.Replying(quoted?.FromMe == true ? null : friend);
+        Citing.Text = quoted == null ? "" : Words.Summary(quoted);
+        Citing.Visibility = See.If(editing == null);
+        var stop = editing != null ? Words.StopEditing : Words.StopReplying;
+        AutomationProperties.SetName(Stopping, stop);
+        ToolTipService.SetToolTip(Stopping, stop);
+        Attach.Visibility = See.If(editing == null);
+        Sending.Content = editing != null ? Words.FriendSave : Words.Send;
+        Sending.IsEnabled = editing != null || !writing.Leaving;
+    }
+
+    private void Changed(object? sender, PropertyChangedEventArgs change)
+    {
+        if (change.PropertyName == nameof(Writing.ReplyTo)) discussion.Answers(writing.ReplyTo);
+        // Un message qui n'est pas parti a rendu son texte, peut-être à une page fermée depuis.
+        if (editing == null && writing.Text != Written) Fill(writing.Text);
+        Show();
+    }
+
+    /// <summary>Le message auquel on répond a pu être trouvé.</summary>
+    private void Found(object? sender, PropertyChangedEventArgs change)
+    {
+        if (writing.ReplyTo != null) Show();
+    }
+
+    private void Fill(string text)
+    {
+        Entry.Text = text;
+        Entry.SelectionStart = Entry.Text.Length;
+    }
+
+    private void Look()
+    {
+        var here = Entry.FocusState != FocusState.Unfocused;
+        Frame.BorderBrush = App.Of<Brush>(here ? "Action" : "Line");
+        Frame.BorderThickness = new(here ? 3 : 2);
+        Frame.Margin = new(here ? -1 : 0);
+    }
+
+    private void Type(object sender, TextChangedEventArgs change) => Note();
+
+    /// <summary>Garde ce qui est écrit. Windows prévient en retard : avant d'envoyer, on le demande.</summary>
+    private void Note()
+    {
+        if (editing != null || writing.Text == Written) return;
+        writing.Text = Written;
+        if (Written.Length > 0) session.Wrote(id);
+    }
+
+    /// <summary>Windows sépare les lignes à sa façon.</summary>
+    private string Written => Entry.Text.ReplaceLineEndings("\n");
+
+    /// <summary>Entrée envoie, Maj + Entrée va à la ligne.</summary>
+    private void Press(object sender, KeyRoutedEventArgs press)
+    {
+        if (press.Key != VirtualKey.Enter) return;
+        var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
+        if (shift.HasFlag(CoreVirtualKeyStates.Down)) return;
+        press.Handled = true;
+        Send();
+    }
+
+    private async void Send()
+    {
+        Enter();
+        if (editing is { } message)
+        {
+            Save(message, Written.Trim());
+            return;
+        }
+        Note();
+        if (writing.IsEmpty) return;
+        Trouble.Text = null;
+        Tell(await composer.Send());
+    }
+
+    private async void Save(Message message, string text)
+    {
+        if (text.Length == 0) return;
+        Stop();
+        Trouble.Text = null;
+        if (text == message.Text) return;
+        var error = await composer.Edit(message, text);
+        // La modification revient, si la personne n'en a pas commencé une autre.
+        if (error != null && !gone && editing == null) Edit(message, text);
+        Tell(error);
+    }
+
+    private void Plans() => session.Go(new Screen.Scheduled(id));
+
+    private async void Plan()
+    {
+        Note();
+        if (writing.IsEmpty)
+        {
+            Trouble.Text = Words.ScheduleNoMessage;
+            return;
+        }
+        Trouble.Text = null;
+        await Schedule.Ask(this, null, (at, _) => composer.Schedule(at));
+    }
+}

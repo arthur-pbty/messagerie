@@ -4,61 +4,111 @@ using Microsoft.UI.Xaml.Media;
 
 namespace Messagerie.Parts;
 
-internal static class Confirm
+/// <summary>Une fenêtre par-dessus l'écran. Une seule à la fois.</summary>
+internal sealed class Question
 {
-    /// <summary>Une question est à l'écran : Échap est pour elle.</summary>
-    public static bool IsOpen { get; private set; }
+    private readonly ContentDialog window;
+    private readonly Problem problem = new() { Margin = new(0, 12, 0, 0) };
+    private readonly StackPanel buttons = new() { Margin = new(0, 24, 0, 0), Spacing = 12 };
+    private readonly TaskCompletionSource closed = new();
+    private bool busy;
 
-    /// <summary>
-    /// Demande avant d'agir. `work` rend le code de l'erreur, s'il y en a une : elle s'affiche,
-    /// et la question reste.
-    /// </summary>
-    public static async Task Ask(
-        UIElement from, string title, string text, string cancel, string action, bool danger, Func<Task<string?>> work)
+    /// <summary>Elle a répondu, et finit de disparaître.</summary>
+    private bool leaving;
+    private static Question? open;
+
+    public Question(UIElement from, string title, UIElement content)
     {
-        var problem = new Problem { Margin = new(0, 12, 0, 0) };
-        var no = new Button { Content = cancel, Style = App.Of<Style>("PrimaryButton") };
-        var yes = new Button { Content = action, Style = App.Of<Style>(danger ? "DangerButton" : "PlainButton") };
-        var question = new ContentDialog
+        window = new()
         {
             XamlRoot = from.XamlRoot,
+            Style = App.Of<Style>("DefaultContentDialogStyle"),
             Title = title,
-            Content = new StackPanel
-            {
-                Children =
-                {
-                    new TextBlock { Text = text },
-                    problem,
-                    new StackPanel { Margin = new(0, 24, 0, 0), Spacing = 12, Children = { no, yes } },
-                },
-            },
+            Content = new StackPanel { Children = { content, problem, buttons } },
             Background = App.Of<Brush>("Paper"),
             Foreground = App.Of<Brush>("Ink"),
             BorderBrush = App.Of<Brush>("Line"),
         };
-        var busy = false;
-        // Entrée ne supprime rien.
-        question.Opened += (_, _) => no.Focus(FocusState.Programmatic);
-        question.Closing += (_, closing) => closing.Cancel = busy;
-        no.Click += (_, _) => question.Hide();
-        yes.Click += async (_, _) =>
-        {
-            if (busy) return;
-            busy = true;
-            problem.Text = null;
-            var error = await work();
-            busy = false;
-            if (error == null) question.Hide();
-            else problem.Text = Words.Error(error);
-        };
-        IsOpen = true;
+        // Une fenêtre ne voit pas les couleurs que l'app donne aux contrôles de Windows.
+        window.Resources.MergedDictionaries.Add(new() { Source = new("ms-appx:///Theme.xaml") });
+        window.Closing += (_, closing) => leaving = !(closing.Cancel = busy);
+    }
+
+    /// <summary>Échap est pour elle.</summary>
+    public static bool IsOpen => open != null;
+
+    /// <summary>Pourquoi ça n'a pas marché.</summary>
+    public string? Trouble
+    {
+        set => problem.Text = value;
+    }
+
+    /// <summary>Un bouton qui la ferme sans rien faire.</summary>
+    public Button Leaves(string name, string look) => Add(name, look, () => Task.FromResult<string?>(null));
+
+    /// <param name="work">Rend la phrase à montrer si ça n'a pas marché : la question reste alors.</param>
+    public Button Add(string name, string look, Func<Task<string?>> work)
+    {
+        var button = new Button { Content = name, Style = App.Of<Style>(look) };
+        button.Click += (_, _) => Try(work);
+        buttons.Children.Add(button);
+        return button;
+    }
+
+    public async void Try(Func<Task<string?>> work)
+    {
+        if (busy) return;
+        busy = true;
+        Trouble = null;
+        var told = await work();
+        busy = false;
+        Trouble = told;
+        if (told == null) window.Hide();
+    }
+
+    /// <summary>La ferme, puis fait ceci.</summary>
+    public void Close(Action act)
+    {
+        window.Closed += (_, _) => act();
+        window.Hide();
+    }
+
+    /// <param name="first">Ce qui prend le clavier.</param>
+    public async Task Show(Action first)
+    {
+        // Windows arrêterait l'app à la deuxième.
+        if (open is { leaving: false }) return;
+        if (open is { } last) await last.closed.Task;
+        if (open != null) return;
+        open = this;
+        window.Opened += (_, _) => first();
         try
         {
-            await question.ShowAsync();
+            await window.ShowAsync();
         }
         finally
         {
-            IsOpen = false;
+            open = null;
+            closed.SetResult();
         }
+    }
+}
+
+/// <param name="Work">Rend le code de l'erreur, s'il y en a une.</param>
+internal sealed record Answer(string Name, bool Danger, Func<Task<string?>> Work);
+
+internal static class Confirm
+{
+    /// <summary>Demande avant d'agir.</summary>
+    public static Task Ask(UIElement from, string title, string text, string cancel, params Answer[] answers)
+    {
+        var question = new Question(from, title, new TextBlock { Text = text });
+        // Le premier, et il a le clavier : Entrée ne supprime rien.
+        var no = question.Leaves(cancel, "PrimaryButton");
+        foreach (var one in answers)
+        {
+            question.Add(one.Name, one.Danger ? "DangerButton" : "PlainButton", async () => await one.Work() is { } error ? Words.Error(error) : null);
+        }
+        return question.Show(() => no.Focus(FocusState.Programmatic));
     }
 }

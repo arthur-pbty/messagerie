@@ -13,6 +13,10 @@
                     <VisualState.Setters>
                         <Setter Target="Paper.Background" Value="{ThemeResource Lining}" />
                         <Setter Target="Said.Foreground" Value="{ThemeResource OnLining}" />
+                        <Setter Target="Author.Foreground" Value="{ThemeResource OnLining}" />
+                        <Setter Target="Citing.Foreground" Value="{ThemeResource OnLining}" />
+                        <Setter Target="Halo.Margin" Value="1" />
+                        <Setter Target="Halo.Stroke" Value="{ThemeResource OnLining}" />
                     </VisualState.Setters>
                 </VisualState>
                 <VisualState x:Name="Waiting">
@@ -43,34 +47,107 @@
             AutomationProperties.HeadingLevel="Level2"
             FontWeight="SemiBold"
             Style="{StaticResource Soft}" />
-        <Grid
-            x:Name="Paper"
-            Background="{ThemeResource Gum}"
-            BackgroundSizing="OuterBorderEdge"
-            BorderBrush="{ThemeResource Edge}"
-            BorderThickness="2"
-            CornerRadius="4">
-            <TextBlock
-                x:Name="Said"
-                Margin="11,5,11,6"
-                Foreground="{ThemeResource Ink}"
-                IsTextSelectionEnabled="True"
-                Style="{StaticResource Body}" />
-            <Rectangle
-                x:Name="Dashes"
-                Margin="-2"
-                RadiusX="4"
-                RadiusY="4"
-                Stroke="{ThemeResource Action}"
-                StrokeDashArray="4 3"
-                StrokeThickness="2"
-                Visibility="Collapsed" />
+        <Grid x:Name="Line">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid
+                x:Name="Paper"
+                Grid.Column="1"
+                Background="{ThemeResource Gum}"
+                BackgroundSizing="OuterBorderEdge"
+                BorderBrush="{ThemeResource Edge}"
+                BorderThickness="2"
+                CornerRadius="4">
+                <StackPanel>
+                    <Button
+                        x:Name="Cited"
+                        Margin="11,8,11,2"
+                        Padding="0"
+                        HorizontalContentAlignment="Stretch"
+                        FocusVisualMargin="-4"
+                        Style="{StaticResource BareButton}">
+                        <Grid ColumnSpacing="9">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition />
+                            </Grid.ColumnDefinitions>
+                            <Rectangle Width="3" Fill="{Binding Foreground, ElementName=Author}" />
+                            <!-- Deux lignes, trouvé ou pas : rien ne bouge quand il arrive. -->
+                            <StackPanel Grid.Column="1" MinHeight="43">
+                                <TextBlock
+                                    x:Name="Author"
+                                    FontSize="14.5"
+                                    Foreground="{ThemeResource Ink}"
+                                    LineHeight="21.5"
+                                    MaxLines="1"
+                                    Style="{StaticResource Strong}"
+                                    TextTrimming="CharacterEllipsis" />
+                                <TextBlock
+                                    x:Name="Citing"
+                                    FontSize="14.5"
+                                    Foreground="{ThemeResource Ink}"
+                                    LineHeight="21.5"
+                                    MaxLines="2"
+                                    Style="{StaticResource Body}"
+                                    TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                    <TextBlock
+                        x:Name="Said"
+                        Margin="11,5,11,6"
+                        ContextFlyout="{x:Null}"
+                        Foreground="{ThemeResource Ink}"
+                        IsTextSelectionEnabled="True"
+                        SelectionFlyout="{x:Null}"
+                        Style="{StaticResource Body}" />
+                </StackPanel>
+                <Rectangle
+                    x:Name="Dashes"
+                    Margin="-2"
+                    RadiusX="4"
+                    RadiusY="4"
+                    Stroke="{ThemeResource Action}"
+                    StrokeDashArray="4 3"
+                    StrokeThickness="2"
+                    Visibility="Collapsed" />
+                <!-- Entouré un instant. Dedans : dehors, la liste et le message suivant le couperaient. -->
+                <Rectangle
+                    x:Name="Halo"
+                    Margin="-2"
+                    IsHitTestVisible="False"
+                    RadiusX="4"
+                    RadiusY="4"
+                    Stroke="{ThemeResource Action}"
+                    StrokeThickness="3"
+                    Visibility="Collapsed" />
+            </Grid>
+            <!-- Se voit au survol. Au clavier, c'est la touche Menu. -->
+            <Button
+                x:Name="More"
+                Width="36"
+                Height="36"
+                Margin="4,2,4,0"
+                VerticalAlignment="Top"
+                AutomationProperties.Name="{x:Bind w:Words.Actions}"
+                IsTabStop="False"
+                Opacity="0"
+                Style="{StaticResource IconButton}">
+                <parts:Sign Kind="More" Thick="4" />
+            </Button>
         </Grid>
+        <parts:Wrap x:Name="Marks" Margin="0,4,0,2" Gap="6" />
         <StackPanel x:Name="Under" Margin="0,2,0,0" Orientation="Horizontal" Spacing="6">
             <TextBlock x:Name="Told" Style="{StaticResource Small}" />
             <TextBlock x:Name="Read" FontWeight="SemiBold" Style="{StaticResource Small}" Text="{x:Bind w:Words.Read}" />
         </StackPanel>
         <TextBlock x:Name="Trouble" Margin="0,2,0,0" Style="{StaticResource ErrorText}" />
-        <Button x:Name="Discarding" Content="{x:Bind w:Words.Discard}" Style="{StaticResource LinkButton}" />
+        <StackPanel x:Name="Choices" Orientation="Horizontal" Spacing="18">
+            <Button x:Name="Retrying" Content="{x:Bind w:Words.Retry}" Style="{StaticResource LinkButton}" />
+            <Button x:Name="Discarding" Content="{x:Bind w:Words.Discard}" Style="{StaticResource LinkButton}" />
+        </StackPanel>
     </StackPanel>
 </UserControl>

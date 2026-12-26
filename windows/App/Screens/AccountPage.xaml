@@ -17,31 +17,31 @@
             </StackPanel>
             <StackPanel>
                 <TextBlock Style="{StaticResource SectionText}" Text="{x:Bind w:Words.AccountDevices}" />
-                <ItemsControl x:Name="DevicesList" IsTabStop="False">
+                <ItemsControl IsTabStop="False" ItemsSource="{x:Bind Lines}">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="w:DeviceLine">
+                        <DataTemplate x:DataType="w:DeviceRow">
                             <Grid Margin="0,12,0,0" ColumnSpacing="12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource Strong}" Text="{x:Bind Name}" />
-                                    <TextBlock Style="{StaticResource Soft}" Text="{x:Bind Seen}" />
+                                    <TextBlock Style="{StaticResource Strong}" Text="{x:Bind Value.Name}" />
+                                    <TextBlock Style="{StaticResource Soft}" Text="{x:Bind Value.Seen, Mode=OneWay}" />
                                     <TextBlock
                                         Style="{StaticResource ErrorText}"
                                         Text="{x:Bind w:Words.AccountUnverified}"
-                                        Visibility="{x:Bind parts:See.Not(Verified)}" />
+                                        Visibility="{x:Bind parts:See.Not(Value.Verified)}" />
                                 </StackPanel>
                                 <Button
                                     Grid.Column="1"
                                     VerticalAlignment="Center"
-                                    AutomationProperties.HelpText="{x:Bind Name}"
+                                    AutomationProperties.HelpText="{x:Bind Value.Name}"
                                     Click="Disconnect"
                                     Content="{x:Bind w:Words.AccountDisconnect}"
-                                    Style="{x:Bind parts:See.Doubt(Verified)}"
-                                    Tag="{x:Bind Id}"
-                                    Visibility="{x:Bind parts:See.Not(Current)}" />
+                                    Style="{x:Bind parts:See.Doubt(Value.Verified)}"
+                                    Tag="{x:Bind Key}"
+                                    Visibility="{x:Bind parts:See.Not(Value.Current)}" />
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

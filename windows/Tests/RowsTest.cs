@@ -106,6 +106,21 @@ public class RowsTest
     }
 
     [Fact]
+    public void AScheduledMessage()
+    {
+        Planned Of(State state, bool friends = true) =>
+            Rows.Of([Message(null, fromMe: true, state: state) with { At = Now + 20 * 3_600 }], Now, friends)[0];
+        var one = Of(State.Scheduled);
+        Assert.Equal(("Demain à\u00A08:00", "Salut", null, null, true), (one.Moment, one.Text, one.Trouble, one.Waits, one.CanChange));
+        Assert.Equal((Words.SchedulePending, true), (Of(State.Pending).Waits, Of(State.Pending).CanChange));
+        Assert.Equal(Words.ScheduleMissed, Of(State.Missed).Trouble);
+        Assert.Equal(Words.ScheduleRefused, Of(State.Refused).Trouble);
+        // Rien ne peut plus le faire partir.
+        Assert.Equal((Words.LostFile, false), (Of(State.Lost).Trouble, Of(State.Lost).CanChange));
+        Assert.False(Of(State.Scheduled, friends: false).CanChange);
+    }
+
+    [Fact]
     public void AConversationInOneLine()
     {
         var mine = With("Léa", last: Message(1, 5, fromMe: true, text: "Un\nDeux"));

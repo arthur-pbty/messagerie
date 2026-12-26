@@ -5,7 +5,8 @@
     xmlns:parts="using:Messagerie.Parts"
     xmlns:w="using:Messagerie"
     AutomationProperties.LandmarkType="Main"
-    IsTabStop="False">
+    IsTabStop="False"
+    PreviewKeyDown="Escape">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -45,6 +46,7 @@
             <ListView
                 x:Name="List"
                 AutomationProperties.Name="{x:Bind w:Words.Messages}"
+                ContextRequested="Ask"
                 ItemsSource="{x:Bind Balloons}"
                 SelectionMode="None">
                 <ListView.ItemsPanel>
@@ -69,7 +71,13 @@
                 </ListView.ItemContainerStyle>
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="w:BalloonRow">
-                        <parts:BalloonView Balloon="{x:Bind Value, Mode=OneWay}" Discarded="Discard" />
+                        <parts:BalloonView
+                            Asked="Asked"
+                            Balloon="{x:Bind Value, Mode=OneWay}"
+                            Discarded="Discard"
+                            Followed="Follow"
+                            Marked="Marked"
+                            Retried="TryAgain" />
                     </DataTemplate>
                 </ListView.ItemTemplate>
                 <ListView.Header>
@@ -94,37 +102,13 @@
                 Background="{ThemeResource Paper}"
                 CornerRadius="4"
                 Visibility="Collapsed">
-                <Button x:Name="Down" Click="{x:Bind Follow}" Style="{StaticResource SmallButton}" />
+                <Button x:Name="Down" Click="{x:Bind Descend}" Style="{StaticResource SmallButton}" />
             </Border>
         </Grid>
         <Border Grid.Row="2" BorderBrush="{ThemeResource Line}" BorderThickness="0,1,0,0">
             <StackPanel MaxWidth="776" Padding="20,10,20,14">
-                <parts:Problem x:Name="Trouble" Margin="0,0,0,8" />
                 <TextBlock x:Name="Closed" Visibility="Collapsed" />
-                <Grid x:Name="Composer" ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Grid x:Name="Frame" BorderBrush="{ThemeResource Line}" BorderThickness="2" CornerRadius="4">
-                        <TextBox
-                            x:Name="Entry"
-                            MaxHeight="170"
-                            AcceptsReturn="True"
-                            AutomationProperties.Name="{x:Bind w:Words.Write}"
-                            PlaceholderText="{x:Bind w:Words.Write}"
-                            PreviewKeyDown="Press"
-                            ScrollViewer.VerticalScrollBarVisibility="Auto"
-                            TextChanged="Type"
-                            TextWrapping="Wrap" />
-                    </Grid>
-                    <Button
-                        Grid.Column="1"
-                        VerticalAlignment="Bottom"
-                        Click="{x:Bind Send}"
-                        Content="{x:Bind w:Words.Send}"
-                        Style="{StaticResource PrimaryButton}" />
-                </Grid>
+                <parts:ComposerView x:Name="Writes" />
             </StackPanel>
         </Border>
     </Grid>

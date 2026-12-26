@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Messagerie.Native;
 using Messagerie.Parts;
 using Microsoft.UI.Xaml;
@@ -8,6 +9,8 @@ namespace Messagerie.Screens;
 public sealed partial class AccountPage : UserControl, IEntered
 {
     private readonly Account account = App.Session.Account!;
+
+    private ObservableCollection<DeviceRow> Lines { get; } = [];
 
     public AccountPage()
     {
@@ -25,7 +28,8 @@ public sealed partial class AccountPage : UserControl, IEntered
         var error = await App.Session.Attempt(async engine =>
         {
             await first(engine);
-            DevicesList.ItemsSource = Rows.Of(await engine.Devices(), Dates.Now);
+            Lists.Settle(Lines, Rows.Of(await engine.Devices(), Dates.Now), line => line.Id, (key, line) => new(key, line));
+            Sheet.Hold();
         });
         Trouble.Text = error == null ? null : Words.Error(error);
         Again.Visibility = See.If(error != null);
@@ -44,8 +48,8 @@ public sealed partial class AccountPage : UserControl, IEntered
     private void Delete() => App.Session.Go(new Screen.DeleteAccount());
 
     private async void Leave() => await Confirm.Ask(
-        this, Words.AccountLogoutTitle, Words.AccountLogoutReminder(account.Id), Words.AccountStay, Words.AccountLogout, danger: false,
-        () => App.Session.Attempt(engine => App.Session.Leaving(engine.Logout)));
+        this, Words.AccountLogoutTitle, Words.AccountLogoutReminder(account.Id), Words.AccountStay,
+        new Answer(Words.AccountLogout, Danger: false, () => App.Session.Attempt(engine => App.Session.Leaving(engine.Logout))));
 }
 
 public sealed partial class RenewCodePage : UserControl, IEntered

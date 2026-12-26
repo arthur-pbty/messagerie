@@ -20,6 +20,11 @@
             <Color x:Key="MarkerColor">#FFF07A</Color>
             <Color x:Key="OnMarkerColor">#161E5C</Color>
             <Color x:Key="RedColor">#B4231A</Color>
+            <!-- La couleur que Windows donne à ses contrôles. -->
+            <Color x:Key="SystemAccentColor">#2236A8</Color>
+            <Color x:Key="SystemAccentColorDark1">#2236A8</Color>
+            <Color x:Key="SystemAccentColorDark2">#2236A8</Color>
+            <Color x:Key="SystemAccentColorDark3">#161E5C</Color>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
             <Color x:Key="PaperColor">#10174A</Color>
@@ -36,6 +41,10 @@
             <Color x:Key="MarkerColor">#F5E465</Color>
             <Color x:Key="OnMarkerColor">#161E5C</Color>
             <Color x:Key="RedColor">#FFA79D</Color>
+            <Color x:Key="SystemAccentColor">#DBE2FF</Color>
+            <Color x:Key="SystemAccentColorLight1">#DBE2FF</Color>
+            <Color x:Key="SystemAccentColorLight2">#DBE2FF</Color>
+            <Color x:Key="SystemAccentColorLight3">#E8ECFF</Color>
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
             <StaticResource x:Key="PaperColor" ResourceKey="SystemColorWindowColor" />
@@ -124,6 +133,33 @@
     <StaticResource x:Key="ListViewItemForegroundSelected" ResourceKey="Ink" />
     <StaticResource x:Key="ListViewItemForegroundSelectedPointerOver" ResourceKey="Ink" />
     <StaticResource x:Key="ListViewItemForegroundSelectedPressed" ResourceKey="Ink" />
+    <StaticResource x:Key="RadioButtonForeground" ResourceKey="Ink" />
+    <StaticResource x:Key="RadioButtonForegroundPointerOver" ResourceKey="Ink" />
+    <StaticResource x:Key="RadioButtonForegroundPressed" ResourceKey="Ink" />
+    <StaticResource x:Key="RadioButtonOuterEllipseStroke" ResourceKey="Line" />
+    <StaticResource x:Key="RadioButtonOuterEllipseStrokePointerOver" ResourceKey="Action" />
+    <StaticResource x:Key="RadioButtonOuterEllipseCheckedStroke" ResourceKey="Action" />
+    <StaticResource x:Key="RadioButtonOuterEllipseCheckedStrokePointerOver" ResourceKey="Action" />
+    <StaticResource x:Key="RadioButtonOuterEllipseCheckedFill" ResourceKey="Action" />
+    <StaticResource x:Key="RadioButtonOuterEllipseCheckedFillPointerOver" ResourceKey="Action" />
+    <StaticResource x:Key="RadioButtonCheckGlyphFill" ResourceKey="OnAction" />
+    <StaticResource x:Key="RadioButtonCheckGlyphFillPointerOver" ResourceKey="OnAction" />
+    <StaticResource x:Key="MenuFlyoutPresenterBackground" ResourceKey="Paper" />
+    <StaticResource x:Key="MenuFlyoutPresenterBorderBrush" ResourceKey="Line" />
+    <StaticResource x:Key="MenuFlyoutItemForeground" ResourceKey="Ink" />
+    <StaticResource x:Key="MenuFlyoutItemForegroundPointerOver" ResourceKey="Ink" />
+    <StaticResource x:Key="MenuFlyoutItemForegroundPressed" ResourceKey="Ink" />
+    <StaticResource x:Key="MenuFlyoutItemBackgroundPointerOver" ResourceKey="Gum" />
+    <StaticResource x:Key="MenuFlyoutItemBackgroundPressed" ResourceKey="Gum" />
+    <StaticResource x:Key="CalendarDatePickerBackground" ResourceKey="Clear" />
+    <StaticResource x:Key="CalendarDatePickerBorderBrush" ResourceKey="Line" />
+    <StaticResource x:Key="CalendarDatePickerTextForeground" ResourceKey="Ink" />
+    <StaticResource x:Key="CalendarDatePickerTextForegroundSelected" ResourceKey="Ink" />
+    <StaticResource x:Key="TimePickerButtonBackground" ResourceKey="Clear" />
+    <StaticResource x:Key="TimePickerButtonBorderBrush" ResourceKey="Line" />
+    <StaticResource x:Key="TimePickerButtonBorderBrushPointerOver" ResourceKey="Action" />
+    <StaticResource x:Key="TimePickerSpacerFill" ResourceKey="Line" />
+    <StaticResource x:Key="TimePickerButtonForeground" ResourceKey="Ink" />
     <StaticResource x:Key="SystemControlFocusVisualPrimaryBrush" ResourceKey="Action" />
     <StaticResource x:Key="SystemControlFocusVisualSecondaryBrush" ResourceKey="Paper" />
 
@@ -209,7 +245,7 @@
     </Style>
 
     <!-- Les boutons. Leur couleur est celle de leur texte, l'ombre du survol aussi. -->
-    <Style x:Key="PlainButton" TargetType="Button">
+    <Style x:Key="PlainButton" TargetType="ButtonBase">
         <Setter Property="Background" Value="{ThemeResource Clear}" />
         <Setter Property="Foreground" Value="{ThemeResource Action}" />
         <Setter Property="BorderBrush" Value="{ThemeResource Action}" />
@@ -230,7 +266,7 @@
         <Setter Property="FocusVisualMargin" Value="-5" />
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="Button">
+                <ControlTemplate TargetType="ButtonBase">
                     <Grid
                         x:Name="Whole"
                         Background="{TemplateBinding Background}"
@@ -302,6 +338,55 @@
         <Setter Property="Padding" Value="13,0,13,0" />
         <Setter Property="FontWeight" Value="Normal" />
         <Setter Property="FocusVisualMargin" Value="-1" />
+    </Style>
+    <!-- Autour d'un Sign. -->
+    <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource BareButton}">
+        <Setter Property="Width" Value="44" />
+        <Setter Property="Height" Value="44" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style x:Key="ChoiceButton" TargetType="Button" BasedOn="{StaticResource BareButton}">
+        <Setter Property="Padding" Value="12,9,24,9" />
+        <Setter Property="Foreground" Value="{ThemeResource Ink}" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+    <Style x:Key="EmojiButton" TargetType="ToggleButton" BasedOn="{StaticResource PlainButton}">
+        <Setter Property="BorderBrush" Value="{ThemeResource Clear}" />
+        <Setter Property="MinWidth" Value="44" />
+        <Setter Property="MinHeight" Value="44" />
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="FontSize" Value="22" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="FocusVisualMargin" Value="-1" />
+    </Style>
+    <Style x:Key="MarkButton" TargetType="ToggleButton" BasedOn="{StaticResource PlainButton}">
+        <Setter Property="Foreground" Value="{ThemeResource Ink}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource Line}" />
+        <Setter Property="BorderThickness" Value="1.5" />
+        <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="Padding" Value="9,2,9,3" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="FocusVisualMargin" Value="-4" />
+    </Style>
+    <Style x:Key="SmallChoice" TargetType="ToggleButton" BasedOn="{StaticResource PlainButton}">
+        <Setter Property="Padding" Value="13,5,13,5" />
+        <Setter Property="BorderThickness" Value="1.5" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style x:Key="MenuPaper" TargetType="FlyoutPresenter">
+        <Setter Property="Background" Value="{ThemeResource Paper}" />
+        <Setter Property="Foreground" Value="{ThemeResource Ink}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource Line}" />
+        <Setter Property="BorderThickness" Value="1.5" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="6" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MaxWidth" Value="420" />
+        <Setter Property="FontFamily" Value="{ThemeResource ContentControlThemeFontFamily}" />
+        <Setter Property="FontSize" Value="17" />
+        <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Disabled" />
     </Style>
     <Style x:Key="LinkButton" TargetType="Button" BasedOn="{StaticResource BareButton}">
         <Setter Property="Padding" Value="0,6,0,6" />
