@@ -1,6 +1,7 @@
 <script lang="ts">
   import { messageFor, text } from '../lib/messages.ts';
   import { isGone, type Invitation, type Session } from '../lib/session.svelte.ts';
+  import AndroidApp from '../parts/AndroidApp.svelte';
   import Title from '../parts/Title.svelte';
 
   let { session, invitation }: { session: Session; invitation: Invitation } = $props();
@@ -31,6 +32,7 @@
       <a class="button" href="#connexion">{text.welcome.login}</a>
     {/if}
   </p>
+  {#if !session.account}<AndroidApp friend={invitation.from.name} />{/if}
 {:else}
   <Title text={text.invited.failed} tab={text.invited.tab} />
   <p role="alert">{messageFor(invitation.error, 'other')}</p>

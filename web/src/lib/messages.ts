@@ -24,6 +24,17 @@ export const text = {
     login: "J'ai déjà un compte",
   },
 
+  android: {
+    title: "L'app pour ton téléphone",
+    why: "Elle sonne quand on t'appelle, même fermée.",
+    download: "Télécharger l'app",
+    steps: [
+      'Ouvre le fichier téléchargé.',
+      "Android demande si ton navigateur a le droit d'installer des apps : accepte.",
+    ],
+    again: (name: string) => `Ouvre de nouveau le lien de ${name}, il dure 10 minutes.`,
+  },
+
   signUp: {
     title: 'Créer ton compte',
     name: 'Ton nom',
