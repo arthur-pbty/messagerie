@@ -1,0 +1,64 @@
+/* Les tailles sont en points : elles suivent celle que la personne a choisie. */
+window {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Atkinson Hyperlegible Next", sans-serif;
+  font-size: 12.75pt;
+}
+
+label { line-height: 19.1pt; }
+label.strong { font-weight: 600; }
+label.soft { font-size: 12pt; line-height: 18pt; color: var(--soft); }
+label.small { font-size: 10.9pt; line-height: 16.1pt; color: var(--soft); font-feature-settings: "tnum"; }
+label.section { font-size: 14.25pt; font-weight: 700; line-height: 18.75pt; }
+label.title { font-size: 26.25pt; font-weight: 700; line-height: 29.25pt; }
+label.problem { font-weight: 600; color: var(--red); }
+
+.sheet { padding: 4px 20px 48px; }
+
+.banner {
+  margin: 8px 20px;
+  padding: 10px 14px;
+  background: var(--gum);
+  border-radius: 4px;
+}
+
+/* La couleur d'un bouton est celle de son texte, l'ombre du survol aussi. */
+button.plain, button.primary, button.danger, button.small, button.link {
+  background: none;
+  color: var(--action);
+  border: 2px solid currentColor;
+  border-radius: 4px;
+  box-shadow: none;
+  padding: 11px 20px;
+  font-weight: 600;
+  min-height: 0;
+  outline: 0 solid transparent;
+  transition: none;
+}
+button.primary { background: var(--action); border-color: var(--action); color: var(--on-action); }
+button.danger { color: var(--red); }
+button.small { padding: 5px 13px; border-width: 1.5px; }
+button.link { padding: 6px 0; border: none; font-weight: 400; text-decoration: underline; }
+button.plain:hover, button.danger:hover, button.small:hover, button.link:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+button.plain:active, button.danger:active, button.small:active, button.link:active {
+  background: color-mix(in srgb, currentColor 24%, transparent);
+}
+button.primary:hover { background: color-mix(in srgb, var(--on-action) 12%, var(--action)); }
+button.primary:active { background: color-mix(in srgb, var(--on-action) 24%, var(--action)); }
+button.plain:disabled, button.primary:disabled, button.danger:disabled,
+button.small:disabled, button.link:disabled { opacity: 0.45; }
+button.plain:focus-visible, button.primary:focus-visible, button.danger:focus-visible,
+button.small:focus-visible, button.link:focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
+}
+
+.side { border-right: 1px solid var(--line); }
+
+dialog sheet, .question { background: var(--paper); color: var(--ink); }
+.question { padding: 24px; }
+
+windowcontrols button { color: #FFFFFF; }

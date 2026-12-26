@@ -10,5 +10,6 @@ pub mod live;
 pub mod names;
 pub mod rows;
 pub mod session;
+pub mod ui;
 pub mod vault;
 pub mod words;

@@ -1,0 +1,312 @@
+//! Toute la fenêtre : l'enveloppe, les bandeaux, et l'écran ouvert. S'il y a la place, la
+//! liste des discussions reste à côté.
+
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+use adw::prelude::*;
+use gtk::glib;
+
+use super::{
+    envelope::Envelope,
+    parts::{self, Banner, Shared, View, button, column, text},
+    screens,
+};
+use crate::{
+    lining,
+    session::{Received, Screen, Stage},
+    words,
+};
+
+const WIDE: i32 = 800;
+const SHORT: i32 = 480;
+/// Le rabat quand l'écran a mieux à montrer.
+const NARROW: i32 = 48;
+
+/// Ce que montre la fenêtre.
+#[derive(Clone, Debug, PartialEq)]
+enum Page {
+    /// Avant que l'app soit prête.
+    Stage(Stage),
+    /// Un code de secours à noter, avant tout le reste.
+    Code(String),
+    Screen(Screen),
+}
+
+pub struct Shell(Rc<Inside>);
+
+struct Inside {
+    window: adw::ApplicationWindow,
+    session: Shared,
+    flap: Envelope,
+    side: adw::Bin,
+    middle: adw::Bin,
+    choose: gtk::Label,
+    banners: gtk::ScrolledWindow,
+    unsaved: Banner,
+    doubt: Banner,
+    /// Les écrans ouverts, même recouverts : en revenant, on retrouve ce qu'on y a écrit.
+    open: RefCell<Vec<(Page, View)>>,
+    shown: RefCell<Option<Page>>,
+    pending: Cell<bool>,
+}
+
+impl Shell {
+    pub fn new(app: &adw::Application, session: &Shared) -> Self {
+        let window = adw::ApplicationWindow::builder()
+            .application(app)
+            .title(words::APP_NAME)
+            .default_width(1000)
+            .default_height(700)
+            .width_request(360)
+            .height_request(300)
+            .build();
+
+        let flap = Envelope::new();
+        let top = gtk::Overlay::builder().child(&flap).build();
+        let bar = gtk::CenterBox::builder().valign(gtk::Align::Start).height_request(36).build();
+        bar.set_start_widget(Some(&gtk::WindowControls::new(gtk::PackType::Start)));
+        bar.set_end_widget(Some(&gtk::WindowControls::new(gtk::PackType::End)));
+        top.add_overlay(&gtk::WindowHandle::builder().child(&bar).build());
+
+        let notice = parts::notice(&session.notice);
+        let renewing = session.clone();
+        let renew = button(words::ACCOUNT_RENEW_CODE, "link", move || {
+            renewing.go(Screen::RenewCode);
+        });
+        let (unsaved, doubt) = (Banner::new(None), Banner::new(Some(renew)));
+        let stack = column(0);
+        for one in [&notice, &unsaved, &doubt] {
+            stack.append(&one.widget);
+        }
+        // En grandes lettres, les bandeaux ne doivent pas prendre tout l'écran.
+        let banners = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .child(&adw::Clamp::builder().maximum_size(472).child(&stack).build())
+            .build();
+
+        let side = adw::Bin::builder().css_classes(["side"]).visible(false).build();
+        let middle = adw::Bin::builder().hexpand(true).vexpand(true).build();
+        let choose = text(words::CONVERSATIONS_CHOOSE, "soft");
+        choose.set_halign(gtk::Align::Center);
+        choose.set_hexpand(true);
+        let under = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        under.append(&side);
+        under.append(&choose);
+        under.append(&middle);
+
+        let all = column(0);
+        all.append(&top);
+        all.append(&banners);
+        all.append(&under);
+        window.set_content(Some(&all));
+
+        let shell = Rc::new(Inside {
+            window,
+            session: session.clone(),
+            flap,
+            side,
+            middle,
+            choose,
+            banners,
+            unsaved,
+            doubt,
+            open: RefCell::default(),
+            shown: RefCell::default(),
+            pending: Cell::default(),
+        });
+        shell.follow();
+        shell.settle();
+        Self(shell)
+    }
+
+    pub fn present(&self) {
+        self.0.window.present();
+    }
+}
+
+impl Inside {
+    /// Ce qui change l'écran, et les touches.
+    fn follow(self: &Rc<Self>) {
+        let session = &self.session;
+        session.stage.watch(self, |shell, _| shell.later());
+        session.screens.watch(self, |shell, _| shell.later());
+        session.account.watch(self, |shell, _| shell.later());
+        session.invitation.watch(self, |shell, _| shell.later());
+        session.conversations.watch(self, |shell, _| shell.later());
+        session.accepting.watch(self, |shell, _| shell.later());
+        session.busy.watch(self, |shell, _| shell.later());
+
+        let shell = Rc::downgrade(self);
+        self.window.connect_realize(move |window| {
+            let shell = shell.clone();
+            if let Some(surface) = window.surface() {
+                surface.connect_layout(move |_, _, _| {
+                    if let Some(shell) = shell.upgrade() {
+                        shell.later();
+                    }
+                });
+            }
+        });
+        let session = self.session.clone();
+        self.window.connect_is_active_notify(move |window| session.set_active(window.is_active()));
+
+        let keys = gtk::ShortcutController::new();
+        for key in ["Escape", "<Alt>Left"] {
+            let session = self.session.clone();
+            let back = gtk::CallbackAction::new(move |_, _| {
+                session.back();
+                glib::Propagation::Stop
+            });
+            keys.add_shortcut(gtk::Shortcut::new(
+                gtk::ShortcutTrigger::parse_string(key),
+                Some(back),
+            ));
+        }
+        self.window.add_controller(keys);
+        // Le bouton « Précédent » de la souris.
+        let mouse = gtk::GestureClick::builder().button(8).build();
+        let session = self.session.clone();
+        mouse.connect_pressed(move |_, _, _, _| session.back());
+        self.window.add_controller(mouse);
+
+        let session = self.session.clone();
+        self.window.connect_close_request(move |window| {
+            // Elle disparaît tout de suite, et finit derrière ce qu'elle faisait.
+            window.set_visible(false);
+            let (session, app) = (session.clone(), window.application());
+            glib::spawn_future_local(async move {
+                session.finish().await;
+                session.close();
+                if let Some(app) = app {
+                    app.quit();
+                }
+            });
+            glib::Propagation::Stop
+        });
+    }
+
+    /// Une fois que tout a fini de changer.
+    fn later(self: &Rc<Self>) {
+        if self.pending.replace(true) {
+            return;
+        }
+        let shell = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            if let Some(shell) = shell.upgrade() {
+                shell.pending.set(false);
+                shell.settle();
+            }
+        });
+    }
+
+    fn settle(&self) {
+        let session = &self.session;
+        let (stage, account) = (session.stage.get(), session.account.get());
+        let screens = session.screens.get();
+        let screen = screens.last().cloned().unwrap_or(Screen::Welcome);
+        // Ce qui passe avant tout le reste.
+        let first = match (&stage, account.as_ref().and_then(|one| one.unconfirmed_code.clone())) {
+            (Stage::Ready, None) => None,
+            (Stage::Ready, Some(code)) => Some(Page::Code(code)),
+            (stage, _) => Some(Page::Stage(*stage)),
+        };
+        let width = self.window.width();
+        let is_list = screen == Screen::Conversations;
+        let beside =
+            first.is_none() && width >= WIDE && (is_list || screen.conversation().is_some());
+
+        let list = Page::Screen(Screen::Conversations);
+        let main = first.clone().unwrap_or_else(|| Page::Screen(screen.clone()));
+        let list_shown = beside.then(|| self.view(&list)).flatten();
+        let main_shown = if beside && is_list { None } else { self.view(&main) };
+
+        self.side.set_size_request((width * 2 / 5).clamp(288, 384), -1);
+        self.side.set_visible(beside);
+        self.choose.set_visible(beside && is_list);
+        self.middle.set_visible(!(beside && is_list));
+        // Un écran ne peut pas être à deux endroits, même un instant.
+        let places = [(&self.side, &list_shown), (&self.middle, &main_shown)];
+        let places = places.map(|(bin, view)| (bin, view.as_ref().map(|(widget, _)| widget)));
+        let moved = places.into_iter().filter(|(bin, now)| bin.child().as_ref() != *now);
+        let moved: Vec<_> = moved.collect();
+        moved.iter().for_each(|(bin, _)| bin.set_child(gtk::Widget::NONE));
+        moved.iter().for_each(|(bin, now)| bin.set_child(*now));
+        self.open.borrow_mut().retain(|(page, _)| {
+            Some(page) == first.as_ref()
+                || matches!(page, Page::Screen(one) if screens.contains(one))
+                || (beside && *page == list)
+        });
+
+        let invitation = session.invitation.get();
+        let mixed = session.busy.get()
+            || session.accepting.get()
+            || matches!(invitation, Some(Received::Opening));
+        let owner = self.owner(&screen);
+        let owner = owner.as_deref().unwrap_or(lining::EXAMPLE_ID);
+        self.flap.show(owner, self.tall(&main, beside), mixed);
+        self.banners.set_max_content_height((self.window.height() * 2 / 5).max(1));
+        let unsaved = account.as_ref().is_some_and(|one| one.unsaved);
+        self.unsaved.show(unsaved.then_some(words::UNSAVED));
+        let calm = first.is_none() && matches!(screen, Screen::Conversations | Screen::Account);
+        let doubt = calm && account.as_ref().is_some_and(|one| one.recovery_in_doubt);
+        self.doubt.show(doubt.then_some(words::RECOVERY_IN_DOUBT));
+
+        if self.shown.replace(Some(main.clone())).as_ref() != Some(&main)
+            && let Some((_, enter)) = main_shown.or(list_shown)
+        {
+            // Le clavier suit, une fois l'écran dessiné.
+            glib::idle_add_local_once(move || enter());
+        }
+    }
+
+    fn view(&self, page: &Page) -> Option<(gtk::Widget, Rc<dyn Fn()>)> {
+        let kept = self.open.borrow().iter().position(|(one, _)| one == page);
+        if kept.is_none() {
+            let made = self.make(page)?;
+            self.open.borrow_mut().push((page.clone(), made));
+        }
+        let open = self.open.borrow();
+        let (_, view) = open.iter().find(|(one, _)| one == page)?;
+        Some((view.widget.clone(), view.enter.clone()))
+    }
+
+    fn make(&self, page: &Page) -> Option<View> {
+        let session = &self.session;
+        Some(match page {
+            Page::Stage(Stage::Opening | Stage::Ready) => screens::opening(),
+            Page::Stage(Stage::Failed(trouble)) => screens::unavailable(session, *trouble),
+            Page::Screen(Screen::Welcome) => screens::welcome(session),
+            _ => return None,
+        })
+    }
+
+    /// L'enveloppe est celle de la personne dont parle l'écran.
+    fn owner(&self, screen: &Screen) -> Option<String> {
+        if let Some(id) = screen.conversation() {
+            let all = self.session.conversations.get();
+            return all.iter().find(|one| one.id == id).map(|one| one.friend.clone());
+        }
+        match (screen, self.session.invitation.get()) {
+            (Screen::Invited, Some(Received::Open { from, .. })) => Some(from.id),
+            _ => self.session.account.get().map(|account| account.id),
+        }
+    }
+
+    fn tall(&self, page: &Page, beside: bool) -> i32 {
+        let height = self.window.height();
+        // Pas encore à l'écran.
+        let height = if height == 0 { self.window.default_height() } else { height };
+        match page {
+            _ if beside || height < SHORT => NARROW,
+            Page::Screen(Screen::Conversation(_)) => NARROW,
+            Page::Stage(_) | Page::Screen(Screen::Welcome | Screen::Invited) => {
+                (height * 3 / 10).clamp(160, 272)
+            }
+            _ => 112,
+        }
+    }
+}

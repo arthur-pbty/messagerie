@@ -49,7 +49,7 @@
 
 ### Tâche 2 : la discussion et la session
 
-`linux/src/{hub,discussion,session,form,vault}.rs`.
+`linux/src/{live,discussion,session,form,vault}.rs`.
 
 - `Live<T>` : ceux qui suivent un changement ; un écran disparu est oublié tout seul.
 - `Discussion` : pages, nouveautés, citations. Essais : ceux de `DiscussionTest.cs`.
