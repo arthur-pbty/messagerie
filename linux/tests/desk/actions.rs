@@ -180,7 +180,8 @@ fn scheduling() {
     talk.desk.holds(words::WRITE, "Bon anniversaire");
     plan(&mut talk);
     talk.desk.see(words::SCHEDULE_TIME);
-    let offers = [words::NEXT_MONDAY, words::MONDAY, words::TOMORROW];
+    // Dans la nuit de samedi à dimanche, il n'y a que « ce matin » qui parte à 8 h.
+    let offers = [words::NEXT_MONDAY, words::MONDAY, words::TOMORROW, words::THIS_MORNING];
     let offer = offers.into_iter().find(|one| talk.desk.has(one)).unwrap();
     talk.desk.click(offer);
     talk.desk.picture("programmer");
