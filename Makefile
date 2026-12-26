@@ -5,7 +5,7 @@ CARGO_NDK := 4.1.2
 export ANDROID_HOME ?= $(HOME)/Android/Sdk
 export ANDROID_NDK_HOME ?= $(ANDROID_HOME)/ndk/30.0.16248370
 
-.PHONY: android android-engine android-test build dev help relay setup test wasm
+.PHONY: android android-engine android-publish android-test build dev help relay setup test wasm
 
 help: ## Affiche cette aide
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -64,6 +64,9 @@ android-engine: .tools/cargo-ndk-$(CARGO_NDK)
 
 android: android-engine ## Construit l'app Android
 	mise exec -- android/gradlew --project-dir android assembleRelease
+
+android-publish: ## Signe l'app avec la clé MESSAGERIE_KEY, prête à mettre sur le site
+	mise exec -- android/publish.sh
 
 android-test: ## Vérifie l'app Android, sur un téléphone virtuel
 	mise exec -- android/tests.sh

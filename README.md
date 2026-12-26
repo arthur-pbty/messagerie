@@ -4,7 +4,7 @@ Une messagerie privée pour les amis et la famille. Un compte se crée avec un n
 et un mot de passe. Les messages, les noms et les noms d'appareils sont chiffrés
 sur l'appareil : le serveur garde des identifiants et des blocs illisibles.
 
-Fait, dans le navigateur :
+Fait, dans le navigateur et dans l'app Android :
 
 - comptes : inscription, connexion sur plusieurs appareils, liste des appareils,
   code de secours, suppression du compte ;
@@ -19,7 +19,8 @@ Fait, dans le navigateur :
 - « lu » et « écrit… », à activer si on veut ; messages éphémères ; durée pendant
   laquelle le serveur garde les messages ;
 - notifications, même app fermée : elles disent s'il y a un message ou un appel, jamais
-  de qui.
+  de qui ;
+- connexion d'un nouvel appareil par QR code, lu avec l'app Android.
 
 La suite est dans
 [la conception](docs/superpowers/specs/2026-12-22-messagerie-design.md), et ce qui
@@ -36,6 +37,9 @@ pour les tests.
 | `make dev` | lance l'app sur http://localhost:5173, avec ses données dans `data/` |
 | `make test` | vérifie la mise en forme, le code et tous les tests |
 | `make relay` | télécharge le relais d'appels dans `target/relay`, pour que les tests l'essaient aussi |
+| `make android` | construit l'app Android, pas encore signée |
+| `make android-test` | essaie l'app Android sur un téléphone virtuel |
+| `make android-publish` | signe l'app et la prépare pour le site, dans `target/android.tar.gz` |
 | `make build` | construit le serveur (`target/release/messagerie-server`) et le site (`web/dist`) |
 
 ## Lancer le serveur
@@ -90,6 +94,22 @@ répondre : les apps attendent ainsi les nouveaux messages.
 Les fichiers d'une vraie installation sont dans [`deploy`](deploy) : le service, ses
 réglages et ceux du relais d'appels.
 
+## Publier l'app Android
+
+Il faut le SDK d'Android dans `~/Android/Sdk`, ou à l'adresse que donne `ANDROID_HOME`.
+
+```bash
+MESSAGERIE_KEY=chemin/de/la/cle make android-publish
+tar xzf target/android.tar.gz -C dossier/du/site
+```
+
+Le site propose alors l'app aux téléphones Android, et l'app déjà installée annonce la
+nouvelle version dans la journée. Le numéro de version est le nombre de changements
+enregistrés dans Git : publier toujours depuis `main`.
+
+**La clé ne se remplace pas.** Android refuse une mise à jour signée par une autre : sans
+elle, tout le monde devrait désinstaller l'app, puis se reconnecter.
+
 ## Où est quoi
 
 | Dossier | Contenu |
@@ -98,7 +118,9 @@ réglages et ceux du relais d'appels.
 | `crates/proto` | ce que le client et le serveur s'échangent |
 | `crates/server` | le serveur |
 | `crates/wasm` | le client, rendu utilisable par un navigateur |
-| `web` | les écrans |
+| `crates/app` | le client, rendu utilisable par une app installée |
+| `web` | les écrans du site |
+| `android` | l'app Android |
 
 ## Ce qui vient d'ailleurs
 
