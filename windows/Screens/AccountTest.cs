@@ -62,6 +62,72 @@ public class AccountTest
     }
 
     [Fact]
+    public async Task SettingsAreTheSameOnEveryDevice()
+    {
+        using var other = new Computer();
+        var me = new Computer();
+        var account = await me.SignUp("Léa");
+        Assert.Null(await other.Do(session => session.Submit(engine => engine.Login(account.Id, Computer.Password))));
+        me.Do(session => session.Close());
+        using var desk = new Desk(me.Dir);
+        async Task Elsewhere(bool presence, uint? keep)
+        {
+            for (var tries = 0; ; tries++, await Task.Delay(100, TestContext.Current.CancellationToken))
+            {
+                var now = await other.Do(session => session.Ask(engine => engine.Settings()));
+                if ((now.Presence, now.Keep) == (presence, keep)) return;
+                Assert.True(tries < 100, $"sur l'autre appareil : {now}");
+            }
+        }
+
+        desk.Click(Words.Account);
+        var none = Words.StorageUse(Words.Size(0), "");
+        desk.Until("la place prise", () => desk.Texts().FirstOrDefault(one => one.StartsWith(none[..^1], StringComparison.Ordinal)));
+        var presence = desk.See(Words.Presence).Patterns.Toggle.Pattern;
+        Assert.Equal(FlaUI.Core.Definitions.ToggleState.On, presence.ToggleState.Value);
+        presence.Toggle();
+        await Elsewhere(false, null);
+
+        // Plus court : elle demande d'abord.
+        desk.Pick("7\u00A0jours");
+        desk.Click(Words.Apply);
+        var asked = Words.ShortenTitle("7\u00A0jours");
+        desk.See(asked);
+        desk.Picture("garder-moins");
+        desk.Answer(asked, Words.Cancel);
+        await Elsewhere(false, null);
+        // Au clavier : la page descend jusqu'au bouton.
+        desk.See(Words.Presence).Focus();
+        desk.Until("le clavier sur la case", () => desk.Focused == Words.Presence ? desk : null);
+        Desk.Press(VirtualKeyShort.TAB);
+        desk.Until("le clavier sur la durée", () => desk.Focused == "7\u00A0jours" ? desk : null);
+        Desk.Press(VirtualKeyShort.TAB);
+        desk.Until("le clavier sur le bouton", () => desk.Focused == Words.Apply ? desk : null);
+        desk.OnScreen(Words.Apply);
+        Desk.Press(VirtualKeyShort.ENTER);
+        desk.Answer(asked, Words.ShortenAction);
+        // La page n'a pas bougé : on le voit.
+        desk.OnScreen(Words.Done);
+        desk.Gone(Words.Apply);
+        desk.Until("le clavier sur ce choix", () => desk.Focused == "7\u00A0jours" ? desk : null);
+        Assert.True(desk.IsOnScreen(Words.Done));
+        await Elsewhere(false, 7 * 86_400);
+        desk.Picture("reglages");
+        // Plus long : rien à craindre.
+        desk.Pick(Words.KeepForever);
+        desk.Gone(Words.Done);
+        desk.Click(Words.Apply);
+        desk.See(Words.Done);
+        await Elsewhere(false, null);
+
+        // Changé ailleurs, relu en revenant.
+        Assert.Null(await other.Do(session => session.Attempt(engine => engine.ShowPresence(true))));
+        desk.Click(Words.Back);
+        desk.Click(Words.Account);
+        desk.Until("la case cochée", () => desk.See(Words.Presence).Patterns.Toggle.Pattern.ToggleState.Value == FlaUI.Core.Definitions.ToggleState.On ? desk : null);
+    }
+
+    [Fact]
     public void LogOutThenBackIn()
     {
         using var desk = new Desk();
@@ -73,6 +139,7 @@ public class AccountTest
         desk.See(Words.AccountLogoutTitle);
         desk.Picture("deconnexion");
         // Entrée garde le compte.
+        desk.Until("le clavier sur la question", () => desk.Focused == Words.AccountStay ? desk : null);
         Desk.Press(VirtualKeyShort.ENTER);
         desk.Gone(Words.AccountLogoutTitle);
         desk.Click(Words.AccountLogout);

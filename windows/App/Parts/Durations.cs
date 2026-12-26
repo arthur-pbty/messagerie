@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Messagerie.Parts;
@@ -24,6 +25,9 @@ public sealed partial class Durations : UserControl
     public event Action? Chosen;
 
     public uint? Value => list.SelectedIndex < 0 ? null : all[list.SelectedIndex];
+
+    /// <summary>Le clavier va sur la durée cochée.</summary>
+    public void Enter() => (list.ContainerFromIndex(list.SelectedIndex) as Control)?.Focus(FocusState.Programmatic);
 
     /// <param name="none">Ce qui est écrit pour « aucune ».</param>
     /// <param name="value">Celle qui est cochée. Une autre app a pu en choisir une qu'on ne propose pas.</param>

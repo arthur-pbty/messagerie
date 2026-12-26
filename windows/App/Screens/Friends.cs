@@ -210,9 +210,10 @@ public sealed partial class FriendPage : UserControl, IEntered, IDisposable
 
     private void Offer()
     {
-        var here = Applying.FocusState != FocusState.Unfocused;
-        Applying.Visibility = See.If(Lasts.Value != lasts);
-        if (here) Sheet.Hold();
+        var changed = Lasts.Value != lasts;
+        // Avant qu'il parte, le clavier va juste à côté : la page ne bouge pas.
+        if (!changed && Applying.FocusState != FocusState.Unfocused) Lasts.Enter();
+        Applying.Visibility = See.If(changed);
     }
 
     private async void Apply()

@@ -218,8 +218,10 @@ public class ActionsTest
         desk.Click(Words.Card);
         desk.See(Words.TimerHint("Paul"));
         desk.Pick(Dates.Duration(3_600));
-        desk.Click(Words.Apply);
+        desk.Button(Words.Apply).Focus();
+        Desk.Press(VirtualKeyShort.ENTER);
         desk.Gone(Words.Apply);
+        desk.Until("le clavier sur ce choix", () => desk.Focused == Dates.Duration(3_600) ? desk : null);
         desk.Picture("ephemeres");
         desk.Click(Words.Back);
         desk.See(Words.Vanishing(Dates.Duration(3_600)));

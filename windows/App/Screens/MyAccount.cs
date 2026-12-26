@@ -9,6 +9,7 @@ namespace Messagerie.Screens;
 public sealed partial class AccountPage : UserControl, IEntered
 {
     private readonly Account account = App.Session.Account!;
+    private readonly Privacy privacy = new(App.Session);
 
     private ObservableCollection<DeviceRow> Lines { get; } = [];
 
@@ -16,7 +17,13 @@ public sealed partial class AccountPage : UserControl, IEntered
     {
         InitializeComponent();
         // Relus à chaque retour sur l'écran.
-        Loaded += (_, _) => Read();
+        Loaded += (_, _) =>
+        {
+            Read();
+            Reread();
+        };
+        privacy.PropertyChanged += (_, _) => Paint();
+        Kept.Chosen += () => privacy.Keep = Kept.Value;
     }
 
     public void Enter() => Sheet.Enter();
@@ -39,6 +46,45 @@ public sealed partial class AccountPage : UserControl, IEntered
     {
         var id = (string)((FrameworkElement)sender).Tag;
         Devices(engine => engine.Disconnect(id));
+    }
+
+    private async void Reread() => await privacy.Read();
+
+    private void Paint()
+    {
+        Settings.Visibility = See.If(privacy.Known != null);
+        if (privacy.Known is { } known)
+        {
+            Presence.IsChecked = known.Presence;
+            Kept.Fill(Words.KeepForever, Privacy.Choices, privacy.Keep);
+            // Avant qu'il parte, le clavier va juste à côté : la page ne bouge pas.
+            if (Rereading.FocusState != FocusState.Unfocused) Presence.Focus(FocusState.Programmatic);
+            if (Applying.FocusState != FocusState.Unfocused && privacy.Keep == known.Keep) Kept.Enter();
+            Applying.Visibility = See.If(privacy.Keep != known.Keep);
+        }
+        if (Saved.Visibility == Visibility.Collapsed && privacy.Saved) Kept.Tell(Words.Done);
+        Saved.Visibility = See.If(privacy.Saved);
+        // La même erreur ne se lit pas deux fois à voix haute.
+        var refused = privacy.Failure is { } failure ? Words.Error(failure) : null;
+        if (Refused.Text != refused) Refused.Text = refused;
+        Rereading.Visibility = See.If(privacy.Known == null && privacy.Failure != null);
+        Room.Text = privacy.Storage is { } storage ? Words.StorageUse(Words.Size(storage.Used), Words.Size(storage.Limit)) : "";
+        Room.Visibility = See.Any(Room.Text);
+    }
+
+    private async void Choose(object sender, RoutedEventArgs change) => await privacy.Show(Presence.IsChecked == true);
+
+    private async void Apply()
+    {
+        if (privacy is { Shortens: true, Keep: { } chosen })
+        {
+            // Après la question, le clavier revient d'où il venait, et ce bouton n'y sera plus.
+            Kept.Enter();
+            await Confirm.Ask(
+                this, Words.ShortenTitle(Dates.Duration(chosen)), Words.ShortenText, Words.Cancel,
+                new Answer(Words.ShortenAction, Danger: true, privacy.Apply));
+        }
+        else if (await privacy.Apply() is { } error) Refused.Text = Words.Error(error);
     }
 
     private void Change() => App.Session.Go(new Screen.Recover());

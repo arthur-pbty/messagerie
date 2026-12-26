@@ -56,6 +56,46 @@
                     Visibility="Collapsed" />
             </StackPanel>
             <StackPanel>
+                <TextBlock Style="{StaticResource SectionText}" Text="{x:Bind w:Words.Privacy}" />
+                <StackPanel x:Name="Settings" Visibility="Collapsed">
+                    <CheckBox
+                        x:Name="Presence"
+                        Margin="0,6,0,0"
+                        AutomationProperties.Name="{x:Bind w:Words.Presence}"
+                        Checked="Choose"
+                        Unchecked="Choose">
+                        <TextBlock Style="{StaticResource Body}" Text="{x:Bind w:Words.Presence}" />
+                    </CheckBox>
+                    <TextBlock Style="{StaticResource Soft}" Text="{x:Bind w:Words.PresenceHint}" />
+                    <TextBlock Margin="0,20,0,0" Style="{StaticResource Strong}" Text="{x:Bind w:Words.KeepMessages}" />
+                    <TextBlock Margin="0,0,0,8" Style="{StaticResource Soft}" Text="{x:Bind w:Words.KeepHint}" />
+                    <parts:Durations x:Name="Kept" />
+                    <Button
+                        x:Name="Applying"
+                        Margin="0,12,0,0"
+                        Click="{x:Bind Apply}"
+                        Content="{x:Bind w:Words.Apply}"
+                        Style="{StaticResource SmallButton}"
+                        Visibility="Collapsed" />
+                    <TextBlock
+                        x:Name="Saved"
+                        Margin="0,12,0,0"
+                        AutomationProperties.LiveSetting="Polite"
+                        Style="{StaticResource Soft}"
+                        Text="{x:Bind w:Words.Done}"
+                        Visibility="Collapsed" />
+                </StackPanel>
+                <parts:Problem x:Name="Refused" Margin="0,12,0,0" />
+                <Button
+                    x:Name="Rereading"
+                    Margin="0,8,0,0"
+                    Click="{x:Bind Reread}"
+                    Content="{x:Bind w:Words.Retry}"
+                    Style="{StaticResource SmallButton}"
+                    Visibility="Collapsed" />
+                <TextBlock x:Name="Room" Margin="0,20,0,0" Style="{StaticResource Body}" Visibility="Collapsed" />
+            </StackPanel>
+            <StackPanel>
                 <TextBlock Style="{StaticResource SectionText}" Text="{x:Bind w:Words.AccountSecrets}" />
                 <Button Click="{x:Bind Change}" Content="{x:Bind w:Words.RecoverTitleChange}" Style="{StaticResource LinkButton}" />
                 <Button Click="{x:Bind Renew}" Content="{x:Bind w:Words.AccountRenewCode}" Style="{StaticResource LinkButton}" />
