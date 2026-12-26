@@ -23,8 +23,6 @@
   const name = $derived(nameOf(conversation));
   const over = $derived(call.stage === 'over');
   const pictured = $derived(call.friend.camera && call.stage === 'talking');
-  /** L'écran laisse la place à une ligne, pour écrire pendant l'appel. */
-  let folded = $state(false);
 
   let now = $state(Date.now() / 1_000);
   $effect(() => {
@@ -98,7 +96,7 @@
     // Échap ne raccroche pas.
     event?.preventDefault();
     if (over) return ondismiss();
-    folded = true;
+    call.folded = true;
     location.hash = `#discussion/${conversation.id}`;
   }
 
@@ -108,8 +106,8 @@
 <!-- svelte-ignore a11y_media_has_caption -->
 <audio {@attach plays(call.remote)}></audio>
 
-{#if folded}
-  <CallBar {call} {name} {told} onopen={() => (folded = false)} onclose={ondismiss} />
+{#if call.folded}
+  <CallBar {call} {name} {told} onopen={() => (call.folded = false)} onclose={ondismiss} />
   <p role="status" class="visually-hidden">{told === time ? '' : told}</p>
 {:else}
   <dialog class={{ pictured }} aria-label={words.with(name)} oncancel={fold} {@attach show} out:closing|global>

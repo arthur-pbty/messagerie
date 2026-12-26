@@ -12,6 +12,7 @@
     danger = false,
     small = false,
     describedby,
+    before,
     onconfirm,
   }: {
     button: string;
@@ -23,6 +24,8 @@
     small?: boolean;
     /** L'ID de ce que ce bouton concerne, s'il y en a plusieurs. */
     describedby?: string;
+    /** À vérifier d'abord. Rend `false` s'il n'y a rien à demander. */
+    before?: () => Promise<boolean>;
     onconfirm: () => Promise<void>;
   } = $props();
 
@@ -31,9 +34,14 @@
   let busy = $state(false);
   let failure = $state('');
 
-  function ask() {
+  async function ask() {
+    if (busy) return;
+    busy = true;
+    const needed = before ? await before() : true;
+    busy = false;
+    if (!needed) return;
     failure = '';
-    dialog.showModal();
+    dialog?.showModal();
   }
 
   async function confirm() {

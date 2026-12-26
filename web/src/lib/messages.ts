@@ -125,7 +125,6 @@ export const text = {
     keepForever: 'Toujours',
     keepHint:
       'Compté depuis que tu les as lus ou envoyés. Tes amis gardent les leurs. Un message pas encore lu ne disparaît jamais.',
-    keepSave: 'Appliquer',
     keepSaved: "C'est fait.",
     shorten: (lasts: string) => ({
       button: 'Appliquer',
