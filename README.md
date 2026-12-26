@@ -24,6 +24,8 @@ Fait, dans le navigateur et dans l'app Android :
 
 L'app Windows fait tout cela aussi, sauf lire un QR code : elle montre le sien au téléphone.
 
+L'app Linux est en cours. Elle a déjà les comptes, les amis et les messages texte.
+
 La suite est dans
 [la conception](docs/superpowers/specs/2026-12-22-messagerie-design.md), et ce qui
 a été décidé en codant dans [`docs/decisions`](docs/decisions).
@@ -45,6 +47,8 @@ pour les tests.
 | `make windows-engine` | construit le moteur de l'app Windows, depuis Linux |
 | `make windows-test` | essaie l'app Windows, ici puis sur une machine Windows |
 | `make windows-publish` | construit l'app et son installateur, les signe et les prépare pour le site, dans `target/windows.tar.gz` |
+| `make linux` | construit l'app Linux, dans `target/app/messagerie` |
+| `make linux-test` | essaie l'app Linux, dans un bureau à part |
 | `make build` | construit le serveur (`target/release/messagerie-server`) et le site (`web/dist`) |
 
 ## Lancer le serveur
@@ -140,6 +144,15 @@ fichier `hosts` de cette machine mène `messagerie.arthurp.fr` à `127.0.0.1` :
 `windows/run.sh release` refuse de continuer sinon. Il installe l'app, la met à jour et la
 désinstalle, **et efface ce qu'elle gardait** : à ne lancer que sur une machine d'essai.
 
+## Essayer l'app Linux
+
+Il faut GTK 4.18, libadwaita 1.7 et libsecret, ou plus récents. Les essais demandent aussi
+`sway`, `wtype`, `grim`, `gnome-keyring`, `at-spi2-core` et `python-gobject`.
+
+Ils se servent de l'app comme un lecteur d'écran, chacun dans un bureau invisible avec son
+propre trousseau. Leurs images vont dans `target/tmp/desk`. Avec `MESSAGERIE_SERVER`, la
+version d'essai parle à un autre serveur ; l'app finale l'ignore.
+
 ## Où est quoi
 
 | Dossier | Contenu |
@@ -153,6 +166,7 @@ désinstalle, **et efface ce qu'elle gardait** : à ne lancer que sur une machin
 | `web` | les écrans du site |
 | `android` | l'app Android |
 | `windows` | l'app Windows |
+| `linux` | l'app Linux |
 
 ## Ce qui vient d'ailleurs
 

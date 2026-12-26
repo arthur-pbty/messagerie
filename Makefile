@@ -11,7 +11,7 @@ export ANDROID_NDK_HOME ?= $(ANDROID_HOME)/ndk/30.0.16248370
 XWIN = PATH="$(CURDIR)/target/windows/llvm:$(CURDIR)/.tools/bin:$$PATH" XWIN_ARCH=x86_64 AWS_LC_SYS_PREBUILT_NASM=1 \
 	CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static" cargo xwin
 
-.PHONY: android android-engine android-publish android-test build dev help relay setup test wasm windows-call windows-engine windows-engine-test windows-publish windows-setup windows-test
+.PHONY: android android-engine android-publish android-test build dev help linux linux-test relay setup test wasm windows-call windows-engine windows-engine-test windows-publish windows-setup windows-test
 
 help: ## Affiche cette aide
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -129,11 +129,21 @@ android-publish: ## Signe l'app avec la clé MESSAGERIE_KEY, prête à mettre su
 android-test: ## Vérifie l'app Android, sur un téléphone virtuel
 	mise exec -- android/tests.sh
 
+linux: ## Construit l'app Linux
+	cargo build --package messagerie-linux --profile $(PROFILE)
+
+# Chaque essai à l'écran ouvre son propre bureau, sans rien voir de celui de la personne.
+linux-test: ## Vérifie l'app Linux, dans un bureau à part
+	cargo clippy --package messagerie-linux --all-targets -- -D warnings
+	cargo test --package messagerie-linux --lib --test logic
+	cargo test --package messagerie-linux --test desk -- --test-threads=5
+
+# L'app Linux a besoin de GTK : elle a ses essais à elle.
 test: wasm web/node_modules ## Vérifie la mise en forme, le code et tous les tests
 	cargo fmt --all --check
-	cargo clippy --workspace --all-targets -- -D warnings
+	cargo clippy --workspace --exclude messagerie-linux --all-targets -- -D warnings
 	cargo clippy --package messagerie-wasm --target wasm32-unknown-unknown -- -D warnings
-	cargo test --workspace
+	cargo test --workspace --exclude messagerie-linux
 	mise exec -- pnpm --dir web check
 	mise exec -- pnpm --dir web test:core
 	mise exec -- pnpm --dir web test:e2e

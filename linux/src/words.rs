@@ -10,7 +10,6 @@ pub const BACK: &str = "Retour";
 pub const COPY: &str = "Copier";
 pub const COPIED: &str = "Copié";
 pub const COPY_FAILED: &str = "Pas copié, réessaie";
-pub const PASTE: &str = "Coller";
 pub const PASSWORD_SHOW: &str = "Afficher";
 pub const PASSWORD_SHOW_NAME: &str = "Afficher le mot de passe";
 pub const PASSWORD_HIDE: &str = "Masquer";
