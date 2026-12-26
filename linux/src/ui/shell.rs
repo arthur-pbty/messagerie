@@ -13,8 +13,11 @@ use super::{
     account, arrival, conversation,
     envelope::Envelope,
     friends,
-    parts::{self, Banner, Shared, View, button, column, text},
-    picture, scheduled, screens,
+    installer::Next,
+    parts::{self, Banner, Shared, View, button, column, spaced, text},
+    picture,
+    question::{Answer, Question},
+    scheduled, screens,
     tray::Tray,
     viewer,
 };
@@ -23,7 +26,9 @@ use crate::{
     desktop::{self, System},
     lining,
     live::Live,
+    place,
     session::{Received, Screen, Stage},
+    updates::{State, Updates},
     words,
 };
 
@@ -55,6 +60,9 @@ struct Inside {
     /// Donnée une fois la fenêtre faite.
     tray: OnceCell<Rc<Tray>>,
     leaving: Cell<bool>,
+    updates: Rc<Updates>,
+    /// Ce qui s'ouvre une fois l'app fermée.
+    next: Rc<RefCell<Next>>,
     flap: Envelope,
     side: adw::Bin,
     middle: adw::Bin,
@@ -62,6 +70,7 @@ struct Inside {
     banners: gtk::ScrolledWindow,
     unsaved: Banner,
     doubt: Banner,
+    newer: Banner,
     /// La liste reste à côté de ce qui est ouvert.
     beside: Live<bool>,
     /// Les écrans ouverts, même recouverts : en revenant, on retrouve ce qu'on y a écrit.
@@ -78,6 +87,8 @@ impl Shell {
         session: &Shared,
         alerts: &Rc<Alerts>,
         system: &Rc<System>,
+        updates: &Rc<Updates>,
+        next: Rc<RefCell<Next>>,
     ) -> Self {
         let window = adw::ApplicationWindow::builder()
             .application(app)
@@ -102,7 +113,9 @@ impl Shell {
         });
         let (unsaved, doubt) = (Banner::new(None), Banner::new(Some(renew)));
         let stack = column(0);
-        for one in [&notice, &unsaved, &doubt] {
+        let taking = updates.clone();
+        let newer = Banner::new(Some(button("", "link", move || taking.take())));
+        for one in [&notice, &unsaved, &doubt, &newer] {
             stack.append(&one.widget);
         }
         // En grandes lettres, les bandeaux ne doivent pas prendre tout l'écran.
@@ -141,6 +154,8 @@ impl Shell {
             alerts: alerts.clone(),
             tray: OnceCell::new(),
             leaving: Cell::default(),
+            updates: updates.clone(),
+            next,
             flap,
             side,
             middle,
@@ -148,6 +163,7 @@ impl Shell {
             banners,
             unsaved,
             doubt,
+            newer,
             beside: Live::default(),
             open: RefCell::default(),
             shown: RefCell::default(),
@@ -156,12 +172,18 @@ impl Shell {
         });
         shell.follow();
         shell.stay_beside(app, system);
+        shell.stay_new(app);
         shell.settle();
         Self(shell)
     }
 
     pub fn present(&self, token: Option<&str>) {
         self.0.present(token);
+    }
+
+    /// Demande s'il faut vraiment enlever l'app.
+    pub fn uninstall(&self) {
+        self.0.uninstall();
     }
 }
 
@@ -171,6 +193,9 @@ impl Inside {
         // Relancée pendant qu'elle finissait de se fermer, elle reste.
         self.turn.set(self.turn.get() + 1);
         self.leaving.set(false);
+        if self.next.take().is_some() {
+            self.updates.stayed();
+        }
         if let Some(token) = token {
             self.window.set_startup_id(token);
         }
@@ -224,6 +249,59 @@ impl Inside {
         self.alerts.state.watch(self, |shell, _| shell.stay());
         self.session.stage.watch(self, |shell, _| shell.stay());
         self.stay();
+    }
+
+    /// L'app installée se met à jour, et peut s'en aller.
+    fn stay_new(self: &Rc<Self>, app: &adw::Application) {
+        if self.updates.place().is_none() {
+            return;
+        }
+        let shell = Rc::downgrade(self);
+        self.updates.on_ready(move |program| {
+            if let Some(shell) = shell.upgrade() {
+                // Cachée pendant ce temps, elle le reste.
+                let with = (!shell.window.is_visible()).then_some(place::HIDDEN);
+                shell.next.replace(Some((program, with)));
+                shell.quit();
+            }
+        });
+        self.updates.state.watch(self, |shell, _| shell.later());
+        self.session.updating.watch(self, |shell, _| shell.later());
+        parts::minutely(&self.updates, |updates| updates.look());
+
+        let uninstall = gio::SimpleAction::new("desinstaller", None);
+        let shell = Rc::downgrade(self);
+        uninstall.connect_activate(move |_, _| {
+            if let Some(shell) = shell.upgrade() {
+                shell.uninstall();
+            }
+        });
+        app.add_action(&uninstall);
+    }
+
+    fn uninstall(self: &Rc<Self>) {
+        let Some(place) = self.updates.place().cloned() else { return };
+        let question = Question::new(&self.session, words::UNINSTALL_TITLE);
+        question.inside.append(&text(words::UNINSTALL_TEXT, ""));
+        let erase = gtk::CheckButton::builder().child(&text(words::UNINSTALL_ERASE, "")).build();
+        erase.update_property(&[gtk::accessible::Property::Label(words::UNINSTALL_ERASE)]);
+        question.inside.append(&spaced(erase.clone(), 16, 4));
+        question.inside.append(&text(words::UNINSTALL_ERASE_HINT, "soft"));
+        let no = question.leaves(words::CANCEL, "primary");
+        let shell = self.clone();
+        question.answer(Answer::new(words::UNINSTALL_ACTION, "danger", move || {
+            let (shell, place, erases) = (shell.clone(), place.clone(), erase.is_active());
+            async move {
+                shell.alerts.forget()?;
+                place.remove().map_err(|_| "storage")?;
+                if erases {
+                    shell.session.erase().await?;
+                }
+                shell.quit();
+                Ok(())
+            }
+        }));
+        question.present(&self.window, &no);
     }
 
     /// Jamais ouverte pour rien : cachée sans personne à prévenir, elle se montre.
@@ -429,7 +507,8 @@ impl Inside {
         let calm = first.is_none() && matches!(screen, Screen::Conversations | Screen::Account);
         let doubt = calm && account.as_ref().is_some_and(|one| one.recovery_in_doubt);
         self.doubt.show(doubt.then_some(words::RECOVERY_IN_DOUBT));
-        self.banners.set_visible(session.notice.get().is_some() || unsaved || doubt);
+        let is_told = self.tell_newer(&screen, first.is_none());
+        self.banners.set_visible(session.notice.get().is_some() || unsaved || doubt || is_told);
 
         if self.shown.replace(Some(main.clone())).as_ref() != Some(&main)
             && let Some((_, enter)) = main_shown.or(list_shown)
@@ -488,6 +567,26 @@ impl Inside {
             (Screen::Invited, Some(Received::Open { from, .. })) => Some(from.id),
             _ => self.session.account.get().map(|account| account.id),
         }
+    }
+
+    /// Proposée là où l'on ne fait rien d'autre. En route, elle se voit partout : l'app va se
+    /// fermer.
+    fn tell_newer(&self, screen: &Screen, is_ready: bool) -> bool {
+        let is_calm = matches!(screen, Screen::Welcome | Screen::Conversations | Screen::Account);
+        let (told, link) = match self.updates.state.get() {
+            State::Fetching => (Some(words::UPDATE_FETCHING), None),
+            State::Installing => (Some(words::UPDATE_INSTALLING), None),
+            State::Offered(error) if is_calm && is_ready => match error {
+                None => (Some(words::UPDATE_OFFER), Some(words::UPDATE_TAKE)),
+                Some(code) => (Some(words::update_failed(&code)), Some(words::RETRY)),
+            },
+            _ => (None, None),
+        };
+        self.newer.show(told);
+        self.newer.link(link);
+        let is_fetching = self.updates.state.get() == State::Fetching;
+        self.newer.progress(is_fetching.then(|| self.session.updating.get()));
+        told.is_some()
     }
 
     fn tall(&self, page: &Page, beside: bool) -> i32 {

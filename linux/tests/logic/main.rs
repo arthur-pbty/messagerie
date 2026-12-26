@@ -15,6 +15,7 @@ mod moments;
 mod notices;
 #[path = "../pictures/mod.rs"]
 mod pictures;
+mod place;
 mod privacy;
 mod rows;
 mod session;

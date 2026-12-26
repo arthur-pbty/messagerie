@@ -3,6 +3,7 @@
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
+    fs,
     path::PathBuf,
     rc::{Rc, Weak},
     sync::Arc,
@@ -118,6 +119,9 @@ impl Ear for Discussion {
     }
 }
 
+/// Le nom que donne le moteur au téléchargement de la nouvelle version.
+const UPDATE: &str = "mise-a-jour";
+
 pub struct Session {
     dir: PathBuf,
     server: String,
@@ -156,6 +160,8 @@ pub struct Session {
     pub sending: Live<Rc<Vec<Outgoing>>>,
     /// De 0 à 1, par fichier en route.
     progress: RefCell<HashMap<String, f32>>,
+    /// Où en est le téléchargement de la nouvelle version, de 0 à 1.
+    pub updating: Live<f32>,
     /// Les fichiers des discussions ouvertes, par message. Avant d'être envoyé, un message
     /// en a un autre.
     shelves: RefCell<HashMap<(String, bool), Rc<Shelved>>>,
@@ -226,6 +232,7 @@ impl Session {
             preparing: Semaphore::new(2),
             sending: Live::default(),
             progress: RefCell::default(),
+            updating: Live::default(),
             shelves: RefCell::default(),
             ears: RefCell::default(),
             signs: RefCell::default(),
@@ -329,6 +336,16 @@ impl Session {
         self.engine.take();
     }
 
+    /// Efface tout ce que cet ordinateur garde. L'app se ferme ensuite.
+    pub async fn erase(&self) -> Result<(), String> {
+        self.close();
+        let gone = async {
+            self.vault.forget().await?;
+            fs::remove_dir_all(&self.dir)
+        };
+        gone.await.map_err(|_| "storage".to_owned())
+    }
+
     pub fn set_active(&self, active: bool) {
         self.active.set(active);
         if let Some(engine) = &*self.engine.borrow() {
@@ -375,6 +392,10 @@ impl Session {
     }
 
     fn advanced(&self, file: &str, done: f32) {
+        if file == UPDATE {
+            self.updating.set(done);
+            return;
+        }
         if done < 1. {
             self.progress.borrow_mut().insert(file.to_owned(), done);
         } else {

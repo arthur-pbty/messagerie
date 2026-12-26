@@ -3,10 +3,10 @@
 use std::{
     cell::{Cell, OnceCell, RefCell},
     collections::HashMap,
-    env, fs,
     io::{self, ErrorKind},
-    path::{Path, PathBuf},
+    path::PathBuf,
     rc::Rc,
+    sync::Arc,
     thread,
 };
 
@@ -23,11 +23,9 @@ use crate::{
     alerts,
     live::Live,
     notices::{Board, Manner, Notice},
+    place::Place,
     words,
 };
-
-/// L'app s'ouvre sans se montrer.
-pub const HIDDEN: &str = "--discret";
 
 const SERVICE: &str = "org.freedesktop.Notifications";
 const PLACE: &str = "/org/freedesktop/Notifications";
@@ -52,8 +50,8 @@ type Touched = Box<dyn Fn(&str, Option<String>)>;
 pub struct System {
     /// Le nom de l'app, pour le bureau.
     id: &'static str,
-    /// Relevé au départ : une mise à jour peut remplacer ce fichier.
     program: Option<PathBuf>,
+    place: Arc<Place>,
     /// Il y a un service pour montrer les notifications.
     pub is_there: Live<bool>,
     /// Le bureau sait le lancer quand il en faut un.
@@ -67,11 +65,13 @@ pub struct System {
 }
 
 impl System {
-    pub fn new(id: &'static str) -> Rc<Self> {
+    /// `program` : ce qui a lancé l'app.
+    pub fn new(id: &'static str, program: Option<PathBuf>, place: Arc<Place>) -> Rc<Self> {
         let (orders, asked) = async_channel::unbounded();
         let system = Rc::new(Self {
             id,
-            program: env::current_exe().ok(),
+            program,
+            place,
             is_there: Live::default(),
             can_start: Cell::default(),
             orders,
@@ -272,26 +272,8 @@ impl alerts::Desktop for System {
     }
 
     fn open_with_session(&self, on: bool) -> io::Result<()> {
-        let folder = glib::user_config_dir().join("autostart");
-        let file = folder.join(format!("{}.desktop", self.id));
-        if !on {
-            return match fs::remove_file(file) {
-                Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
-                _ => Ok(()),
-            };
-        }
         let program = self.program.as_deref().ok_or(ErrorKind::NotFound)?;
-        let entry = format!(
-            "[Desktop Entry]\nType=Application\nName={}\nIcon={}\nExec={}\nTerminal=false\n",
-            words::APP_NAME,
-            self.id,
-            command(program, HIDDEN)?,
-        );
-        fs::create_dir_all(&folder)?;
-        // D'un coup : la session peut s'ouvrir au milieu.
-        let partial = folder.join(format!(".{}.partiel", self.id));
-        fs::write(&partial, entry)?;
-        fs::rename(partial, file)
+        self.place.open_with_session(program, on)
     }
 }
 
@@ -308,23 +290,4 @@ pub fn ending() -> async_channel::Receiver<()> {
         })
     });
     asked
-}
-
-/// Une ligne `Exec`, où certains signes ont un autre sens.
-pub fn command(program: &Path, argument: &str) -> io::Result<String> {
-    let program = program.to_str().ok_or(ErrorKind::InvalidData)?;
-    if program.contains(char::is_control) {
-        return Err(ErrorKind::InvalidData.into());
-    }
-    let mut line = String::from("\"");
-    for one in program.chars() {
-        match one {
-            // Une fois pour la ligne, une fois pour le fichier.
-            '\\' => line.push_str("\\\\\\\\"),
-            '"' | '`' | '$' => line.extend(["\\\\", one.encode_utf8(&mut [0; 4])]),
-            '%' => line.push_str("%%"),
-            _ => line.push(one),
-        }
-    }
-    Ok(format!("{line}\" {argument}"))
 }

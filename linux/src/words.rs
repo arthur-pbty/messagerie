@@ -56,6 +56,44 @@ pub const LOGIN_TITLE: &str = "Se connecter";
 pub const LOGIN_ID_HINT: &str = "8 caractères, comme K7Q4-9MTX.";
 pub const LOGIN_SUBMIT: &str = "Se connecter";
 pub const LOGIN_BUSY: &str = "Connexion…";
+pub const INSTALL_TITLE: &str = "Installer Messagerie";
+pub const INSTALL_TEXT: &str =
+    "Elle ira dans le menu de tes applications. Aucun mot de passe ne te sera demandé.";
+pub const INSTALL: &str = "Installer";
+pub const INSTALL_NEWER_TITLE: &str = "Mettre à jour Messagerie";
+pub const INSTALL_NEWER_TEXT: &str = "Cette version remplace la tienne. Tes messages restent.";
+pub const INSTALL_NEWER: &str = "Mettre à jour";
+pub const INSTALL_BUSY: &str = "Installation…";
+pub const INSTALL_WITHOUT: &str = "Ouvrir sans installer";
+pub const INSTALL_FAILED: &str =
+    "L'app n'a pas pu s'installer. Vérifie qu'il reste de la place sur ton disque, puis réessaie.";
+
+pub const UPDATE_OFFER: &str = "Une nouvelle version de l'app est prête.";
+pub const UPDATE_TAKE: &str = "Mettre à jour";
+pub const UPDATE_FETCHING: &str = "Téléchargement de la nouvelle version…";
+pub const UPDATE_INSTALLING: &str = "L'app va se fermer, puis se rouvrir.";
+
+pub fn update_failed(code: &str) -> &'static str {
+    match code {
+        "invalid_file" => "La nouvelle version est arrivée abîmée. Réessaie dans quelques minutes.",
+        "system" => {
+            "La nouvelle version ne démarre pas sur cet ordinateur. Mets ton système à jour, puis réessaie."
+        }
+        _ => error(code, Asked::Other),
+    }
+}
+
+pub const UNINSTALL: &str = "Désinstaller l'app";
+pub const UNINSTALL_TITLE: &str = "Désinstaller Messagerie\u{A0}?";
+pub const UNINSTALL_TEXT: &str =
+    "Tes messages restent sur cet ordinateur, au cas où tu la réinstalles.";
+pub const UNINSTALL_ERASE: &str = "Effacer aussi mes messages de cet ordinateur";
+pub const UNINSTALL_ERASE_HINT: &str =
+    "Pour revenir, il te faudra alors ton ID et ton mot de passe.";
+pub const UNINSTALL_ACTION: &str = "Désinstaller";
+/// Sous le nom de l'app, dans le menu du bureau.
+pub const APP_ABOUT: &str = "Discuter et s'appeler entre amis et en famille";
+
 pub const ARRIVAL_OPEN: &str = "Me connecter avec un QR code";
 pub const ARRIVAL_TITLE: &str = "Connexion par QR code";
 pub const ARRIVAL_FIRST: &str = "1. Ouvre Messagerie sur ton téléphone Android.";

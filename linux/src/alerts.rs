@@ -104,6 +104,14 @@ impl Alerts {
         self.keep(Some(false))
     }
 
+    /// L'app s'en va de cet ordinateur : si elle revient, elle redemandera.
+    pub fn forget(&self) -> Result<(), String> {
+        match self.answer.get() {
+            None => Ok(()),
+            Some(_) => self.keep(None),
+        }
+    }
+
     /// Le bureau a pu changer.
     pub fn refresh(&self) {
         let state = if self.session.account.get().is_none() || !self.desktop.allows() {

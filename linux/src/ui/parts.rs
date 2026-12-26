@@ -209,6 +209,8 @@ pub fn arrow(session: &Shared) -> gtk::Button {
 pub struct Banner {
     pub widget: gtk::Box,
     said: gtk::Label,
+    link: Option<gtk::Button>,
+    bar: gtk::ProgressBar,
 }
 
 impl Banner {
@@ -218,15 +220,31 @@ impl Banner {
         widget.set_visible(false);
         let said = text("", "strong");
         widget.append(&said);
-        if let Some(link) = link {
-            widget.append(&link);
+        let bar = gtk::ProgressBar::builder().margin_top(10).visible(false).build();
+        widget.append(&bar);
+        if let Some(link) = &link {
+            widget.append(link);
         }
-        Self { widget, said }
+        Self { widget, said, link, bar }
     }
 
     pub fn show(&self, told: Option<&str>) {
         self.widget.set_visible(told.is_some());
         say(&self.said, told.unwrap_or_default());
+    }
+
+    /// Ce que dit son lien. `None` : il n'y a rien à faire.
+    pub fn link(&self, name: Option<&str>) {
+        if let Some(link) = &self.link {
+            link.set_visible(name.is_some());
+            link.set_label(name.unwrap_or_default());
+        }
+    }
+
+    /// Où en est ce qui se télécharge.
+    pub fn progress(&self, done: Option<f32>) {
+        self.bar.set_visible(done.is_some());
+        self.bar.set_fraction(done.unwrap_or_default().into());
     }
 }
 

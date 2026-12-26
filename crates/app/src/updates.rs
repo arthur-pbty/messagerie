@@ -1,4 +1,4 @@
-//! La mise à jour de l'app Windows, qui ne vient d'aucun magasin.
+//! La mise à jour des apps Windows et Linux, qui ne viennent d'aucun magasin.
 //!
 //! Le site l'annonce, et l'annonce est signée par la clé d'Arthur, qui n'est pas sur le
 //! serveur : quelqu'un qui le piraterait ne pourrait pas remplacer l'app.
@@ -23,8 +23,14 @@ use crate::{
     http::{Http, LONGEST_REQUEST},
 };
 
-/// La même clé signe aussi l'app Android : ce qui est signé dit pour quoi.
-const TITLE: &str = "Messagerie pour Windows";
+/// La même clé signe toutes les apps : ce qui est signé dit pour laquelle.
+const TITLE: &str =
+    if cfg!(windows) { "Messagerie pour Windows" } else { "Messagerie pour Linux" };
+const ANNOUNCE: &str =
+    if cfg!(windows) { "/windows/annonce.txt" } else { "/linux/annonce.txt" };
+/// Sous Windows, l'installateur. Sous Linux, le programme lui-même.
+const APP: &str =
+    if cfg!(windows) { "/windows/Messagerie-installer.exe" } else { "/linux/messagerie" };
 
 /// Le nom de son téléchargement pour `Listener::progress`.
 const FILE: &str = "mise-a-jour";
@@ -46,7 +52,7 @@ impl Update {
 
 impl Update {
     /// La signature, puis ce qui est signé : le titre, la version, la taille et l'empreinte
-    /// de l'installateur, un par ligne.
+    /// du fichier, un par ligne.
     fn read(announced: &[u8], key: &[u8]) -> Option<Self> {
         let (signature, signed) = str::from_utf8(announced).ok()?.split_once('\n')?;
         let signature = BASE64_STANDARD.decode(signature).ok()?;
@@ -65,7 +71,7 @@ impl Engine {
     /// d'Arthur ; ce qu'une autre a signé ne compte pas.
     pub async fn update(&self, installed: u32, key: Vec<u8>) -> Option<Arc<Update>> {
         let http = self.0.aside(LONGEST_REQUEST);
-        let path = "/windows/annonce.txt".to_owned();
+        let path = ANNOUNCE.to_owned();
         let asked =
             Request { method: Method::Get, path, token: None, body: Vec::new(), binary: false };
         let work = async move { http.send(asked).await.map_err(|_| Error::Network) };
@@ -74,7 +80,7 @@ impl Engine {
         (update.version > installed).then(|| Arc::new(update))
     }
 
-    /// Télécharge l'installateur. `to` n'existe qu'une fois entier et vérifié. L'avancée se
+    /// Télécharge le fichier annoncé. `to` n'existe qu'une fois entier et vérifié. L'avancée se
     /// dit à l'écran sous le nom « mise-a-jour ».
     pub async fn fetch_update(&self, update: Arc<Update>, to: String) -> Result<(), Failure> {
         let (http, listener) = (self.0.aside(LONGEST_REQUEST), self.0.listener.clone());
@@ -92,7 +98,7 @@ async fn fetch(http: &Http, update: &Update, to: &Path, told: impl Fn(f32)) -> R
     let (mut print, mut left) = (Context::new(&SHA256), update.size);
     let mut percent = 0;
     told(0.0);
-    http.stream("/windows/Messagerie-installer.exe", |part| {
+    http.stream(APP, |part| {
         left = left.checked_sub(part.len() as u64).ok_or(Error::InvalidFile)?;
         print.update(part);
         file.write_all(part).map_err(|_| Error::Storage)?;

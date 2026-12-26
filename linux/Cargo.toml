@@ -33,6 +33,7 @@ gif = "0.14"
 moxcms = "0.8"
 
 [dev-dependencies]
+aws-lc-rs.workspace = true
 axum.workspace = true
 messagerie-server = { path = "../crates/server" }
 serde_json.workspace = true

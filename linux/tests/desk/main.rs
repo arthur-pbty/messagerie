@@ -9,6 +9,7 @@ mod comfort;
 mod desk;
 mod files;
 mod friends;
+mod install;
 mod messages;
 mod opening;
 #[path = "../pictures/mod.rs"]

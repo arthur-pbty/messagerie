@@ -3,7 +3,7 @@
 use std::{rc::Rc, time::Duration};
 
 use adw::prelude::*;
-use gtk::{gdk, glib};
+use gtk::{gdk, gio, glib};
 
 use super::{
     alerts::setting,
@@ -193,6 +193,12 @@ pub fn account(session: &Shared, alerts: &Rc<Alerts>) -> Option<View> {
     let going = session.clone();
     let delete = move || going.go(Screen::DeleteAccount);
     leaving.append(&button(words::ACCOUNT_DELETE, "danger", delete));
+    let app = gio::Application::default();
+    if app.is_some_and(|app| app.lookup_action("desinstaller").is_some()) {
+        let uninstall = button(words::UNINSTALL, "link", || {});
+        uninstall.set_action_name(Some("app.desinstaller"));
+        leaving.append(&uninstall);
+    }
     page.append(&leaving);
     Some(sheet.reads().keeping(settings))
 }

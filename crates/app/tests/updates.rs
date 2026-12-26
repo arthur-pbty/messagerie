@@ -1,4 +1,4 @@
-//! La mise à jour de l'app Windows, annoncée par le site et signée par Arthur.
+//! La mise à jour des apps Windows et Linux, annoncée par le site et signée par Arthur.
 #![allow(clippy::unwrap_used, reason = "un essai qui échoue ici doit le dire")]
 
 mod support;
@@ -19,8 +19,11 @@ use tokio::{
     net::TcpListener,
 };
 
-const ANNOUNCE: &str = "windows/annonce.txt";
-const APP: &str = "windows/Messagerie-installer.exe";
+const ANNOUNCE: &str = if cfg!(windows) { "windows/annonce.txt" } else { "linux/annonce.txt" };
+const APP: &str =
+    if cfg!(windows) { "windows/Messagerie-installer.exe" } else { "linux/messagerie" };
+/// Celle-ci, et une autre.
+const SYSTEMS: [&str; 2] = if cfg!(windows) { ["Windows", "Linux"] } else { ["Linux", "Windows"] };
 
 struct Key(KeyPair);
 
@@ -49,7 +52,7 @@ impl Key {
 fn told(version: &str, app: &[u8]) -> String {
     let print: String =
         digest(&SHA256, app).as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("Messagerie pour Windows\n{version}\n{}\n{print}\n", app.len())
+    format!("Messagerie pour {}\n{version}\n{}\n{print}\n", SYSTEMS[0], app.len())
 }
 
 fn code(result: Result<(), Failure>) -> String {
@@ -111,7 +114,7 @@ async fn only_what_arthur_signed_and_newer_counts() {
         ("un texte changé", format!("{signature}\n{}", text.replace("131", "132"))),
         ("sans signature", format!("\n{text}")),
         ("une signature abîmée", format!("AAAA{signature}\n{text}")),
-        ("signé, mais pour autre chose", key.sign(&told("131", app).replace("Windows", "Android"))),
+        ("signé, mais pour un autre système", key.sign(&told("131", app).replace(SYSTEMS[0], SYSTEMS[1]))),
         ("signé, mais avec une suite", key.sign(&format!("{}suite\n", told("131", app)))),
         ("la page d'accueil", "<!doctype html>".into()),
         ("rien", String::new()),
@@ -162,7 +165,7 @@ async fn an_interrupted_download_says_so() {
                 let mut request = vec![0; 4096];
                 let read = asked.read(&mut request).await.unwrap();
                 let wanted = String::from_utf8_lossy(&request[..read]).into_owned();
-                let (length, body) = if wanted.starts_with("GET /windows/annonce.txt") {
+                let (length, body) = if wanted.starts_with(&format!("GET /{ANNOUNCE}")) {
                     (announced.len(), announced.into_bytes())
                 } else {
                     // Il en promet mille, et s'arrête.

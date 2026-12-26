@@ -22,7 +22,7 @@ pub struct Desk {
     screen: Child,
     orders: Option<ChildStdin>,
     answers: BufReader<ChildStdout>,
-    settings: Vec<String>,
+    pub settings: Vec<String>,
     /// Ce que l'app garde.
     pub dir: TempDir,
 }
@@ -372,6 +372,15 @@ impl Desk {
         assert_eq!(self.ask("relaunch", &command), 0);
     }
 
+    /// Lance un autre programme que l'app d'essai, avec ses mots à lui.
+    pub fn run(&mut self, program: &Path, with: &[&str]) {
+        let mut command = self.command();
+        command.pop();
+        command.push(program.to_str().unwrap().to_owned());
+        command.extend(with.iter().map(ToString::to_string));
+        self.ask("launch", &command);
+    }
+
     /// Comme à l'ouverture de la session.
     pub fn open_hidden(&mut self) {
         let mut command = self.command();
@@ -424,7 +433,6 @@ impl Desk {
         self.ask("windows", &[""; 0]).as_u64().unwrap()
     }
 
-    /// Une image à regarder, dans `target/desk`.
     /// Le QR code à l'écran, comme le voit la caméra d'un téléphone.
     pub fn scan(&mut self) -> String {
         self.picture("scan");
@@ -434,6 +442,7 @@ impl Desk {
         messagerie_app::scan(seen.into_raw(), width, height, width).unwrap()
     }
 
+    /// Une image à regarder, dans `target/tmp/desk`.
     pub fn picture(&mut self, name: &str) {
         let all = Path::new(env!("CARGO_TARGET_TMPDIR")).join("desk");
         fs::create_dir_all(&all).unwrap();
