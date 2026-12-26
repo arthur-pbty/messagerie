@@ -135,6 +135,8 @@ pub struct Session {
     drafts: RefCell<HashMap<String, Rc<Writing>>>,
     /// Ceux que le moteur n'a pas encore gardés.
     unsaved: RefCell<HashSet<String>>,
+    /// Leur enregistrement est déjà prévu.
+    planned: Cell<bool>,
     /// Un enregistrement à la fois : le dernier doit gagner.
     drafting: Mutex<()>,
     /// Tenu par ce que la fermeture ne doit pas couper.
@@ -191,6 +193,7 @@ impl Session {
             screens: Live::new(vec![Screen::Welcome]),
             drafts: RefCell::default(),
             unsaved: RefCell::default(),
+            planned: Cell::default(),
             drafting: Mutex::default(),
             saving: Arc::default(),
             ears: RefCell::default(),
@@ -420,6 +423,13 @@ impl Session {
         self.screens.set(screens);
     }
 
+    /// Ferme cet écran, s'il est encore devant : la personne est peut-être déjà revenue.
+    pub fn leave(&self, screen: &Screen) {
+        if self.screens.get().last() == Some(screen) {
+            self.back();
+        }
+    }
+
     /// Une seule discussion à la fois : la précédente laisse sa place d'un coup.
     pub fn open_conversation(&self, id: &str) {
         self.notice.set(None);
@@ -436,12 +446,12 @@ impl Session {
         let writing = Rc::new(Writing { text: Live::new(text) });
         let of = id.to_owned();
         writing.text.watch(self, move |session, _| {
-            let mut unsaved = session.unsaved.borrow_mut();
-            // Sinon, l'enregistrement déjà prévu le prendra.
-            if unsaved.insert(of.clone()) && unsaved.len() == 1 {
+            session.unsaved.borrow_mut().insert(of.clone());
+            if !session.planned.replace(true) {
                 let session = session.clone();
                 glib::spawn_future_local(async move {
                     glib::timeout_future(DRAFT_KEPT_AFTER).await;
+                    session.planned.set(false);
                     session.keep_drafts().await;
                 });
             }
@@ -456,8 +466,12 @@ impl Session {
             let writing = self.drafts.borrow().get(&id).cloned();
             if let Some(writing) = writing {
                 let text = writing.text.get();
-                // Le disque est peut-être plein : le texte reste à l'écran.
-                let _ = self.attempt(async |engine| engine.keep_draft(id, text).await).await;
+                let of = id.clone();
+                let kept = self.attempt(async |engine| engine.keep_draft(of, text).await).await;
+                // Le disque est peut-être plein : à refaire à la prochaine frappe, ou en fermant.
+                if kept.is_err() {
+                    self.unsaved.borrow_mut().insert(id);
+                }
             }
         }
     }

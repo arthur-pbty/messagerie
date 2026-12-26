@@ -54,8 +54,13 @@ impl Vault {
     /// Rend la clé, ou en fait une s'il n'y a rien à perdre. Une clé introuvable alors que des
     /// données existent, c'est peut-être passager : en faire une autre perdrait tout.
     pub async fn key(&self) -> Result<Key, Refusal> {
-        if !self.dir.join(DATA).exists() {
-            return self.renew().await.map_err(|_| Refusal::Closed);
+        let is_empty = match fs::symlink_metadata(self.dir.join(DATA)) {
+            Ok(_) => false,
+            Err(error) if error.kind() == ErrorKind::NotFound => true,
+            Err(_) => return Err(Refusal::Closed),
+        };
+        if is_empty {
+            return self.begin().await;
         }
         let kept = match self.in_file() {
             Ok(None) => self.in_keyring().await,
@@ -65,7 +70,22 @@ impl Vault {
         match kept {
             Ok(Some(key)) if self.opens(&key) => Ok(key),
             Ok(_) => Err(Refusal::Unreadable),
-            Err(Shut) => Err(Refusal::Closed),
+            Err(_) => Err(Refusal::Closed),
+        }
+    }
+
+    /// Aucune donnée ici. Leur disque n'est peut-être pas branché : une clé déjà dans le
+    /// trousseau est peut-être la leur, et resservira.
+    async fn begin(&self) -> Result<Key, Refusal> {
+        match self.in_keyring().await {
+            Ok(Some(key)) if key.len() == KEY_LENGTH => {
+                self.prepare(&key).map_err(|_| Refusal::Closed)?;
+                Ok(key)
+            }
+            Ok(_) => self.renew(true).await.map_err(|_| Refusal::Closed),
+            Err(Shut::Closed) => Err(Refusal::Closed),
+            // Muet : on n'y range rien, pour ne rien y remplacer.
+            Err(Shut::Silent) => self.renew(false).await.map_err(|_| Refusal::Closed),
         }
     }
 
@@ -89,7 +109,7 @@ impl Vault {
         match fs::read(self.dir.join(KEY)) {
             Ok(key) => Ok(Some(key.into())),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(_) => Err(Shut),
+            Err(_) => Err(Shut::Silent),
         }
     }
 
@@ -108,16 +128,21 @@ impl Vault {
         }
         let all = password_search_future(Some(&schema), attributes(name), SearchFlags::ALL);
         // La personne n'a pas voulu l'ouvrir.
-        if all.await?.is_empty() { Ok(None) } else { Err(Shut) }
+        if all.await?.is_empty() { Ok(None) } else { Err(Shut::Closed) }
     }
 
-    async fn renew(&self) -> io::Result<Key> {
+    /// Le dossier prêt pour des données chiffrées avec cette clé.
+    fn prepare(&self, key: &Key) -> io::Result<()> {
+        DirBuilder::new().recursive(true).mode(0o700).create(&self.dir)?;
+        self.write(PRINT, &Sha256::digest(key))?;
+        absent_or(fs::remove_file(self.dir.join(KEY)))
+    }
+
+    async fn renew(&self, entrusted: bool) -> io::Result<Key> {
         let mut key = Zeroizing::new(vec![0; KEY_LENGTH]);
         OsRng.fill_bytes(&mut key);
-        DirBuilder::new().recursive(true).mode(0o700).create(&self.dir)?;
-        self.write(PRINT, &Sha256::digest(&key))?;
-        absent_or(fs::remove_file(self.dir.join(KEY)))?;
-        if !self.entrust(&key).await {
+        self.prepare(&key)?;
+        if !(entrusted && self.entrust(&key).await) {
             self.write(KEY, &key)?;
         }
         Ok(key)
@@ -145,12 +170,16 @@ impl Vault {
     }
 }
 
-/// Le trousseau ne répond pas ou reste fermé, ou le disque ne se laisse pas lire.
-struct Shut;
+enum Shut {
+    /// La clé est là, dans un trousseau que la personne n'a pas ouvert.
+    Closed,
+    /// Le trousseau ne répond pas, ou le disque ne se laisse pas lire.
+    Silent,
+}
 
 impl From<glib::Error> for Shut {
     fn from(_: glib::Error) -> Self {
-        Self
+        Self::Silent
     }
 }
 

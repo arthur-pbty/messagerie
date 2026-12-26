@@ -86,7 +86,7 @@ pub fn recover(session: &Shared) -> View {
             let [id, code, password] = texts.try_into().unwrap_or_default();
             if form.submit(async |engine| engine.recover(id, code, password).await).await {
                 if is_connected {
-                    session.back();
+                    session.leave(&Screen::Recover);
                 }
                 session.notice.set(Some(words::RECOVER_DONE.to_owned()));
             }
@@ -103,9 +103,9 @@ pub fn save_code(session: &Shared, code: &str) -> View {
     page.append(&marked(&id));
     page.append(&spaced(text(words::ID_USE, "soft"), 8, 0));
     page.append(&spaced(text(words::YOUR_CODE, "strong"), 24, 8));
-    let parts = gtk::Grid::builder().column_spacing(10).row_spacing(6).build();
-    for (at, part) in (0..).zip(code.split('-')) {
-        parts.attach(&marked(part), at % 3, at / 3, 1, 1);
+    let parts = adw::WrapBox::builder().child_spacing(10).line_spacing(6).build();
+    for part in code.split('-') {
+        parts.append(&marked(part));
     }
     page.append(&parts);
     page.append(&spaced(text(words::CODE_USE, "soft"), 8, 0));
@@ -275,7 +275,7 @@ pub fn renew_code(session: &Shared) -> View {
         let session = after.clone();
         async move {
             if form.submit(async |engine| engine.renew_recovery_code(password).await).await {
-                session.back();
+                session.leave(&Screen::RenewCode);
             }
         }
     })

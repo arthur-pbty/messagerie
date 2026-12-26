@@ -12,6 +12,14 @@ use crate::computer::on_screen;
 /// Le nom de la clé dans le trousseau d'essai.
 const NAME: &str = "fr.arthurp.messagerie.essais";
 
+/// Présent seulement dans un bureau à part.
+const APART: &str = "MESSAGERIE_APART";
+
+/// Lancés à la main, ces essais toucheraient au trousseau de la personne.
+fn only_apart() {
+    assert!(std::env::var_os(APART).is_some(), "à lancer par l'essai du même nom");
+}
+
 fn without_keyring(dir: &TempDir) -> Vault {
     Vault::new(dir.path().to_owned(), None)
 }
@@ -78,6 +86,7 @@ fn apart(test: &str, keyring: &str) {
         .arg(std::env::current_exe().unwrap())
         .env_clear()
         .env("PATH", "/usr/bin")
+        .env(APART, "oui")
         .env("HOME", home.path())
         .env("XDG_RUNTIME_DIR", &run)
         // Aucun trousseau ne se lance tout seul.
@@ -101,14 +110,16 @@ fn the_keyring_keeps_the_key() {
 #[test]
 #[ignore = "lancé par `the_keyring_keeps_the_key`, avec un trousseau à part"]
 fn in_the_keyring() {
+    only_apart();
     on_screen(async {
         let dir = TempDir::new().unwrap();
         let vault = || Vault::new(dir.path().to_owned(), Some(NAME));
-        // Les données ont été effacées à la main : la clé restée là ne gêne pas la suite.
-        vault().key().await.unwrap();
-        fs::remove_file(dir.path().join("key-print")).unwrap();
         let key = vault().key().await.unwrap();
         assert_eq!(key.len(), 32);
+        // Le dossier manque, son disque n'est peut-être pas branché : la clé des vraies
+        // données reste la même.
+        let missing = TempDir::new().unwrap();
+        assert_eq!(Vault::new(missing.path().to_owned(), Some(NAME)).key().await.unwrap(), key);
         fill(&dir);
         assert_eq!(vault().key().await.unwrap(), key);
         for file in fs::read_dir(dir.path()).unwrap() {
@@ -123,6 +134,9 @@ fn in_the_keyring() {
         // Fermé, le trousseau n'a pas perdu la clé : ce n'est pas le moment de tout effacer.
         assert!(Command::new("secret-tool").arg("lock").status().unwrap().success());
         assert_eq!(vault().key().await, Err(Refusal::Closed));
+        let missing = TempDir::new().unwrap();
+        let elsewhere = Vault::new(missing.path().to_owned(), Some(NAME));
+        assert_eq!(elsewhere.key().await, Err(Refusal::Closed));
     });
 }
 
@@ -134,6 +148,7 @@ fn a_computer_without_a_keyring_still_works() {
 #[test]
 #[ignore = "lancé par `a_computer_without_a_keyring_still_works`, sans trousseau"]
 fn no_keyring() {
+    only_apart();
     on_screen(async {
         let dir = TempDir::new().unwrap();
         let vault = Vault::new(dir.path().to_owned(), Some(NAME));

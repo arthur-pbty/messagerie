@@ -343,3 +343,37 @@ fn one_discussion_at_a_time() {
         assert_eq!(session.screens.get(), [Screen::Conversations]);
     });
 }
+
+/// Revenue pendant l'attente, la personne ne doit pas reculer une deuxième fois.
+#[test]
+fn a_late_answer_closes_only_its_own_screen() {
+    on_screen(async {
+        let pc = World::new().computer();
+        pc.sign_up("Tom").await;
+        pc.session.go(Screen::Account);
+        pc.session.go(Screen::RenewCode);
+        pc.session.leave(&Screen::RenewCode);
+        assert_eq!(top(&pc.session), Screen::Account);
+        pc.session.leave(&Screen::RenewCode);
+        assert_eq!(top(&pc.session), Screen::Account);
+    });
+}
+
+#[test]
+fn a_draft_the_disk_refused_is_tried_again() {
+    on_screen(async {
+        let world = World::new();
+        let (mut lea, tom) = (world.computer(), world.computer());
+        let id = lea.befriend(&tom).await;
+        lea.session.close();
+        lea.session.draft(&id).text.set("Je finis demain".into());
+        pause(Duration::from_millis(1_300)).await;
+        // De la place à nouveau.
+        lea.session.open();
+        lea.ready().await;
+        lea.session.finish().await;
+        lea.restart();
+        lea.ready().await;
+        assert_eq!(lea.session.draft(&id).text.get(), "Je finis demain");
+    });
+}

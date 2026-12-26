@@ -13,7 +13,7 @@ if [ "${1:-}" != --inside ]; then
     env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TZ="${TZ:-Europe/Paris}" HOME="$home" \
         XDG_RUNTIME_DIR="$home/run" SIZE="$size" MESSAGERIE_SERVER="${MESSAGERIE_SERVER:-}" \
         GSK_RENDERER=cairo GDK_DEBUG=no-portals ADW_DISABLE_PORTAL=1 WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
-        dbus-run-session -- "$0" --inside "$@"
+        dbus-run-session -- sh -c 'DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS exec "$0" "$@"' "$0" --inside "$@"
     exit
 fi
 shift

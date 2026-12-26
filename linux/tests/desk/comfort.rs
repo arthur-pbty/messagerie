@@ -44,3 +44,33 @@ fn high_contrast() {
 fn huge_text() {
     visit("grand", &["LETTERS=2"], (400, 640));
 }
+
+/// En grandes lettres, une fenêtre moyenne est trop étroite pour la liste et la discussion.
+#[test]
+fn huge_text_needs_more_room() {
+    let mut talk = Talk::with("Paul", &["LETTERS=2"]);
+    talk.desk.see(words::BACK);
+    assert!(!talk.desk.has(words::ADD));
+}
+
+#[test]
+fn the_code_in_huge_text() {
+    let server = crate::SERVERS.block_on(crate::Server::start());
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut desk = crate::desk::Desk::set(dir, &server.url(), &["LETTERS=2"]);
+    desk.resize(400, 640);
+    desk.click(words::WELCOME_SIGN_UP);
+    desk.write(words::SIGN_UP_NAME, "Léa");
+    desk.write(words::PASSWORD, crate::support::PASSWORD);
+    desk.press("Return");
+    desk.see(words::SAVE_CODE_TITLE);
+    // La page s'ouvre en haut. Le clavier la fait suivre.
+    desk.press("Tab");
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    desk.press_back_tab();
+    desk.focused(words::SAVE_CODE_COPY);
+    desk.resize(400, 1500);
+    desk.picture("grand-noter");
+    let (code, wide) = desk.widest_of_five();
+    assert!(wide <= 400, "{code} va jusqu'à {wide}");
+}

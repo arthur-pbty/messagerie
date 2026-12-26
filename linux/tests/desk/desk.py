@@ -11,7 +11,7 @@ import time
 import gi
 
 gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi, GLib  # noqa: E402
+from gi.repository import Atspi, Gio, GLib  # noqa: E402
 
 LONGEST = 10
 app = None
@@ -242,6 +242,27 @@ def obey(order):
     elif act == "close":
         subprocess.run(["swaymsg", "[title=.*] kill"], check=True, stdout=sys.stderr)
         return app.wait(LONGEST)
+    elif act == "leave":
+        subprocess.run(["swaymsg", "[title=.*] kill"], check=True, stdout=sys.stderr)
+    elif act == "choose":
+        # La liste dit aussi le dernier message : c'est celui de la discussion qu'il faut.
+        found = [one for one in shown() if told(one) == given[0]]
+        assert any(Atspi.Text.add_selection(one, 0, int(given[1])) or
+                   Atspi.Text.set_selection(one, 0, 0, int(given[1])) for one in reversed(found))
+    elif act == "place":
+        return place(given[0])
+    elif act == "wake":
+        # Le vrai bus du système n'est pas là : celui du bureau d'essai en tient lieu.
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        said = GLib.Variant("(b)", (False,))
+        login = "org.freedesktop.login1"
+        Gio.bus_own_name_on_connection(bus, login, Gio.BusNameOwnerFlags.NONE, None, None)
+        until("le nom du système", lambda: bus.call_sync(
+            "org.freedesktop.DBus", "/", "org.freedesktop.DBus", "NameHasOwner",
+            GLib.Variant("(s)", (login,)), None, 0, 1000, None).unpack()[0])
+        path = "/org/freedesktop/login1"
+        bus.emit_signal(None, path, f"{login}.Manager", "PrepareForSleep", said)
+        bus.flush_sync()
     elif act == "kill":
         app.kill()
         app.wait()

@@ -90,6 +90,18 @@ impl Row {
         let (from, to) = (usize::try_from(from).ok()?, usize::try_from(to).ok()?);
         Some(said.text().chars().skip(from).take(to - from).collect())
     }
+
+    /// Plus rien de choisi.
+    pub fn release(&self) {
+        if let Some(said) = &*self.said.borrow() {
+            said.select_region(0, 0);
+        }
+    }
+
+    /// Tout ce que dit le message.
+    pub fn whole(&self) -> Option<String> {
+        self.said.borrow().as_ref().map(|said| said.text().to_string())
+    }
 }
 
 impl Row {

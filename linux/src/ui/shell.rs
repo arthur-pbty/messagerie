@@ -23,10 +23,14 @@ use crate::{
     words,
 };
 
-const WIDE: i32 = 800;
+/// En lettres de taille normale.
+const WIDE: f64 = 800.;
 const SHORT: i32 = 480;
 /// Le rabat quand l'écran a mieux à montrer.
 const NARROW: i32 = 48;
+
+/// Ce que GTK compte pour un point, en lettres de taille normale.
+const DPI: f64 = 96. * 1024.;
 
 /// Ce que montre la fenêtre.
 #[derive(Clone, Debug, PartialEq)]
@@ -56,6 +60,8 @@ struct Inside {
     open: RefCell<Vec<(Page, View)>>,
     shown: RefCell<Option<Page>>,
     pending: Cell<bool>,
+    /// Change quand on ferme la fenêtre, et quand on la rouvre.
+    turn: Cell<u32>,
 }
 
 impl Shell {
@@ -123,6 +129,7 @@ impl Shell {
             open: RefCell::default(),
             shown: RefCell::default(),
             pending: Cell::default(),
+            turn: Cell::default(),
         });
         shell.follow();
         shell.settle();
@@ -130,6 +137,8 @@ impl Shell {
     }
 
     pub fn present(&self) {
+        // Relancée pendant qu'elle finissait de se fermer, elle reste.
+        self.0.turn.set(self.0.turn.get() + 1);
         self.0.window.present();
     }
 }
@@ -163,9 +172,11 @@ impl Inside {
 
         let keys = gtk::ShortcutController::new();
         for key in ["Escape", "<Alt>Left"] {
-            let session = self.session.clone();
+            let shell = Rc::downgrade(self);
             let back = gtk::CallbackAction::new(move |_, _| {
-                session.back();
+                if let Some(shell) = shell.upgrade() {
+                    shell.back();
+                }
                 glib::Propagation::Stop
             });
             keys.add_shortcut(gtk::Shortcut::new(
@@ -176,24 +187,52 @@ impl Inside {
         self.window.add_controller(keys);
         // Le bouton « Précédent » de la souris.
         let mouse = gtk::GestureClick::builder().button(8).build();
-        let session = self.session.clone();
-        mouse.connect_pressed(move |_, _, _, _| session.back());
+        let shell = Rc::downgrade(self);
+        mouse.connect_pressed(move |_, _, _, _| {
+            if let Some(shell) = shell.upgrade() {
+                shell.back();
+            }
+        });
         self.window.add_controller(mouse);
 
-        let session = self.session.clone();
+        if let Some(settings) = gtk::Settings::default() {
+            let shell = Rc::downgrade(self);
+            settings.connect_gtk_xft_dpi_notify(move |_| {
+                if let Some(shell) = shell.upgrade() {
+                    shell.later();
+                }
+            });
+        }
+
+        let shell = Rc::downgrade(self);
         self.window.connect_close_request(move |window| {
+            let Some(shell) = shell.upgrade() else { return glib::Propagation::Proceed };
             // Elle disparaît tout de suite, et finit derrière ce qu'elle faisait.
             window.set_visible(false);
-            let (session, app) = (session.clone(), window.application());
+            let turn = shell.turn.get() + 1;
+            shell.turn.set(turn);
+            let app = window.application();
             glib::spawn_future_local(async move {
-                session.finish().await;
-                session.close();
+                shell.session.finish().await;
+                if shell.turn.get() != turn {
+                    return;
+                }
+                shell.session.close();
                 if let Some(app) = app {
                     app.quit();
                 }
             });
             glib::Propagation::Stop
         });
+    }
+
+    /// Revient en arrière, ou ferme la question ouverte.
+    fn back(&self) {
+        if let Some(question) = self.window.visible_dialog() {
+            question.close();
+        } else if matches!(*self.shown.borrow(), Some(Page::Screen(_))) {
+            self.session.back();
+        }
     }
 
     /// Une fois que tout a fini de changer.
@@ -222,9 +261,13 @@ impl Inside {
             (stage, _) => Some(Page::Stage(*stage)),
         };
         let width = self.window.width();
+        let letters = gtk::Settings::default().map_or(-1, |all| all.gtk_xft_dpi());
+        // Négatif : pas réglé.
+        let letters = if letters > 0 { f64::from(letters) / DPI } else { 1. };
         let is_list = screen == Screen::Conversations;
-        let beside =
-            first.is_none() && width >= WIDE && (is_list || screen.conversation().is_some());
+        let beside = first.is_none()
+            && f64::from(width) >= WIDE * letters
+            && (is_list || screen.conversation().is_some());
 
         self.beside.set(beside);
         let list = Page::Screen(Screen::Conversations);

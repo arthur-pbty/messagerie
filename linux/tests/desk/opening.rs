@@ -1,9 +1,9 @@
-use std::fs;
+use std::{fs, net::TcpListener, thread, time::Duration};
 
 use messagerie_linux::words;
 use tempfile::TempDir;
 
-use crate::desk::Desk;
+use crate::{desk::Desk, support::PASSWORD};
 
 #[test]
 fn opens_on_the_welcome() {
@@ -41,4 +41,26 @@ fn what_cannot_be_read_can_be_erased() {
     desk.picture("repartir");
     desk.click(words::START_OVER_ACTION);
     desk.see(words::WELCOME_TITLE);
+}
+
+/// Relancée pendant qu'elle finit de se fermer, elle reste.
+#[test]
+fn opened_again_while_it_closes() {
+    // Un serveur qui ne répond jamais.
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", silent.local_addr().unwrap());
+    let mut desk = Desk::with(TempDir::new().unwrap(), &url);
+    desk.click(words::WELCOME_SIGN_UP);
+    desk.write(words::SIGN_UP_NAME, "Léa");
+    desk.write(words::PASSWORD, PASSWORD);
+    desk.press("Return");
+    desk.see(words::SIGN_UP_BUSY);
+    desk.leave();
+    thread::sleep(Duration::from_millis(500));
+    desk.launch_again();
+    drop(silent);
+    desk.see(words::error("network", words::Asked::Other));
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(desk.windows(), 1);
+    desk.close();
 }

@@ -48,6 +48,9 @@ fn log_out_then_back_in() {
     desk.see(words::ACCOUNT_CURRENT);
     desk.picture("compte");
     desk.reach(words::ACCOUNT_DELETE);
+    desk.press_alt_left();
+    desk.see(words::CONVERSATIONS_EMPTY);
+    desk.click(words::ACCOUNT);
     desk.click(words::ACCOUNT_LOGOUT);
     desk.see(words::ACCOUNT_LOGOUT_TITLE);
     // Entrée garde le compte.
@@ -60,7 +63,11 @@ fn log_out_then_back_in() {
     desk.press("Escape");
     desk.gone(words::ACCOUNT_LOGOUT_TITLE);
     desk.see(words::ACCOUNT_DEVICES);
+    // Revenir ne change pas l'écran derrière la question.
     desk.click(words::ACCOUNT_LOGOUT);
+    desk.focused(words::ACCOUNT_STAY);
+    desk.press_alt_left();
+    assert!(desk.has(words::ACCOUNT_LOGOUT_TITLE) && desk.has(words::ACCOUNT_DEVICES));
     desk.focused(words::ACCOUNT_STAY);
     desk.press("Tab");
     desk.press("Return");

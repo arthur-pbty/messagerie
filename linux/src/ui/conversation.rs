@@ -237,6 +237,30 @@ impl Page {
             page.upgrade().map_or(glib::Propagation::Proceed, |page| page.press(key, held))
         });
         self.list.add_controller(keys);
+        let copying = gtk::EventControllerKey::new();
+        copying.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let page = Rc::downgrade(self);
+        copying.connect_key_pressed(move |_, key, _, held| match page.upgrade() {
+            Some(page)
+                if held.contains(gdk::ModifierType::CONTROL_MASK)
+                    && matches!(key, gdk::Key::c | gdk::Key::C) =>
+            {
+                page.copy()
+            }
+            _ => glib::Propagation::Proceed,
+        });
+        whole.add_controller(copying);
+        // Un seul texte choisi à la fois dans toute la discussion.
+        let choosing = gtk::GestureClick::new();
+        choosing.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let page = Rc::downgrade(self);
+        choosing.connect_pressed(move |click, _, _, _| {
+            let extends = click.current_event_state().contains(gdk::ModifierType::SHIFT_MASK);
+            if let Some(page) = page.upgrade().filter(|_| !extends) {
+                page.rows.borrow().iter().for_each(|row| row.release());
+            }
+        });
+        self.list.add_controller(choosing);
         let entering = gtk::EventControllerFocus::new();
         let page = Rc::downgrade(self);
         entering.connect_enter(move |_| {
@@ -475,17 +499,29 @@ impl Page {
         });
     }
 
-    fn press(&self, key: gdk::Key, held: gdk::ModifierType) -> glib::Propagation {
-        let rows = self.rows.borrow();
-        if held.contains(gdk::ModifierType::CONTROL_MASK)
-            && matches!(key, gdk::Key::c | gdk::Key::C)
-        {
-            if let Some(chosen) = rows.iter().find_map(|row| row.chosen()) {
-                self.list.clipboard().set_text(&chosen);
-                return glib::Propagation::Stop;
-            }
+    /// Ce qui est choisi à la souris, ou le message qui a le clavier. Choisir un texte ne donne
+    /// pas le clavier au message : il reste souvent dans le champ.
+    fn copy(&self) -> glib::Propagation {
+        if self.composer.entry.buffer().has_selection() {
             return glib::Propagation::Proceed;
         }
+        let rows = self.rows.borrow();
+        let pointed = self.pointed.borrow().clone().filter(|_| self.has_keyboard());
+        let whole = || rows.iter().find(|row| Some(row.key()) == pointed)?.whole();
+        match rows.iter().find_map(|row| row.chosen()).or_else(whole) {
+            Some(said) => {
+                self.list.clipboard().set_text(&said);
+                glib::Propagation::Stop
+            }
+            None => glib::Propagation::Proceed,
+        }
+    }
+
+    fn press(&self, key: gdk::Key, held: gdk::ModifierType) -> glib::Propagation {
+        if held.contains(gdk::ModifierType::CONTROL_MASK) {
+            return glib::Propagation::Proceed;
+        }
+        let rows = self.rows.borrow();
         let pointed = self.pointed.borrow().clone();
         let at = rows.iter().position(|row| Some(row.key()) == pointed).unwrap_or(0);
         let last = rows.len().saturating_sub(1);
@@ -497,6 +533,7 @@ impl Page {
             _ => return glib::Propagation::Proceed,
         };
         let Some(row) = rows.get(to).cloned() else { return glib::Propagation::Proceed };
+        rows.iter().for_each(|row| row.release());
         drop(rows);
         self.point(&row.key());
         row.widget.grab_focus();
@@ -564,6 +601,8 @@ struct Composer {
     writing: Rc<Writing>,
     entry: gtk::TextView,
     trouble: gtk::Label,
+    /// L'app remet un texte : la personne n'écrit pas.
+    filling: Cell<bool>,
 }
 
 impl Composer {
@@ -611,6 +650,7 @@ impl Composer {
             writing,
             entry,
             trouble,
+            filling: Cell::default(),
         });
         let sending = Rc::downgrade(&composer);
         let send = button(words::SEND, "primary", move || {
@@ -629,13 +669,15 @@ impl Composer {
             hint.set_visible(text.is_empty());
             let buffer = composer.entry.buffer();
             if text_of(&buffer) != text {
+                composer.filling.set(true);
                 buffer.set_text(&text);
+                composer.filling.set(false);
                 buffer.place_cursor(&buffer.end_iter());
             }
         });
         let typing = Rc::downgrade(&composer);
         buffer.connect_changed(move |buffer| {
-            let Some(composer) = typing.upgrade() else { return };
+            let Some(composer) = typing.upgrade().filter(|one| !one.filling.get()) else { return };
             let text = text_of(buffer);
             if composer.writing.text.get() != text {
                 if !text.is_empty() {

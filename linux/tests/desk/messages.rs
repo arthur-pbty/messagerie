@@ -151,3 +151,42 @@ fn resizing_loses_nothing() {
         talk.desk.inside(words::CARD);
     }
 }
+
+/// Un mot choisi, même si le clavier est dans le champ. Sinon, tout le message.
+/// Choisir passe par le lecteur d'écran : ce bureau n'a pas de souris.
+#[test]
+fn a_message_can_be_copied() {
+    let mut talk = Talk::new();
+    talk.says("Rendez-vous demain");
+    talk.says("Bonjour à toi");
+    talk.desk.see("Bonjour à toi");
+    talk.desk.focused(words::WRITE);
+    talk.desk.choose("Bonjour à toi", 7);
+    talk.desk.picture("choisi");
+    talk.desk.copy();
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(talk.desk.copied(), "Bonjour");
+    talk.desk.reach("Paul\u{A0}: Bonjour à toi");
+    talk.desk.press("Up");
+    talk.desk.copy();
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(talk.desk.copied(), "Rendez-vous demain");
+}
+
+/// La connexion d'avant la veille est morte, et l'app attendrait encore avant de réessayer.
+#[test]
+fn waking_up_reconnects_at_once() {
+    let mut talk = Talk::new();
+    SERVERS.block_on(talk.server.go_away());
+    talk.desk.write(words::WRITE, "Bien dormi ?");
+    talk.desk.press("Return");
+    talk.desk.see(words::OFFLINE);
+    // Le prochain essai est maintenant dans plusieurs secondes.
+    thread::sleep(Duration::from_secs(9));
+    SERVERS.block_on(talk.server.come_back());
+    thread::sleep(Duration::from_millis(500));
+    assert!(talk.desk.has(words::OFFLINE));
+    talk.desk.wake();
+    thread::sleep(Duration::from_secs(2));
+    assert!(!talk.desk.has(words::OFFLINE));
+}

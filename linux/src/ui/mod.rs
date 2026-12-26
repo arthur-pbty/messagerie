@@ -27,7 +27,10 @@ use shell::Shell;
 /// L'app d'essai a son nom, donc sa clé dans le trousseau et sa fenêtre.
 const ID: &str =
     if cfg!(debug_assertions) { "fr.arthurp.messagerie.essai" } else { "fr.arthurp.messagerie" };
-const SERVER: &str = "https://messagerie.arthurp.fr";
+/// Une app d'essai ne touche jamais au vrai serveur, ni aux données de l'app installée.
+const DATA: &str = if cfg!(debug_assertions) { "messagerie-essai" } else { "messagerie" };
+const SERVER: &str =
+    if cfg!(debug_assertions) { "http://127.0.0.1:8080" } else { "https://messagerie.arthurp.fr" };
 
 pub fn run() -> glib::ExitCode {
     let app = adw::Application::new(Some(ID), ApplicationFlags::default());
@@ -39,16 +42,41 @@ pub fn run() -> glib::ExitCode {
 
 fn start(app: &adw::Application) -> Shell {
     theme::install();
-    let dir = glib::user_data_dir().join("messagerie");
+    let dir = glib::user_data_dir().join(DATA);
     let vault = Vault::new(dir.clone(), Some(ID));
     let session = Session::new(dir, &server(), &glib::host_name(), vault);
     let network = gio::NetworkMonitor::default();
     let told = session.clone();
     network.connect_network_changed(move |_, _| told.network_changed());
+    wake(&session);
     // Même derrière une autre fenêtre, les messages arrivent.
     session.set_active(true);
     session.open();
     Shell::new(app, &session)
+}
+
+/// Au réveil, l'app repart tout de suite : les connexions d'avant la veille sont mortes.
+fn wake(session: &Rc<Session>) {
+    let session = session.clone();
+    glib::spawn_future_local(async move {
+        // Sans ce service, seul le retour du réseau la fait repartir.
+        let Ok(system) = gio::bus_get_future(gio::BusType::System).await else { return };
+        let told = system.subscribe_to_signal(
+            Some("org.freedesktop.login1"),
+            Some("org.freedesktop.login1.Manager"),
+            Some("PrepareForSleep"),
+            Some("/org/freedesktop/login1"),
+            None,
+            gio::DBusSignalFlags::NONE,
+            move |signal| {
+                if signal.parameters.get::<(bool,)>() == Some((false,)) {
+                    session.network_changed();
+                }
+            },
+        );
+        // Aussi longtemps que l'app.
+        std::mem::forget(told);
+    });
 }
 
 fn server() -> String {

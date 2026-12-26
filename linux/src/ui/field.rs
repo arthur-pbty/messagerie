@@ -11,6 +11,7 @@ use crate::{
     words,
 };
 
+#[derive(Clone, glib::Downgrade)]
 pub struct Field {
     pub widget: gtk::Box,
     pub input: gtk::Entry,
@@ -138,12 +139,17 @@ where
             label.set_label(if busy { waiting } else { said });
         }
     });
+    // Tenus, les champs garderaient ce formulaire, et leurs mots de passe, après l'écran.
+    let fields: Vec<_> =
+        fields.iter().map(|(of, field)| (*of, glib::clone::Downgrade::downgrade(field))).collect();
     // Une erreur sans champ à elle se dit au-dessus du bouton.
     form.error.watch(&all, move |_, error| {
         let mut left = error;
         for (entry, field) in &fields {
             let here = left.take_if(|(of, _)| of == entry);
-            field.blame(here.map(|(_, told)| told));
+            if let Some(field) = glib::clone::Upgrade::upgrade(field) {
+                field.blame(here.map(|(_, told)| told));
+            }
         }
         say(&whole, left.map(|(_, told)| told).unwrap_or_default());
     });

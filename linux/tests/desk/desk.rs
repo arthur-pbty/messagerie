@@ -64,7 +64,7 @@ impl Desk {
 
     /// Là où l'app range ses données.
     pub fn data(dir: &Path) -> PathBuf {
-        dir.join("messagerie")
+        dir.join("messagerie-essai")
     }
 
     fn ask(&mut self, act: &str, given: &[impl AsRef<str>]) -> Value {
@@ -122,7 +122,7 @@ impl Desk {
     }
 
     pub fn press_back_tab(&mut self) {
-        self.ask("press", &["-M", "shift", "-k", "Tab", "-m", "shift"]);
+        self.ask("press", &["-M", "shift", "-k", "ISO_Left_Tab", "-m", "shift"]);
     }
 
     pub fn type_in(&mut self, text: &str) {
@@ -195,6 +195,42 @@ impl Desk {
     /// Ferme la fenêtre, et attend que l'app ait fini.
     pub fn close(&mut self) {
         assert_eq!(self.ask("close", &[""; 0]), 0);
+    }
+
+    /// Ferme la fenêtre, sans attendre que l'app ait fini.
+    pub fn leave(&mut self) {
+        self.ask("leave", &[""; 0]);
+    }
+
+    /// Choisit le début de ce texte.
+    pub fn choose(&mut self, text: &str, length: usize) {
+        self.ask("choose", &[text, &length.to_string()]);
+    }
+
+    /// Le morceau de code le plus à droite, et où il s'arrête.
+    pub fn widest_of_five(&mut self) -> (String, i64) {
+        let parts = self.texts().into_iter().filter(|one| one.len() == 4 || one.len() == 5);
+        let parts: Vec<_> = parts
+            .filter(|one| one.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
+            .collect();
+        let ends = parts.into_iter().map(|one| {
+            let place: [i64; 4] = serde_json::from_value(self.ask("place", &[&one])).unwrap();
+            (one, place[0] + place[2])
+        });
+        ends.max_by_key(|(_, end)| *end).unwrap()
+    }
+
+    /// L'ordinateur sort de veille.
+    pub fn wake(&mut self) {
+        self.ask("wake", &[""; 0]);
+    }
+
+    pub fn copy(&mut self) {
+        self.ask("press", &["-M", "ctrl", "c", "-m", "ctrl"]);
+    }
+
+    pub fn press_alt_left(&mut self) {
+        self.ask("press", &["-M", "alt", "-k", "Left", "-m", "alt"]);
     }
 
     pub fn kill(&mut self) {
