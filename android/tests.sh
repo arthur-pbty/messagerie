@@ -7,11 +7,10 @@ cd "$(dirname "$0")/.."
 
 adb="$ANDROID_HOME/platform-tools/adb"
 port=8499
-parts=12
+parts=24
 data=$(mktemp -d)
-servers=()
 stop() {
-	kill "${servers[@]}" 2>/dev/null || true
+	kill "${server:-}" 2>/dev/null || true
 	if [[ -n ${emulator:-} ]]; then
 		kill "$emulator" 2>/dev/null || true
 		# Encore à moitié là, il ferait échouer le lancement suivant.
@@ -23,15 +22,6 @@ stop() {
 make android-engine ABIS=x86_64
 cargo build --package messagerie-server
 trap stop EXIT
-# Un serveur par part : chacun n'accepte que vingt inscriptions de la même adresse.
-for ((part = 0; part < parts; part++)); do
-	mkdir "$data/$part"
-	# Google n'accepte de réveiller un téléphone que pour un site qui a une adresse.
-	MESSAGERIE_SITE=https://messagerie.arthurp.fr MESSAGERIE_DATA=$data/$part MESSAGERIE_LISTEN=127.0.0.1:$((port + part)) \
-		target/debug/messagerie-server >"target/android/server-$part.log" 2>&1 &
-	servers+=($!)
-done
-
 # Devant la caméra de derrière : le QR code d'un autre site.
 camera=$PWD/target/android/camera.png
 cp android/other-code.png "$camera"
@@ -66,10 +56,18 @@ fi
 result=target/android/tests.log
 : >"$result"
 [[ ${1:-} != site ]] || parts=0
+# Un serveur neuf par part : chacun n'accepte que vingt inscriptions de la même adresse.
 for ((part = 0; part < parts; part++)); do
-	"$adb" shell am instrument -w -e server "http://10.0.2.2:$((port + part))" \
+	mkdir "$data/$part"
+	# Google n'accepte de réveiller un téléphone que pour un site qui a une adresse.
+	MESSAGERIE_SITE=https://messagerie.arthurp.fr MESSAGERIE_DATA=$data/$part MESSAGERIE_LISTEN=127.0.0.1:$port \
+		target/debug/messagerie-server >"target/android/server-$part.log" 2>&1 &
+	server=$!
+	"$adb" shell am instrument -w -e server "http://10.0.2.2:$port" \
 		-e numShards "$parts" -e shardIndex "$part" "${only[@]}" \
 		fr.arthurp.messagerie.test/androidx.test.runner.AndroidJUnitRunner | tee -a "$result"
+	kill "$server"
+	wait "$server" || true
 done
 # `am` réussit toujours, même quand un essai échoue.
 [[ -z ${PICTURES:-} ]] || "$adb" pull /sdcard/Android/data/fr.arthurp.messagerie/files target/android/pictures
