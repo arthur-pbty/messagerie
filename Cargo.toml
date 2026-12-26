@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/proto", "crates/core", "crates/server", "crates/wasm", "crates/app", "crates/bindgen"]
+members = ["crates/proto", "crates/core", "crates/server", "crates/wasm", "crates/app", "crates/bindgen", "crates/setup"]
 # Le site et le serveur se construisent sans les outils des apps installées.
 default-members = ["crates/proto", "crates/core", "crates/server", "crates/app"]
 
