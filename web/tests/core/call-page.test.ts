@@ -286,6 +286,13 @@ test('what the app asks to draw around the pictures', () => {
   expect(self).not.toHaveClass('wide');
 });
 
+test('a line that cannot be made is told', async () => {
+  const lea = new Side();
+  await lea.open();
+  // Un relais mal écrit : l'app attendrait sans fin.
+  expect(await lea.sdp({ do: 'offer', relays: [{ urls: ['pas une adresse'], username: '', credential: '' }] })).toBeNull();
+});
+
 test('nonsense changes nothing', async () => {
   const lea = new Side();
   const unhandled = vi.fn();

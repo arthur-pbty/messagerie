@@ -3,6 +3,7 @@ using FlaUI.Core.Definitions;
 using FlaUI.Core.WindowsAPI;
 using Messagerie.Native;
 using Messagerie.Tests;
+using File = System.IO.File;
 
 namespace Messagerie.Screens;
 
@@ -161,6 +162,103 @@ public sealed partial class CallsTest
         // La fenêtre fermée raccroche.
         lea.Close();
         paul.See("Appel terminé");
+    }
+
+    /// <summary>Le micro est à l'appel, et rien ne joue par-dessus : l'ami l'entendrait.</summary>
+    [Fact]
+    public async Task AVoiceNeverRunsUnderACall()
+    {
+        var (lea, paul) = await Talk.Both(Pretend);
+        using var hers = lea;
+        using var his = paul;
+
+        lea.Click(Words.CallAudio);
+        paul.See("Léa t'appelle");
+        paul.Front();
+        Desk.Press(VirtualKeyShort.ESCAPE);
+        // Il la fait taire, commence un vocal, puis répond.
+        paul.Click(Words.VoiceRecord);
+        VoicesTest.Speak(paul, 1);
+        paul.Click(Words.CallAnswer);
+        Talking(paul);
+        paul.Until("le vocal arrêté", () => Desk.Hears ? null : paul);
+
+        // L'appel cache la discussion : ce qui arrive n'est pas lu.
+        lea.Click(Words.CallFold);
+        lea.Front();
+        lea.Write(Words.Write, "Tu vois ça ?");
+        Desk.Press(VirtualKeyShort.ENTER);
+        lea.Until("le message", () => lea.Said("Tu vois ça ?") ? lea : null);
+        paul.Front();
+        Thread.Sleep(2_000);
+        Assert.Null(lea.Find(Words.Read));
+        paul.Click(Words.CallFold);
+        lea.See(Words.Read);
+
+        paul.See(Words.VoiceStopped);
+        paul.Click(Words.Send);
+        paul.Until("un vocal muet", () => paul.Find(Words.SoundPlay) is { IsEnabled: false } ? paul : null);
+        lea.Click(Words.CallHangUp);
+        paul.See("Appel terminé");
+        paul.Until("un vocal à écouter", () => paul.Find(Words.SoundPlay) is { IsEnabled: true } ? paul : null);
+
+        // Celui qu'on commence aussitôt n'est pas coupé quand la phrase de fin s'en va.
+        paul.Click(Words.VoiceRecord);
+        VoicesTest.Speak(paul, 1);
+        paul.Gone("Appel terminé");
+        VoicesTest.Speak(paul, 6);
+        Assert.True(Desk.Hears);
+    }
+
+    /// <summary>Le programme de l'image s'arrête pendant qu'on lui parle : l'app reste ouverte.</summary>
+    [Fact]
+    public async Task APageThatStopsWhileItIsToldThings()
+    {
+        var (lea, paul) = await Talk.Both(Pretend);
+        using var hers = lea;
+        using var his = paul;
+        lea.Click(Words.CallAudio);
+        paul.See("Léa t'appelle");
+        paul.Click(Words.CallAnswer);
+        Talking(paul);
+        var micro = paul.Button(Words.CallMute);
+        using var enough = new CancellationTokenSource();
+        var busy = Task.Run(() =>
+        {
+            while (!enough.IsCancellationRequested)
+            {
+                try
+                {
+                    micro.Patterns.Invoke.Pattern.Invoke();
+                }
+                catch (Exception)
+                {
+                    // Le bouton est parti avec l'appel.
+                    return;
+                }
+            }
+        }, TestContext.Current.CancellationToken);
+        paul.StopCallPage();
+        paul.Until("la fin", () => paul.Find("Appel terminé") ?? paul.Find("L'appel a été coupé") ?? paul.Find("L'appel n'a pas pu passer"));
+        await enough.CancelAsync();
+        await busy;
+        Assert.False(paul.IsOver);
+        paul.Until("de nouveau libre", () => paul.Button(Words.CallAudio).IsEnabled ? paul : null);
+    }
+
+    /// <summary>Un appel d'avant, arrêté d'un coup, a pu laisser des traces.</summary>
+    [Fact]
+    public async Task WhatACallLeftIsErasedAtTheStart()
+    {
+        var me = new Computer();
+        await me.SignUp("Léa");
+        me.Do(session => session.Close());
+        var left = Path.Combine(me.Dir, "appel", "panne", "memoire.dmp");
+        Directory.CreateDirectory(Path.GetDirectoryName(left)!);
+        await File.WriteAllTextAsync(left, "", TestContext.Current.CancellationToken);
+        using var desk = new Desk(me.Dir);
+        desk.See(Words.Add);
+        desk.Until("les traces effacées", () => File.Exists(left) ? null : desk);
     }
 
     [Fact]

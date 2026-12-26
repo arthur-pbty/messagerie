@@ -28,8 +28,10 @@ public sealed partial class VoiceView : UserControl
     private void Follow()
     {
         Listening.Changed -= Paint;
+        App.Session.Calls.PropertyChanged -= Changed;
         if (!IsLoaded) return;
         Listening.Changed += Paint;
+        App.Session.Calls.PropertyChanged += Changed;
         Paint();
     }
 
@@ -59,6 +61,7 @@ public sealed partial class VoiceView : UserControl
         var at = sound != null && sound.At < length ? sound.At : 0;
 
         Playing.Visibility = See.If(!leaving);
+        Playing.IsEnabled = !App.Session.Calls.Busy;
         var act = sound?.Playing == true ? Words.SoundPause : Words.SoundPlay;
         Drawn.Kind = sound?.Playing == true ? Signs.Pause : Signs.Play;
         AutomationProperties.SetName(Playing, act);

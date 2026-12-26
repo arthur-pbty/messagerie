@@ -43,6 +43,9 @@ public sealed class Calling(Session session, Func<Engine?> engine) : Observable
 
     /// <summary>La page est ouverte.</summary>
     private bool open;
+
+    /// <summary>Elle s'est arrêtée en s'ouvrant. Rouverte pour le même appel, elle n'aurait ni micro ni caméra.</summary>
+    private bool failed;
     private CancellationTokenSource? closing;
     private string? hushed;
 
@@ -74,6 +77,9 @@ public sealed class Calling(Session session, Func<Engine?> engine) : Observable
 
     /// <summary>Le micro est à l'appel.</summary>
     public bool Busy => Active && Now!.Stage != Stage.Ringing;
+
+    /// <summary>L'écran d'appel cache tout le reste.</summary>
+    public bool Covers => Now is { Stage: not Stage.Ringing } && !Folded;
 
     /// <summary>L'air à jouer.</summary>
     public Tune? Rings => Now switch
@@ -155,6 +161,7 @@ public sealed class Calling(Session session, Func<Engine?> engine) : Observable
         {
             case CallAct.Open wanted:
                 opening = wanted;
+                failed = false;
                 Tell(new { @do = "open", ask = wanted.Ask, micro = wanted.Micro, camera = wanted.Camera, front = wanted.Front });
                 break;
             case CallAct.CloseCamera:
@@ -194,6 +201,11 @@ public sealed class Calling(Session session, Func<Engine?> engine) : Observable
         {
             // Une relance de l'ami : elle existe déjà.
             Along(call, order(Array.Empty<object>()));
+            return;
+        }
+        if (failed)
+        {
+            engine()?.Described(call, null);
             return;
         }
         var line = lines[call] = new();
@@ -280,6 +292,7 @@ public sealed class Calling(Session session, Func<Engine?> engine) : Observable
         if (opening is { } asked)
         {
             opening = null;
+            failed = true;
             // Ni le micro ni la caméra n'y sont pour rien : c'est la liaison qui dira que l'appel ne passe pas.
             engine()?.MediaOpened(asked.Ask, null, asked.Camera);
         }

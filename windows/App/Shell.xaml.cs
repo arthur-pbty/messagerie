@@ -27,6 +27,9 @@ public sealed partial class Shell : UserControl
 
     /// <summary>L'appel dont on s'est déjà occupé.</summary>
     private string? answered;
+
+    /// <summary>L'appel a le micro.</summary>
+    private bool busy;
     private bool calling;
 
     /// <summary>Ceux qui sont ouverts, même recouverts : en revenant, on retrouve ce qu'on y a écrit.</summary>
@@ -81,21 +84,26 @@ public sealed partial class Shell : UserControl
 
     private void Ring(object? sender, PropertyChangedEventArgs change)
     {
-        Ringer.Play(calls.Rings);
+        // La fenêtre fermée, rien ne dirait qui sonne.
+        Ringer.Play(App.Window.Leaving ? null : calls.Rings);
         User32.StayAwake(calls.Busy);
         if (calls.Active) second.Start();
         else second.Stop();
+        var rings = calls.Now?.Stage == Stage.Ringing;
+        // On n'enregistre ni ce qui sonne ni ce qui se dit, et on n'écoute rien par-dessus.
+        if ((calls.Busy && !busy) || (rings && calls.Now!.Id != answered))
+        {
+            Recorder.Hush();
+            Sound.Hush();
+        }
+        busy = calls.Busy;
         if (calls.Now?.Id != answered)
         {
             answered = calls.Now?.Id;
-            // On n'enregistre pas ce qui sonne, et on n'écoute rien par-dessus.
-            Recorder.Hush();
-            Sound.Hush();
-            var rings = calls.Now?.Stage == Stage.Ringing;
             if (rings) Question.Leave();
             App.Window.Beckon(rings);
         }
-        else if (calls.Now?.Stage != Stage.Ringing) App.Window.Beckon(false);
+        else if (!rings) App.Window.Beckon(false);
         Later();
     }
 
@@ -152,7 +160,7 @@ public sealed partial class Shell : UserControl
 
         var call = calls.Now;
         var was = calling;
-        calling = call is { Stage: not Stage.Ringing } && !calls.Folded;
+        calling = calls.Covers;
         Rings.Show(call?.Stage == Stage.Ringing ? call : null);
         Folded.Show(call?.Stage != Stage.Ringing && calls.Folded ? call : null);
         Called.Show(calling ? call : null);

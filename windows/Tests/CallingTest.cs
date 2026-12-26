@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Messagerie.Native;
 
@@ -155,7 +156,8 @@ public sealed class CallingTest : IClassFixture<Pair>, IDisposable
         Stands(lea, Stage.Over);
         lea.Until("tout refermé", _ => hers.Orders[^1] == """{"do":"release"}""");
         // La réponse arrive trop tard.
-        lea.Do(session => session.Calls.Heard("""{"did":"opened","ask":1,"micro":null,"camera":true,"cameras":1}"""));
+        var ask = lea.Get(_ => JsonDocument.Parse(hers.Orders[0]).RootElement.GetProperty("ask").GetRawText());
+        lea.Do(session => session.Calls.Heard($$"""{"did":"opened","ask":{{ask}},"micro":null,"camera":true,"cameras":1}"""));
         lea.Until("la page fermée", _ => hers.Closed == 1);
         Assert.DoesNotContain(lea.Get(_ => hers.Orders.ToArray()), order => order.Contains("offer"));
         Assert.Null(tom.Get(session => session.Calls.Now));
@@ -200,6 +202,23 @@ public sealed class CallingTest : IClassFixture<Pair>, IDisposable
         lea.Do(session => session.Calls.Broken());
         Stands(lea, Stage.Over);
         Stands(tom, Stage.Over);
+    }
+
+    /// <summary>Elle n'a pas pu s'ouvrir, puis le pourrait : cet appel serait muet, sans que l'ami le sache.</summary>
+    [Fact]
+    public void APageThatOpensTooLateDoesNotMakeASilentCall()
+    {
+        hers.Answers = _ => null;
+        lea.Do(session => session.Calls.Start(id, true));
+        lea.Until("la demande", _ => hers.Orders.Count == 1);
+        hers.Answers = FakeMedia.Willing;
+        lea.Do(session => session.Calls.Broken());
+        Stands(lea, Stage.Over);
+        Assert.Equal((Reason.Failed, null), lea.Get(session => (session.Calls.Now!.Reason, session.Calls.Now.Problem)));
+        Assert.Single(lea.Get(_ => hers.Orders.ToArray()));
+        Assert.Null(tom.Get(session => session.Calls.Now));
+        // Le suivant marche.
+        Talk();
     }
 
     [Fact]

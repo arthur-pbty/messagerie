@@ -55,6 +55,9 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) => App.Session.Close();
     }
 
+    /// <summary>La fenêtre est fermée, l'app finit un envoi.</summary>
+    public bool Leaving => leaving;
+
     private async void Leave(AppWindow window, AppWindowClosingEventArgs closing)
     {
         closing.Cancel = true;

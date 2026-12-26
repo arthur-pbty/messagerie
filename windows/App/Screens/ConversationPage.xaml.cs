@@ -236,7 +236,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
     /// </summary>
     private async void Mark()
     {
-        if (marking || !IsLoaded || !App.Window.Watched || !session.Online || discussion.Loading || discussion.Failure != null) return;
+        if (marking || !IsLoaded || !App.Window.Watched || session.Calls.Covers || !session.Online || discussion.Loading || discussion.Failure != null) return;
         if (Now is not { Unread: > 0 }) return;
         marking = true;
         await session.Attempt(engine => engine.MarkRead(id));
@@ -255,6 +255,8 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
     {
         Phoning.IsEnabled = Filming.IsEnabled = !session.Calls.Active;
         Writes.Listens = !session.Calls.Busy;
+        // L'écran d'appel vient peut-être de découvrir des messages.
+        Mark();
     }
 
     private void Phone() => session.Calls.Start(id, video: false);

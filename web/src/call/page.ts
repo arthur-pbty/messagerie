@@ -232,8 +232,8 @@ export class CallPage {
     } catch {
       sdp = null;
     }
-    // L'appel est peut-être déjà fini.
-    if (sdp !== undefined && this.#lines.has(call)) this.say({ did: 'described', call, sdp });
+    // L'appel est peut-être déjà fini. Un échec se dit toujours : la liaison n'a peut-être pas pu être créée.
+    if (sdp === null || (sdp !== undefined && this.#lines.has(call))) this.say({ did: 'described', call, sdp });
   }
 
   /** Un micro coupé est rendu à Windows, qui cesse de le montrer allumé. */

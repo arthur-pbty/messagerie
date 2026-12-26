@@ -88,7 +88,8 @@ internal sealed partial class Sound : Observable, IDisposable
 
     public void Play()
     {
-        if (gone || Broken) return;
+        // L'ami l'entendrait.
+        if (gone || Broken || App.Session.Calls.Busy) return;
         if (heard != this) heard?.Pause();
         heard = this;
         // Fini, il recommence.

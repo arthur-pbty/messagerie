@@ -42,6 +42,7 @@ build() {
 # Chacun n'accepte que vingt inscriptions de la même adresse.
 tunnels=()
 serve() {
+	local port
 	cargo build --quiet --package messagerie-server
 	data=$(mktemp -d)
 	trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$data"' EXIT

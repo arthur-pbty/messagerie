@@ -33,6 +33,7 @@ public sealed partial class ViewerPage : UserControl, IEntered, IDisposable
         InitializeComponent();
         shelf = session.Shelf(id, message);
         shelf.PropertyChanged += Changed;
+        session.Calls.PropertyChanged += Changed;
         AutomationProperties.SetName(this, Words.Summary(message));
         AutomationProperties.SetName(Zoom, Words.Summary(message));
         App.Window.VisibilityChanged += Hide;
@@ -52,6 +53,7 @@ public sealed partial class ViewerPage : UserControl, IEntered, IDisposable
     {
         gone = true;
         shelf.PropertyChanged -= Changed;
+        session.Calls.PropertyChanged -= Changed;
         App.Window.VisibilityChanged -= Hide;
         Film?.SetMediaPlayer(null);
         sound?.Dispose();
@@ -172,6 +174,7 @@ public sealed partial class ViewerPage : UserControl, IEntered, IDisposable
         Drawn.Kind = now.Playing ? Signs.Pause : Signs.Play;
         var act = now.Playing ? Words.SoundPause : Words.SoundPlay;
         AutomationProperties.SetName(Playing, act);
+        Playing.IsEnabled = !session.Calls.Busy;
         ToolTipService.SetToolTip(Playing, act);
         showing = true;
         (Bar.Maximum, Bar.Value) = (Math.Max(0.1, now.Length), now.At);

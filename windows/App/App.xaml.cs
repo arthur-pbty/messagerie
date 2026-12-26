@@ -31,6 +31,7 @@ public sealed partial class App : Application
         Session = new(Place.Data, Place.Server, Environment.MachineName, new(Place.Data), work => screen.TryEnqueue(() => work()));
         Window = new();
         Window.Activate();
+        _ = CallMedia.Tidy();
         // Même réduite : ce qui attend doit partir, et ce qui arrive arriver.
         Session.SetActive(true);
         Session.Open();

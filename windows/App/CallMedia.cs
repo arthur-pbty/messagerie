@@ -48,7 +48,20 @@ internal sealed class CallMedia(Panel place, Calling calls) : ICallMedia
         }
         if (view == null) Open();
         if (waiting != null) waiting.Add(order);
-        else view!.CoreWebView2.PostWebMessageAsJson(order);
+        else Post(view!, order);
+    }
+
+    private void Post(WebView2 to, string order)
+    {
+        try
+        {
+            to.CoreWebView2.PostWebMessageAsJson(order);
+        }
+        // Son programme vient de s'arrêter, et Windows ne l'a pas encore dit.
+        catch (Exception)
+        {
+            Break(to);
+        }
     }
 
     /// <summary>Ce qui se voit autour des images. Elle ne sait pas être transparente : elle le dessine donc elle-même.</summary>
@@ -70,7 +83,7 @@ internal sealed class CallMedia(Panel place, Calling calls) : ICallMedia
         }.ToJsonString();
         if (order == dress) return;
         dress = order;
-        if (view != null && waiting == null) view.CoreWebView2.PostWebMessageAsJson(order);
+        if (view != null && waiting == null) Post(view, order);
     }
 
     private static string Color(string brush)
@@ -108,7 +121,7 @@ internal sealed class CallMedia(Panel place, Calling calls) : ICallMedia
         late.Start();
         try
         {
-            await (swept ??= Task.Run(Sweep));
+            await Tidy();
             var environment = await CoreWebView2Environment.CreateWithOptionsAsync("", Data, new()
             {
                 // Le son de l'ami doit jouer sans qu'on ait touché la page.
@@ -120,7 +133,12 @@ internal sealed class CallMedia(Panel place, Calling calls) : ICallMedia
             options.IsInPrivateModeEnabled = true;
             if (view != mine) return;
             await mine.EnsureCoreWebView2Async(environment, options);
-            if (view != mine) return;
+            if (view != mine)
+            {
+                // Fermée pendant qu'il se créait : WinUI l'a créé quand même.
+                mine.Close();
+                return;
+            }
             Lock(mine, mine.CoreWebView2);
             mine.CoreWebView2.Navigate(Address);
         }
@@ -179,8 +197,8 @@ internal sealed class CallMedia(Panel place, Calling calls) : ICallMedia
             {
                 // Le premier mot : elle est prête.
                 waiting = null;
-                if (dress != null) core.PostWebMessageAsJson(dress);
-                foreach (var order in orders) core.PostWebMessageAsJson(order);
+                if (dress != null) Post(mine, dress);
+                foreach (var order in orders) Post(mine, order);
             }
         };
     }
@@ -193,7 +211,9 @@ internal sealed class CallMedia(Panel place, Calling calls) : ICallMedia
         calls.Broken();
     });
 
-    /// <summary>Ce qu'une fois précédente a laissé. Rien de privé, mais rien d'utile non plus.</summary>
+    /// <summary>Efface ce qu'une fois précédente a laissé. Après une panne, il peut y avoir un bout d'appel.</summary>
+    public static Task Tidy() => swept ??= Task.Run(Sweep);
+
     private static void Sweep()
     {
         try
