@@ -5,11 +5,12 @@ mod acting;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    time::Duration,
 };
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use messagerie_app::{Conversation, Friendship};
+use messagerie_app::{Conversation, Friendship, Message};
 
 use super::{
     balloon::Row,
@@ -32,6 +33,9 @@ const NEAR: f64 = 80.;
 const MARGIN: f64 = 12.;
 /// On lit la suite avant que la personne n'arrive en haut, en hauteurs d'écran.
 const AHEAD: f64 = 1.5;
+/// Une image arrive à cette distance de ce qu'on voit, et s'oublie à celle-ci.
+const NEARBY: f64 = 1.;
+const FAR: f64 = 3.;
 
 struct Page {
     session: Shared,
@@ -60,6 +64,15 @@ struct Page {
     latest: RefCell<Option<String>>,
     arrived: Cell<bool>,
     marking: Cell<bool>,
+    /// Le message ouvert en grand : au retour, le clavier y revient.
+    viewed: RefCell<Option<String>>,
+    looking: Cell<bool>,
+}
+
+impl Drop for Page {
+    fn drop(&mut self) {
+        self.session.unshelve(&self.id);
+    }
 }
 
 pub fn conversation(session: &Shared, id: &str, beside: &Live<bool>) -> Option<View> {
@@ -153,6 +166,8 @@ pub fn conversation(session: &Shared, id: &str, beside: &Live<bool>) -> Option<V
             latest: RefCell::default(),
             arrived: Cell::default(),
             marking: Cell::default(),
+            viewed: RefCell::default(),
+            looking: Cell::default(),
         }
     });
 
@@ -174,12 +189,14 @@ pub fn conversation(session: &Shared, id: &str, beside: &Live<bool>) -> Option<V
         all.append(&bin);
     }
     all.insert_child_after(&middle, all.first_child().as_ref());
+    let whole = gtk::Overlay::builder().child(&all).build();
+    page.composer.accept(&whole);
 
     page.follow(&all);
     page.introduce();
     page.discussion.load();
     let enter = move || page.enter();
-    Some(View { widget: all.upcast(), enter: Rc::new(enter) })
+    Some(View { widget: whole.upcast(), enter: Rc::new(enter) })
 }
 
 fn clamped(inside: &impl IsA<gtk::Widget>) -> adw::Clamp {
@@ -328,12 +345,15 @@ impl Page {
         let messages = self.discussion.messages.get();
         let messages: Vec<_> = messages.iter().cloned().chain(sending).collect();
         let quote = |message: &str, friend: &str| self.discussion.quote(message, friend);
-        let around =
-            Around { offline: !self.session.online.get(), quote: Some(&quote), shelf: None };
+        let shelf = |message: &Message| self.session.shelf(&self.id, message);
+        let offline = !self.session.online.get();
+        let around = Around { offline, quote: Some(&quote), shelf: Some(&shelf) };
         let balloons = rows::balloons(&messages, &now, dates::now(), &around);
         let empty = balloons.is_empty();
         let newest = balloons.last().cloned();
         let is_new = self.settle(balloons);
+        self.leave();
+        self.look();
 
         // Sans réseau, le haut de l'écran le dit déjà.
         let failure = self.discussion.failure.get();
@@ -410,6 +430,51 @@ impl Page {
         is_new
     }
 
+    /// Le message ouvert en grand vient de disparaître : sa photo aussi.
+    fn leave(&self) {
+        let screen = self.session.screens.get().pop();
+        let Some(Screen::Viewer(open)) = &screen else { return };
+        let has = |row: &Rc<Row>| {
+            let balloon = row.shown.borrow();
+            balloon.shelf.as_ref().is_some_and(|one| one.message.id == open.message.id)
+        };
+        if open.conversation == self.id && !self.rows.borrow().iter().any(has) {
+            self.session.back();
+        }
+    }
+
+    /// Charge les images proches de ce qu'on voit, et rend la mémoire des autres.
+    fn look(self: &Rc<Self>) {
+        if self.looking.replace(true) {
+            return;
+        }
+        let page = Rc::downgrade(self);
+        // Une ligne neuve n'a sa place qu'une fois l'écran dessiné.
+        glib::timeout_add_local_once(Duration::from_millis(50), move || {
+            let Some(page) = page.upgrade() else { return };
+            page.looking.set(false);
+            let Some(inside) = page.scroll.child().and_then(|port| port.first_child()) else {
+                return;
+            };
+            let place = page.scroll.vadjustment();
+            let (top, height) = (place.value(), place.page_size());
+            if height <= 0. {
+                return;
+            }
+            let rows = page.rows.borrow().clone();
+            for row in rows.iter().filter(|row| row.has_file()) {
+                let Some(all) = row.widget.compute_bounds(&inside) else { continue };
+                let (from, to) = (f64::from(all.y()), f64::from(all.y() + all.height()));
+                let within = |far: f64| to > top - far * height && from < top + (1. + far) * height;
+                if within(NEARBY) {
+                    row.approach(true);
+                } else if !within(FAR) {
+                    row.approach(false);
+                }
+            }
+        });
+    }
+
     fn has_keyboard(&self) -> bool {
         self.list.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN)
     }
@@ -462,7 +527,7 @@ impl Page {
     }
 
     /// La hauteur a changé : un message de plus, ou une autre taille de fenêtre.
-    fn keep_place(&self) {
+    fn keep_place(self: &Rc<Self>) {
         let place = self.scroll.vadjustment();
         let bottom = place.upper() - place.page_size();
         if self.follows.get() {
@@ -470,10 +535,16 @@ impl Page {
         } else if let Some(below) = self.held.take() {
             place.set_value(bottom - below);
         }
+        // La liste reçoit sa place en ce moment même : GTK oublierait de la remonter.
+        if let Some(port) = self.scroll.child() {
+            glib::idle_add_local_once(move || port.queue_allocate());
+        }
+        self.look();
         self.reach();
     }
 
-    fn scrolled(&self) {
+    fn scrolled(self: &Rc<Self>) {
+        self.look();
         self.follows.set(self.below() <= NEAR);
         self.offer_down();
         self.reach();
@@ -567,6 +638,17 @@ impl Page {
             gdk::Key::Down => (at + 1).min(last),
             gdk::Key::Home => 0,
             gdk::Key::End => last,
+            gdk::Key::Return | gdk::Key::KP_Enter => {
+                let row = rows.get(at).filter(|row| row.widget.is_focus()).cloned();
+                drop(rows);
+                return match row.filter(|row| row.has_file()) {
+                    Some(row) => {
+                        row.enter();
+                        glib::Propagation::Stop
+                    }
+                    None => glib::Propagation::Proceed,
+                };
+            }
             _ => return glib::Propagation::Proceed,
         };
         let Some(row) = rows.get(to).cloned() else { return glib::Propagation::Proceed };
@@ -599,6 +681,15 @@ impl Page {
     }
 
     fn enter(&self) {
+        // De retour d'une photo.
+        let viewed = self.viewed.take();
+        let row = self.rows.borrow().iter().find(|row| Some(row.key()) == viewed).cloned();
+        if let Some(row) = row {
+            self.point(&row.key());
+            row.widget.grab_focus();
+            self.reveal();
+            return;
+        }
         if self.composer.widget.is_visible() {
             self.composer.enter();
         } else {

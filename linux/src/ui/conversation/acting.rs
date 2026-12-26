@@ -9,8 +9,10 @@ use messagerie_app::Message;
 use super::Page;
 use crate::{
     rows::{self, Deeds},
+    session::Screen,
     ui::{
         balloon::{Act, Row},
+        file,
         menu::{self, Menu},
         question::{self, Answer},
     },
@@ -29,6 +31,18 @@ impl Page {
                 }
             }
             Act::Follow(message) => self.trace(message),
+            Act::Open => {
+                let shelf = row.shown.borrow().shelf.clone();
+                if let Some(shelf) = shelf {
+                    self.viewed.replace(Some(row.key()));
+                    self.session.go(Screen::Viewer(shelf));
+                }
+            }
+            Act::Save => {
+                if let Some(shelf) = &row.shown.borrow().shelf {
+                    file::save(&self.session, shelf);
+                }
+            }
             // Toucher sa réaction la retire, toucher celle de l'ami la reprend.
             Act::Mark(mark) => self.react(shown.message, (!mark.mine).then_some(mark.emoji)),
         }
@@ -75,6 +89,10 @@ impl Page {
         if can.edit {
             let (composer, of) = (self.composer.clone(), message.clone());
             menu.add(words::EDIT, move || composer.edit(&of, &of.text));
+        }
+        if can.save {
+            let (page, from) = (self.clone(), row.clone());
+            menu.add(words::SAVE, move || page.act(&from, Act::Save));
         }
         let page = self.clone();
         menu.add_danger(words::DELETE, move || page.delete(message, can.delete_for_all));

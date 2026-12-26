@@ -4,17 +4,23 @@ Un ordre par ligne, en JSON ; une réponse par ligne. Lancé par run.sh."""
 
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 import time
 
 import gi
 
+sys.dont_write_bytecode = True
+from mouse import RIGHT, Mouse  # noqa: E402
+
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
 
 LONGEST = 10
 app = None
+giver = None
+mouse = None
 
 
 def everything(node, depth=0):
@@ -61,8 +67,8 @@ def find(text, acting=False):
     return None
 
 
-def until(what, found):
-    end = time.monotonic() + LONGEST
+def until(what, found, longest=LONGEST):
+    end = time.monotonic() + longest
     while True:
         seen = found()
         if seen:
@@ -189,6 +195,46 @@ def windows():
     return count
 
 
+def downloads():
+    return pathlib.Path.home() / "Downloads"
+
+
+def color(name, x, y):
+    boxes = [one.get_extents(Atspi.CoordType.WINDOW) for one in shown() if told(one) == name]
+    boxes = [one for one in boxes if one.width > 0]
+    if not boxes:
+        return None
+    box = boxes[-1]
+    return pixel(int(box.x + box.width * float(x)), int(box.y + box.height * float(y)))
+
+
+def pixel(x, y):
+    at = f"{x},{y} 1x1"
+    seen = subprocess.run(["grim", "-t", "ppm", "-g", at, "-"], check=True, capture_output=True)
+    return list(seen.stdout[-3:])
+
+
+def drag(path):
+    """Une autre fenêtre à droite, d'où tirer ce fichier avec la souris."""
+    global giver
+    giver = subprocess.Popen(["python3", str(pathlib.Path(__file__).with_name("giver.py")), path],
+                             stdout=sys.stderr)
+    until("la fenêtre qui donne", lambda: find("À tirer"))
+    time.sleep(0.5)
+    width, height = size()
+    hand = pointer()
+    hand.move(width * 3 // 4, height // 2)
+    hand.press()
+    for step in range(1, 21):
+        hand.move(width * 3 // 4 - step * width // 40, height // 2)
+
+
+def pointer():
+    global mouse
+    mouse = mouse or Mouse(size())
+    return mouse
+
+
 def obey(order):
     global app
     act, given = order["act"], order.get("given", [])
@@ -206,6 +252,19 @@ def obey(order):
         return subprocess.run(given, stdout=sys.stderr, timeout=LONGEST).returncode
     elif act == "see":
         until(given[0], lambda: find(given[0]))
+    elif act == "wait":
+        # L'app d'essai chiffre lentement les gros fichiers.
+        until(given[0], lambda: find(given[0]), 60)
+    elif act == "place":
+        until(given[0], lambda: find(given[0]))
+        return place(given[0])
+    elif act == "over":
+        x, y, width, height = place(given[0])
+        pointer().move(x + width // 2, y + height // 2)
+    elif act == "right_click":
+        x, y, width, height = place(given[0])
+        pointer().move(x + width // 2, y + height // 2)
+        pointer().click(RIGHT)
     elif act == "gone":
         until(f"la fin de « {given[0]} »", lambda: not find(given[0]))
     elif act == "has":
@@ -261,6 +320,49 @@ def obey(order):
         return able(given[0])
     elif act == "texts":
         return [one for one in map(told, shown()) if one]
+    elif act == "count":
+        until(f"{given[1]} fois « {given[0]} »", lambda: len(
+            [one for one in shown() if told(one) == given[0]]) >= int(given[1]))
+    elif act == "pick":
+        until("la fenêtre des fichiers", lambda: windows() > 1)
+        time.sleep(0.5)
+        subprocess.run(["wtype", given[0]], check=True)
+        time.sleep(0.3)
+        subprocess.run(["wtype", "-k", "Return"], check=True)
+        until("la fin de la fenêtre des fichiers", lambda: windows() == 1)
+    elif act == "clip":
+        with open(given[1], "rb") as what:
+            subprocess.run(["wl-copy", "--type", given[0]], stdin=what, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif act == "drag":
+        drag(given[0])
+    elif act == "drop":
+        pointer().release()
+        time.sleep(0.5)
+        giver.kill()
+        giver.wait()
+        until("une seule fenêtre", lambda: windows() == 1)
+    elif act == "colored":
+        wanted = [int(one) for one in given[3:]]
+        seen = []
+
+        def near():
+            seen[:] = color(*given[:3]) or []
+            return seen and all(abs(a - b) < 60 for a, b in zip(seen, wanted))
+
+        try:
+            until(f"la couleur {wanted} sur « {given[0]} »", near)
+        except AssertionError as error:
+            raise AssertionError(f"vu : {seen}. {error}") from None
+    elif act == "pixel":
+        wanted = [int(one) for one in given[2:]]
+        until(f"la couleur {wanted} en {given[:2]}", lambda: pixel(*given[:2]) == wanted)
+    elif act == "downloaded":
+        path = downloads() / given[0]
+        until(f"{given[0]} dans les téléchargements", path.exists, 60)
+        until("« Enregistré »", lambda: begins("Enregistré dans"), 60)
+        shutil.copyfile(path, given[1])
+        return path.stat().st_mode & 0o777
     elif act == "copied":
         return subprocess.run(["wl-paste", "-n"], capture_output=True, text=True).stdout
     elif act == "close":

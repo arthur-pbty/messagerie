@@ -114,6 +114,8 @@ fn paint() {
         ("marker", c.marker),
         ("on-marker", c.on_marker),
         ("red", c.red),
+        // Par-dessus une photo, toujours sombre.
+        ("over", if c.gum == c.paper { "#000000" } else { "#10174A" }),
     ];
     let named: String = named.iter().map(|(name, value)| format!("--{name}: {value}; ")).collect();
     let provider = gtk::CssProvider::new();

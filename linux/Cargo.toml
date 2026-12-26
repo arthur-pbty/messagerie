@@ -28,6 +28,9 @@ rand.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 zeroize.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff"] }
+gif = "0.14"
+moxcms = "0.8"
 
 [dev-dependencies]
 axum.workspace = true

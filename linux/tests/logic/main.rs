@@ -6,8 +6,11 @@ mod computer;
 mod discussion;
 mod files;
 mod form;
+mod images;
 mod live;
 mod moments;
+#[path = "../pictures/mod.rs"]
+mod pictures;
 mod privacy;
 mod rows;
 mod session;

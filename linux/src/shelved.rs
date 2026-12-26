@@ -20,7 +20,7 @@ pub struct Shelved {
     /// La session le garde : il ne la garde pas.
     session: Weak<Session>,
     pub conversation: String,
-    message: Message,
+    pub message: Message,
     pub file: File,
     /// Où en est son envoi ou sa réception, de 0 à 1.
     pub done: Live<f32>,
@@ -40,6 +40,8 @@ impl PartialEq for Shelved {
         std::ptr::eq(self, other)
     }
 }
+
+impl Eq for Shelved {}
 
 impl fmt::Debug for Shelved {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {

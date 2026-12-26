@@ -70,12 +70,15 @@ pub enum Screen {
     Conversation(String),
     Friend(String),
     Scheduled(String),
+    /// Une photo ou une vidéo, en grand.
+    Viewer(Rc<Shelved>),
 }
 
 impl Screen {
     pub fn conversation(&self) -> Option<&str> {
         match self {
             Self::Conversation(id) | Self::Friend(id) | Self::Scheduled(id) => Some(id),
+            Self::Viewer(shelf) => Some(&shelf.conversation),
             _ => None,
         }
     }

@@ -287,3 +287,17 @@ fn with_the_keyboard_alone() {
         one.text == "Celui-là" && one.reply_to.as_ref() == Some(&second)
     });
 }
+
+/// À la souris : le bouton se montre au survol, et le clic droit ouvre le menu.
+#[test]
+fn with_the_mouse() {
+    let mut talk = Talk::new();
+    talk.says("Bonjour");
+    talk.desk.over("Bonjour");
+    talk.desk.picture("survol");
+    talk.desk.right_click("Bonjour");
+    talk.desk.see(words::REPLY);
+    talk.desk.picture("clic-droit");
+    talk.desk.press("Escape");
+    talk.desk.gone(words::REPLY);
+}

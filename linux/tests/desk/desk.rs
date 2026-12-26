@@ -7,6 +7,7 @@ use std::{
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
 };
 
+use gtk::prelude::FileExt;
 use messagerie_linux::words;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -84,6 +85,27 @@ impl Desk {
 
     pub fn see(&mut self, text: &str) {
         self.ask("see", &[text]);
+    }
+
+    /// Pour un gros fichier, que l'app d'essai prépare lentement.
+    pub fn wait(&mut self, text: &str) {
+        self.ask("wait", &[text]);
+    }
+
+    /// Gauche, haut, droite et bas de ce texte, dans la fenêtre.
+    pub fn place(&mut self, text: &str) -> [i64; 4] {
+        let told = self.ask("place", &[text]);
+        let [x, y, width, height] = [0, 1, 2, 3].map(|at| told[at].as_i64().unwrap());
+        [x, y, x + width, y + height]
+    }
+
+    /// Met la souris dessus.
+    pub fn over(&mut self, text: &str) {
+        self.ask("over", &[text]);
+    }
+
+    pub fn right_click(&mut self, text: &str) {
+        self.ask("right_click", &[text]);
     }
 
     pub fn has(&mut self, text: &str) -> bool {
@@ -248,6 +270,63 @@ impl Desk {
     /// Le temps qu'un mouvement que rien n'annonce soit fini.
     pub fn pause(&mut self, milliseconds: u64) {
         std::thread::sleep(std::time::Duration::from_millis(milliseconds));
+    }
+
+    /// Joint ce fichier, choisi dans la fenêtre du système. `what` : l'entrée du menu.
+    pub fn attach(&mut self, what: &str, file: &Path) {
+        self.click(words::ATTACH);
+        self.answer(what);
+        self.ask("pick", &[file.to_str().unwrap()]);
+    }
+
+    /// Colle ceci dans le message, copié d'un autre programme.
+    pub fn paste(&mut self, kind: &str, what: &[u8]) {
+        let copied = self.dir.path().join("copie");
+        fs::write(&copied, what).unwrap();
+        self.ask("clip", &[kind, copied.to_str().unwrap()]);
+        self.paste_again();
+    }
+
+    pub fn paste_again(&mut self) {
+        self.write(words::WRITE, "");
+        self.ask("press", &["-M", "ctrl", "v", "-m", "ctrl"]);
+    }
+
+    /// Colle des fichiers copiés dans le gestionnaire de fichiers.
+    pub fn paste_files(&mut self, files: &[&Path]) {
+        let all: Vec<_> = files.iter().map(|one| gtk::gio::File::for_path(one).uri()).collect();
+        self.paste("text/uri-list", (all.join("\r\n") + "\r\n").as_bytes());
+    }
+
+    /// Fait glisser ce fichier d'une autre fenêtre. `over` : pendant qu'il est au-dessus.
+    pub fn drag(&mut self, file: &Path, over: impl FnOnce(&mut Self)) {
+        self.ask("drag", &[file.to_str().unwrap()]);
+        over(self);
+        self.ask("drop", &[""; 0]);
+    }
+
+    /// Attend que ce bouton ou cette image ait cette couleur, à cette place, de 0 à 1.
+    pub fn colored(&mut self, name: &str, x: f64, y: f64, wanted: [u8; 4]) {
+        let [red, green, blue, _] = wanted.map(|one| one.to_string());
+        self.ask("colored", &[name, &x.to_string(), &y.to_string(), &red, &green, &blue]);
+    }
+
+    /// Attend cette couleur, en ce point de l'écran.
+    pub fn pixel(&mut self, x: i64, y: i64, wanted: [u8; 3]) {
+        let told = [x, y].into_iter().chain(wanted.map(i64::from)).map(|one| one.to_string());
+        self.ask("pixel", &told.collect::<Vec<_>>());
+    }
+
+    /// Attend ce fichier dans les téléchargements. Rend son contenu et ses droits.
+    pub fn downloaded(&mut self, name: &str) -> (Vec<u8>, u64) {
+        let copy = self.dir.path().join("telecharge");
+        let mode = self.ask("downloaded", &[name, copy.to_str().unwrap()]).as_u64().unwrap();
+        (fs::read(copy).unwrap(), mode)
+    }
+
+    /// Attend ce texte, autant de fois.
+    pub fn count(&mut self, text: &str, times: usize) {
+        self.ask("count", &[text, &times.to_string()]);
     }
 
     pub fn copy(&mut self) {

@@ -7,6 +7,7 @@ use gtk::{gdk, glib};
 use messagerie_app::Content;
 
 use super::{
+    file::{Ask, FileView},
     menu,
     parts::{button, column, problem, say, text},
 };
@@ -19,6 +20,7 @@ use crate::{
 const WIDEST: i32 = 544;
 /// Le vide de l'autre côté : il dit de qui est le message.
 const BESIDE: i32 = 44;
+const BORDERS: i32 = 4;
 /// Entouré un instant.
 const FOUND: Duration = Duration::from_millis(1_500);
 
@@ -69,6 +71,9 @@ pub enum Act {
     Follow(String),
     /// L'emoji touché, sous le message.
     Mark(Mark),
+    /// Son fichier, en grand ou dans les téléchargements.
+    Open,
+    Save,
 }
 
 type Acting = Box<dyn Fn(&Rc<Row>, Act)>;
@@ -82,6 +87,7 @@ pub struct Row {
     paper: RefCell<Option<gtk::Box>>,
     /// La citation et les réactions, au clavier seulement depuis ce message.
     within: RefCell<Vec<gtk::Button>>,
+    file: RefCell<Option<Rc<FileView>>>,
     act: Acting,
 }
 
@@ -96,6 +102,7 @@ impl Row {
             whole: RefCell::default(),
             paper: RefCell::default(),
             within: RefCell::default(),
+            file: RefCell::default(),
             act: Box::new(act),
         });
         row.listen();
@@ -179,6 +186,25 @@ impl Row {
         Some(said.text().chars().skip(from).take(to - from).collect())
     }
 
+    /// Près de ce qu'on voit, son image arrive. Loin, elle rend sa mémoire.
+    pub fn approach(&self, near: bool) {
+        if let Some(file) = &*self.file.borrow() {
+            file.approach(near);
+        }
+    }
+
+    pub fn has_file(&self) -> bool {
+        self.file.borrow().is_some()
+    }
+
+    /// Ce que fait la touche Entrée sur ce message.
+    pub fn enter(&self) {
+        let file = self.file.borrow().clone();
+        if let Some(file) = file {
+            file.enter();
+        }
+    }
+
     /// Plus rien de choisi.
     pub fn release(&self) {
         if let Some(said) = &*self.said.borrow() {
@@ -235,13 +261,20 @@ impl Row {
         if let Some(quote) = &balloon.quote {
             paper.append(&self.cited(quote));
         }
+        let file = self.filed(&balloon);
+        if let Some(file) = &file {
+            paper.append(&file.widget);
+            paper.add_css_class("filed");
+        }
         said.set_visible(!said.label().is_empty());
         paper.append(&said);
         paper.add_css_class("balloon");
         paper.add_css_class(look(&balloon));
+        // Le texte ne dépasse pas de l'image.
+        let widest = file.and_then(|file| file.widest()).map_or(WIDEST, |wide| wide + BORDERS);
         let held = adw::Clamp::builder()
-            .maximum_size(WIDEST)
-            .tightening_threshold(WIDEST)
+            .maximum_size(widest)
+            .tightening_threshold(widest)
             .child(&paper)
             .build();
         let line = gtk::Box::builder().halign(side).build();
@@ -292,6 +325,39 @@ impl Row {
         if had_keyboard && !self.widget.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) {
             self.widget.grab_focus();
         }
+    }
+
+    /// Son fichier. Le même reste à l'écran quand le reste du message change.
+    fn filed(self: &Rc<Self>, balloon: &Balloon) -> Option<Rc<FileView>> {
+        let before = self.file.take();
+        let shelf = balloon.shelf.as_ref()?;
+        let file = before.filter(|file| file.shelf == *shelf).unwrap_or_else(|| {
+            let row = Rc::downgrade(self);
+            let file = FileView::new(shelf, move |ask| {
+                if let Some(row) = row.upgrade() {
+                    let act = match ask {
+                        Ask::Open => Act::Open,
+                        Ask::Save => Act::Save,
+                        Ask::Withdraw => Act::Discard,
+                    };
+                    (row.act)(&row, act);
+                }
+            });
+            // Une carte prend la place de l'image : la bulle change de largeur.
+            shelf.broken.watch(self, |row, _| row.fill());
+            file
+        });
+        if let Some(paper) = file.widget.parent().and_downcast::<gtk::Box>() {
+            paper.remove(&file.widget);
+        }
+        let outgoing = balloon.shown.outgoing.as_ref();
+        file.leave(outgoing.is_some_and(|one| one.failure.is_none()));
+        for one in file.buttons() {
+            one.set_can_focus(self.widget.is_focusable());
+            self.within.borrow_mut().push(one.clone());
+        }
+        self.file.replace(Some(file.clone()));
+        Some(file)
     }
 
     /// Se voit au survol. Au clavier, c'est la touche Menu.

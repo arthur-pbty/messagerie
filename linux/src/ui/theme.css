@@ -158,3 +158,29 @@ spinbutton:focus-within { border-color: var(--action); box-shadow: 0 0 0 1px var
 popover.emoji-picker > contents { background: var(--paper); color: var(--ink); border: 1.5px solid var(--line); border-radius: 4px; }
 popover.emoji-picker entry { background: none; color: var(--ink); border: 2px solid var(--line); border-radius: 4px; outline: none; }
 popover.emoji-picker entry:focus-within { border-color: var(--action); }
+
+/* Les photos et les fichiers. */
+.balloon.filed { padding: 0; }
+.balloon.filed > label { margin: 6px 11px; }
+.balloon.filed > button.quote { margin: 5px 11px 3px; }
+.frame { border-radius: 2px; background: var(--gum); }
+.balloon.mine .frame { background: rgba(255, 255, 255, 0.14); }
+button.seen { padding: 0; min-width: 0; min-height: 0; border: none; border-radius: 2px; background: none; box-shadow: none; }
+button.seen:hover picture { filter: brightness(0.94); }
+button.seen:focus-visible { outline: 3px solid var(--marker); outline-offset: -3px; box-shadow: inset 0 0 0 5px var(--over); }
+.round { background: var(--over); color: #FFFFFF; border-radius: 24px; min-width: 48px; min-height: 48px; }
+label.pill { background: var(--over); color: #FFFFFF; border-radius: 4px; margin: 6px; padding: 1px 8px 2px; font-size: 10.9pt; line-height: 16.1pt; font-feature-settings: "tnum"; }
+button.over { background: var(--over); color: #FFFFFF; border: none; border-radius: 4px; box-shadow: none; padding: 6px 12px; min-height: 0; font-weight: 600; }
+.frame button.over { margin: 6px; padding: 2px 10px; }
+button.over:hover { background: color-mix(in srgb, #FFFFFF 18%, var(--over)); }
+button.over:focus-visible { outline: 3px solid #FFFFFF; outline-offset: -3px; }
+button.card { padding: 8px 11px; color: inherit; }
+.balloon.mine label.small, .balloon.mine button.link, .balloon.mine button.card { color: #FFFFFF; }
+.balloon.mine label.problem { color: #FFFFFF; }
+.balloon.waiting button.card, .balloon.stuck button.card { color: var(--ink); }
+.thumbnail { border-radius: 4px; background: var(--gum); }
+label.veil { background: color-mix(in srgb, var(--gum) 94%, transparent); color: var(--ink); border: 3px dashed var(--action); border-radius: 4px; font-size: 14.25pt; font-weight: 700; margin: 8px; }
+.viewer { background: var(--over); color: #FFFFFF; }
+.viewer .bar { padding: 4px 12px 6px; }
+.viewer label.small { color: #FFFFFF; }
+.viewer .stage:focus-visible { box-shadow: inset 0 0 0 3px #FFFFFF; }

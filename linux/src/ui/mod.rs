@@ -2,21 +2,25 @@
 
 mod account;
 mod balloon;
+mod chosen;
 mod composer;
 mod conversation;
 mod drawing;
 mod durations;
 mod envelope;
 mod field;
+mod file;
 mod friends;
 mod menu;
 mod parts;
+mod picture;
 mod question;
 mod schedule;
 mod scheduled;
 mod screens;
 mod shell;
 mod theme;
+mod viewer;
 
 use std::{cell::OnceCell, rc::Rc};
 

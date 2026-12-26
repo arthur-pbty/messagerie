@@ -6,10 +6,11 @@ use std::{
 };
 
 use adw::prelude::*;
-use gtk::{gdk, glib};
+use gtk::{gdk, gio, glib};
 use messagerie_app::{Conversation, Message};
 
 use super::{
+    chosen::Selection,
     menu::{self, Menu},
     parts::{Shared, button, column, problem, say, sentence, text},
     schedule,
@@ -18,9 +19,12 @@ use crate::{
     composer::Composer as Sender,
     dates,
     discussion::Discussion,
+    files,
+    given::{self, Given},
     rows::{self, Shown},
     session::Screen,
     words,
+    writing::Chosen,
 };
 
 pub struct Composer {
@@ -41,6 +45,9 @@ pub struct Composer {
     stopping: gtk::Button,
     attach: gtk::Button,
     sending: gtk::Button,
+    chosen: Rc<Selection>,
+    /// « Dépose pour joindre »
+    veil: gtk::Label,
     /// Un message déjà envoyé, en train de changer. Ce qui était commencé attend.
     editing: RefCell<Option<Message>>,
     /// L'app remet un texte : la personne n'écrit pas.
@@ -101,6 +108,23 @@ impl Composer {
                 stopping: sign("window-close-symbolic", words::STOP_REPLYING, acts(Self::give_up)),
                 attach: sign("list-add-symbolic", words::ATTACH, acts(Self::offer)),
                 sending: button(words::SEND, "primary", acts(Self::send)),
+                chosen: {
+                    let (removing, refusing) = (this.clone(), this.clone());
+                    Selection::new(
+                        move |one| {
+                            if let Some(composer) = removing.upgrade() {
+                                composer.sender.writing.remove(one);
+                                composer.enter();
+                            }
+                        },
+                        move |one| {
+                            if let Some(composer) = refusing.upgrade() {
+                                composer.refuse(one);
+                            }
+                        },
+                    )
+                },
+                veil: text(words::DROP, "veil"),
                 editing: RefCell::default(),
                 filling: Cell::default(),
             }
@@ -159,6 +183,7 @@ impl Composer {
         self.widget.append(&self.vanishing);
         self.widget.append(&self.trouble);
         self.widget.append(&self.about);
+        self.widget.append(&self.chosen.widget);
         self.widget.append(&line);
     }
 
@@ -184,6 +209,18 @@ impl Composer {
         self.sender.writing.reply_to.show(self, |composer, to| {
             composer.discussion.answers(to.as_deref());
             composer.show();
+        });
+        self.sender.writing.chosen.show(self, |composer, chosen| composer.chosen.show(&chosen));
+        self.sender.writing.leaving.show(self, |composer, leaving| composer.chosen.leave(leaving));
+        let pasting = Rc::downgrade(self);
+        self.entry.connect_paste_clipboard(move |entry| {
+            let clipboard = entry.clipboard();
+            let Some(composer) = pasting.upgrade().filter(|_| given::holds(&clipboard.formats()))
+            else {
+                return;
+            };
+            entry.stop_signal_emission_by_name("paste-clipboard");
+            composer.paste(clipboard);
         });
         // Le message auquel on répond a pu être trouvé.
         self.discussion.messages.watch(self, |composer, _| composer.show());
@@ -237,6 +274,7 @@ impl Composer {
         self.citing.set_visible(!is_editing);
         call(&self.stopping, if is_editing { words::STOP_EDITING } else { words::STOP_REPLYING });
         self.attach.set_visible(!is_editing);
+        self.chosen.widget.set_visible(!is_editing);
         let send = if is_editing { words::FRIEND_SAVE } else { words::SEND };
         // Le même mot remis ferait redire le bouton.
         if self.sending.label().as_deref() != Some(send) {
@@ -363,9 +401,158 @@ impl Composer {
 
     fn offer(self: &Rc<Self>) {
         let menu = Menu::new();
+        for (said, pictures) in [(words::ATTACH_PICTURES, true), (words::ATTACH_FILES, false)] {
+            let composer = self.clone();
+            menu.add(said, move || composer.pick(pictures));
+        }
         let composer = self.clone();
         menu.add(words::SCHEDULE, move || composer.plan());
         menu.open(&self.widget, &menu::place(&self.attach, &self.widget), gtk::Align::Start);
+    }
+
+    /// Dans la fenêtre du système. « Photo ou vidéo » allège, « Fichier » envoie tel quel.
+    fn pick(self: &Rc<Self>, pictures: bool) {
+        let said = if pictures { words::ATTACH_PICTURES } else { words::ATTACH_FILES };
+        let dialog = gtk::FileDialog::builder().title(said).modal(true).build();
+        if pictures {
+            let filter = gtk::FileFilter::new();
+            filter.set_name(Some(said));
+            for ending in files::PICTURES.iter().chain(&files::FILMS) {
+                filter.add_suffix(ending);
+            }
+            dialog.set_default_filter(Some(&filter));
+        }
+        let window = self.widget.root().and_downcast::<gtk::Window>();
+        let composer = self.clone();
+        glib::spawn_future_local(async move {
+            // Fermée sans rien choisir : rien à dire.
+            let Ok(all) = dialog.open_multiple_future(window.as_ref()).await else { return };
+            let all = all.iter::<gio::File>().flatten().collect();
+            composer.take(all, !pictures).await;
+        });
+    }
+
+    /// Joint ces fichiers.
+    async fn take(self: &Rc<Self>, all: Vec<gio::File>, as_is: bool) {
+        let lot = given::sort(all).await;
+        // L'ami a pu nous retirer pendant le choix.
+        if !self.widget.is_visible() {
+            return;
+        }
+        let trouble = if lot.folder {
+            Some(words::FOLDER_REFUSED)
+        } else {
+            lot.unreadable.then_some(words::FILE_UNREADABLE)
+        };
+        self.join(lot.files, as_is);
+        if let Some(trouble) = trouble {
+            say(&self.trouble, trouble);
+        }
+    }
+
+    fn join(self: &Rc<Self>, all: Vec<Given>, as_is: bool) {
+        if self.editing.borrow().is_some() {
+            self.quit();
+        }
+        say(&self.trouble, "");
+        for one in all {
+            let name = one.name.clone();
+            let new = || {
+                Chosen::new(&name, &self.session, async move |engine| {
+                    one.prepare(engine, as_is).await
+                })
+            };
+            if !self.sender.writing.add(new) {
+                say(&self.trouble, words::TOO_MANY_FILES);
+                break;
+            }
+        }
+        self.enter();
+    }
+
+    /// Celui-ci ne pourra pas partir.
+    fn refuse(&self, one: &Rc<Chosen>) {
+        // Deux signes du même fichier : le premier l'a déjà retiré.
+        if self.sender.writing.chosen.get().contains(one) {
+            self.sender.writing.remove(one);
+            self.tell(one.failure.get().map_or(Ok(()), Err));
+        }
+    }
+
+    fn paste(self: &Rc<Self>, clipboard: gdk::Clipboard) {
+        let composer = self.clone();
+        glib::spawn_future_local(async move {
+            let now = glib::Priority::DEFAULT;
+            if given::holds_files(&clipboard.formats()) {
+                let list = clipboard.read_value_future(gdk::FileList::static_type(), now).await;
+                let all = list.ok().and_then(|list| list.get::<gdk::FileList>().ok());
+                match all.map(|all| all.files()) {
+                    Some(all) if !all.is_empty() => composer.take(all, false).await,
+                    _ => say(&composer.trouble, words::FILE_UNREADABLE),
+                }
+                return;
+            }
+            let image = clipboard.read_texture_future().await.ok().flatten();
+            composer.draw(image).await;
+        });
+    }
+
+    /// Une image collée ou déposée.
+    async fn draw(self: &Rc<Self>, image: Option<gdk::Texture>) {
+        let given = match image {
+            Some(image) => Given::pasted(image).await,
+            None => None,
+        };
+        match given {
+            Some(given) if self.widget.is_visible() => self.join(vec![given], false),
+            Some(_) => {}
+            None => say(&self.trouble, words::FILE_UNREADABLE),
+        }
+    }
+
+    /// Ce qu'on tire d'une autre fenêtre, n'importe où sur `whole`.
+    pub fn accept(self: &Rc<Self>, whole: &gtk::Overlay) {
+        self.veil.set_visible(false);
+        self.veil.set_can_target(false);
+        self.veil.set_xalign(0.5);
+        whole.add_overlay(&self.veil);
+        let target = gtk::DropTarget::new(glib::Type::INVALID, gdk::DragAction::COPY);
+        target.set_types(&[gdk::FileList::static_type(), gdk::Texture::static_type()]);
+        // Le champ du texte prendrait le nom du fichier.
+        target.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let composer = Rc::downgrade(self);
+        target.connect_accept(move |_, drop| {
+            composer.upgrade().is_some_and(|composer| {
+                composer.widget.is_visible() && given::holds(&drop.formats())
+            })
+        });
+        let veil = self.veil.downgrade();
+        let cover = move |on| {
+            if let Some(veil) = veil.upgrade() {
+                veil.set_visible(on);
+            }
+        };
+        let uncover = cover.clone();
+        target.connect_enter(move |_, _, _| {
+            cover(true);
+            gdk::DragAction::COPY
+        });
+        target.connect_leave(move |_| uncover(false));
+        let composer = Rc::downgrade(self);
+        target.connect_drop(move |_, value, _, _| {
+            let Some(composer) = composer.upgrade() else { return false };
+            composer.veil.set_visible(false);
+            let files = value.get::<gdk::FileList>().ok().map(|all| all.files());
+            let image = value.get::<gdk::Texture>().ok();
+            glib::spawn_future_local(async move {
+                match files {
+                    Some(files) => composer.take(files, false).await,
+                    None => composer.draw(image).await,
+                }
+            });
+            true
+        });
+        whole.add_controller(target);
     }
 
     fn plan(self: &Rc<Self>) {

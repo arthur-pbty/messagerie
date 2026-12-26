@@ -14,7 +14,7 @@ use super::{
     envelope::Envelope,
     friends,
     parts::{self, Banner, Shared, View, button, column, text},
-    scheduled, screens,
+    picture, scheduled, screens, viewer,
 };
 use crate::{
     lining,
@@ -109,6 +109,13 @@ impl Shell {
         under.append(&choose);
         under.append(&middle);
 
+        // Réduite d'un coup, la fenêtre prend d'abord sa nouvelle taille : l'écran s'y range après.
+        let under = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::External)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .child(&under)
+            .build();
+
         let all = column(0);
         all.append(&top);
         all.append(&banners);
@@ -149,7 +156,12 @@ impl Inside {
         let session = &self.session;
         session.stage.watch(self, |shell, _| shell.later());
         session.screens.watch(self, |shell, _| shell.later());
-        session.account.watch(self, |shell, _| shell.later());
+        session.account.watch(self, |shell, account| {
+            if account.is_none() {
+                picture::forget();
+            }
+            shell.later();
+        });
         session.invitation.watch(self, |shell, _| shell.later());
         session.conversations.watch(self, |shell, _| shell.later());
         session.accepting.watch(self, |shell, _| shell.later());
@@ -267,6 +279,7 @@ impl Inside {
         let is_list = screen == Screen::Conversations;
         let beside = first.is_none()
             && f64::from(width) >= WIDE * letters
+            && !matches!(screen, Screen::Viewer(_))
             && (is_list || screen.conversation().is_some());
 
         self.beside.set(beside);
@@ -343,6 +356,7 @@ impl Inside {
             Page::Screen(Screen::AddFriend) => friends::add(session),
             Page::Screen(Screen::Invited) => friends::invited(session),
             Page::Screen(Screen::Friend(id)) => friends::card(session, id)?,
+            Page::Screen(Screen::Viewer(shelf)) => viewer::viewer(session, shelf),
             Page::Screen(Screen::Scheduled(id)) => scheduled::scheduled(session, id)?,
             Page::Screen(Screen::Conversation(id)) => {
                 conversation::conversation(session, id, &self.beside)?
@@ -368,7 +382,7 @@ impl Inside {
         let height = if height == 0 { self.window.default_height() } else { height };
         match page {
             _ if beside || height < SHORT => NARROW,
-            Page::Screen(Screen::Conversation(_)) => NARROW,
+            Page::Screen(Screen::Conversation(_) | Screen::Viewer(_)) => NARROW,
             Page::Stage(_) | Page::Screen(Screen::Welcome | Screen::Invited) => {
                 (height * 3 / 10).clamp(160, 272)
             }

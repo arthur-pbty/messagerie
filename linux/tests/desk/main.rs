@@ -5,9 +5,12 @@ mod account;
 mod actions;
 mod comfort;
 mod desk;
+mod files;
 mod friends;
 mod messages;
 mod opening;
+#[path = "../pictures/mod.rs"]
+mod pictures;
 #[path = "../../../crates/app/tests/support/mod.rs"]
 mod support;
 
