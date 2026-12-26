@@ -85,6 +85,8 @@ test.describe('on a Windows computer', () => {
     await expect(offer(page)).toHaveCount(0);
     const link = page.getByRole('link', { name: "Télécharger l'app" });
     await expect(link).toHaveAttribute('href', '/windows/Messagerie-installer.exe');
+    // Edge, puis Windows, se méfient d'un programme qu'ils ne connaissent pas.
+    await expect(page.getByText('Conserver quand même')).toBeVisible();
     await expect(page.getByText('Exécuter quand même')).toBeVisible();
     await fits(page);
 
