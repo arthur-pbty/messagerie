@@ -3,7 +3,7 @@
   import type { Device, Settings } from '../core/types.ts';
   import { durationOf, lastSeen, messageFor, sizeOf, text } from '../lib/messages.ts';
   import { codeOf, type Session } from '../lib/session.svelte.ts';
-  import AndroidApp from '../parts/AndroidApp.svelte';
+  import NativeApp from '../parts/NativeApp.svelte';
   import Confirm from '../parts/Confirm.svelte';
   import CopyButton from '../parts/CopyButton.svelte';
   import Duration from '../parts/Duration.svelte';
@@ -110,7 +110,7 @@
   <p class="soft">{text.account.idUse}</p>
 </section>
 
-<AndroidApp />
+<NativeApp />
 
 <section>
   <h2>{text.account.devices}</h2>

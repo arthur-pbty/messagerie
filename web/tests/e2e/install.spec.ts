@@ -2,6 +2,7 @@ import { expect, test, type Page } from './site.ts';
 import { befriend, createLink, fits, join, openAccount } from './steps.ts';
 
 const offer = (page: Page) => page.getByRole('heading', { name: "L'app pour ton téléphone" });
+const offerOnWindows = (page: Page) => page.getByRole('heading', { name: "L'app pour ton ordinateur" });
 
 /** Ce que le site propose aux téléphones Android. `null` : pas encore d'app. */
 const publish = (page: Page, version: string | null) =>
@@ -9,13 +10,20 @@ const publish = (page: Page, version: string | null) =>
     version ? route.fulfill({ body: version }) : route.fulfill({ status: 404 }),
   );
 
-test('a computer is not offered the Android app', async ({ page }) => {
-  await publish(page, '12');
+/** Ce que le site propose aux ordinateurs Windows. */
+const publishWindows = (page: Page, there: boolean) =>
+  page.route('**/windows/annonce.txt', (route) =>
+    there ? route.fulfill({ body: 'signature\nannonce' }) : route.fulfill({ status: 404 }),
+  );
+
+test('another computer is offered nothing', async ({ page }) => {
+  await Promise.all([publish(page, '12'), publishWindows(page, true)]);
   let asked = 0;
-  page.on('request', (request) => void (asked += Number(request.url().includes('/android/'))));
+  page.on('request', (request) => void (asked += Number(/\/(android|windows)\//.test(request.url()))));
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'Créer un compte' })).toBeVisible();
   await expect(offer(page)).toHaveCount(0);
+  await expect(offerOnWindows(page)).toHaveCount(0);
   expect(asked).toBe(0);
 });
 
@@ -61,5 +69,38 @@ test.describe('on an Android phone', () => {
     await expect(offer(page)).toHaveCount(0);
     await Promise.all([join(page, 'Léa'), join(otherPage, 'Zoé')]);
     await befriend(page, otherPage);
+  });
+});
+
+test.describe('on a Windows computer', () => {
+  test.use({
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36',
+  });
+
+  test('the app is offered before signing up, and in the account', async ({ page }) => {
+    await publishWindows(page, true);
+    await page.goto('/');
+    await expect(offerOnWindows(page)).toBeVisible();
+    await expect(offer(page)).toHaveCount(0);
+    const link = page.getByRole('link', { name: "Télécharger l'app" });
+    await expect(link).toHaveAttribute('href', '/windows/Messagerie-installer.exe');
+    await expect(page.getByText('Exécuter quand même')).toBeVisible();
+    await fits(page);
+
+    await join(page, 'Léa');
+    await expect(offerOnWindows(page)).toHaveCount(0);
+    await openAccount(page, 'Léa');
+    await expect(offerOnWindows(page)).toBeVisible();
+    await fits(page);
+  });
+
+  test('nothing is offered while there is no app', async ({ page }) => {
+    await publishWindows(page, false);
+    const asked = page.waitForResponse('**/windows/annonce.txt');
+    await page.goto('/');
+    await asked;
+    await expect(page.getByRole('link', { name: 'Créer un compte' })).toBeVisible();
+    await expect(offerOnWindows(page)).toHaveCount(0);
   });
 });
