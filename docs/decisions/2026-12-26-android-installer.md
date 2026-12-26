@@ -61,3 +61,9 @@ une erreur.
 - `make android-test` lance tout, et `android/tests.sh site` seulement l'app et le site
   ensemble.
 - Pas essayé : de vrais téléphones, un processeur ARM de 32 bits, Android 8 à 14.
+
+## Pas expliqué
+
+Une fois sur six, à la fin d'une suite où d'autres essais avaient échoué, le téléphone n'a
+pas ouvert le lien d'ami en une minute, et l'appel n'a donc pas sonné. Pas revenu depuis,
+même avec un ordinateur surchargé. L'essai dit maintenant ce que montrait le téléphone.
