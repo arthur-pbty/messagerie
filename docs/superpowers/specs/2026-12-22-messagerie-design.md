@@ -39,7 +39,7 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 
 **Appels à deux** : audio et visio.
 
-**Quatre apps** : web, Android, Windows, iPhone, chacune écrite pour son système.
+**Six apps** : web, Android, Windows, Linux, iPhone et Mac, chacune écrite pour son système. Linux et Mac ont été demandés par Arthur le 26 décembre 2026.
 
 ## Ce qu'on ne fait pas au début
 
@@ -56,7 +56,7 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 ## Contraintes
 
 - Le PC de développement est sous Linux. L'app Windows exige un Windows, même loué.
-- L'app iPhone se compile sous Linux avec [xtool](https://github.com/xtool-org/xtool), trouvé par Arthur, et s'essaie sur un vrai iPhone branché en USB : sous Linux, il n'y a pas de simulateur. À vérifier au début de l'étape iPhone : la version de Swift et de Xcode demandée, si xtool sait aussi préparer l'app pour l'installer chez les autres, et la licence de Xcode, qui le réserve aux ordinateurs Apple. Si l'un de ces points bloque, il faudra un Mac, même loué.
+- Les apps iPhone et Mac demandent un ordinateur Apple : la licence de Xcode réserve ses outils aux machines d'Apple, vérifié le 26 décembre 2026. [xtool](https://github.com/xtool-org/xtool), trouvé par Arthur, est donc écarté. Les Mac de GitHub Actions, gratuits pour un dépôt public, peuvent les compiler. Il faut aussi le compte développeur Apple (99 $/an), qu'Arthur prendra plus tard.
 - L'hébergement est chez Arthur. Serveur éteint, messagerie éteinte.
 - Personne n'a fait auditer ce code. Les briques de chiffrement sont publiques et éprouvées, mais leur assemblage est le nôtre.
 
@@ -64,7 +64,7 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 
 | Approche | Pour | Contre |
 |---|---|---|
-| **Une vraie app par système, avec un noyau de sécurité commun** (retenue) | Chaque app est rapide et à sa place sur son système. La partie délicate n'est écrite et testée qu'une fois. | Quatre interfaces à écrire. |
+| **Une vraie app par système, avec un noyau de sécurité commun** (retenue) | Chaque app est rapide et à sa place sur son système. La partie délicate n'est écrite et testée qu'une fois. | Une interface à écrire par système. |
 | Une seule app copiée partout (type Flutter) | Moins de travail. | Contredit la demande : chaque app doit être optimisée pour son système. |
 | Partir d'un système existant (Matrix, Signal) | Déjà fait, déjà relu. | Impose ses règles de compte et d'ajout d'amis, qui ne sont pas celles demandées. |
 
@@ -98,12 +98,13 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
 
 | Partie | Choix | Raison |
 |---|---|---|
-| Noyau commun | Rust, contient toute la logique client : comptes, chiffrement, synchronisation | Tourne sur les quatre systèmes et se teste sans interface |
+| Noyau commun | Rust, contient toute la logique client : comptes, chiffrement, synchronisation | Tourne sur tous les systèmes et se teste sans interface |
 | Serveur | Rust (axum) et SQLite | Un seul programme et un seul fichier à sauvegarder |
 | Web | Svelte et TypeScript, noyau compilé en WebAssembly | Léger et rapide |
 | Android | Kotlin et Jetpack Compose | Outils natifs du système |
 | Windows | C# et WinUI 3 | Outils natifs du système |
-| iPhone | Swift et SwiftUI, CallKit pour les appels | Seul moyen de sonner comme un vrai appel |
+| Linux | Rust, GTK 4 et libadwaita | Outils natifs du système ; le noyau est appelé directement, sans traduction |
+| iPhone et Mac | Swift et SwiftUI, CallKit pour les appels | Seul moyen de sonner comme un vrai appel |
 | Relais d'appels | coturn | Référence du domaine |
 
 **Règles de construction**
@@ -124,7 +125,8 @@ Avoir un endroit à soi, pour Arthur, ses amis et sa famille, que ni une entrepr
    6. mise en service chez Arthur : adresse, relais, sauvegardes, notifications, relecture de sécurité.
 2. **Android**, avec la connexion par QR code
 3. **Windows**
-4. **iPhone**
+4. **Linux**, avant l'iPhone à la demande d'Arthur
+5. **iPhone et Mac**, quand Arthur aura le compte développeur Apple
 
 Chaque morceau a son propre plan, écrit juste avant de le construire.
 
