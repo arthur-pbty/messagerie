@@ -53,6 +53,10 @@ test('the Android app lets the site in by scanning its code', async ({ page, oth
   await expect(page.getByRole('listitem')).toHaveCount(2);
 });
 
+/** Le premier des deux qui échoue arrête l'essai, et dit pourquoi. */
+const together = (site: Promise<void>, phone: Promise<string>) =>
+  Promise.all([site, phone.then((said) => expect(said).toContain('OK (1 test)'))]);
+
 test('the site and the Android app call each other', async ({ page: zoe, baseURL }) => {
   test.slow();
   await zoe.context().grantPermissions(['microphone', 'camera']);
@@ -61,22 +65,24 @@ test('the site and the Android app call each other', async ({ page: zoe, baseURL
   const secret = new URL(await createLink(zoe)).hash;
   const phone = onPhone('the_app_and_the_site_call_each_other', baseURL!, secret);
 
-  // L'app appelle en visio.
-  await expect(ringing(zoe)).toContainText("Léa t'appelle en visio", { timeout: 60_000 });
-  await button(zoe, 'Répondre').click();
-  await expect(timer(zoe)).toBeVisible();
-  await Promise.all([hears(zoe), hears(zoe, 'video')]);
-  await expect(calling(zoe, 'Léa')).toContainText('Léa a coupé son micro');
-  // L'app a tout vérifié de son côté, et raccroche.
-  await expect(calling(zoe, 'Léa')).toContainText('Appel terminé');
-  await expect(calling(zoe, 'Léa')).toHaveCount(0);
+  const site = async () => {
+    // L'app appelle en visio.
+    await expect(ringing(zoe)).toContainText("Léa t'appelle en visio", { timeout: 60_000 });
+    await button(zoe, 'Répondre').click();
+    await expect(timer(zoe)).toBeVisible();
+    await Promise.all([hears(zoe), hears(zoe, 'video')]);
+    await expect(calling(zoe, 'Léa')).toContainText('Léa a coupé son micro');
+    // L'app a tout vérifié de son côté, et raccroche.
+    await expect(calling(zoe, 'Léa')).toContainText('Appel terminé');
+    await expect(calling(zoe, 'Léa')).toHaveCount(0);
 
-  // Puis le site appelle.
-  await button(zoe, 'Appeler').click();
-  await expect(timer(zoe)).toBeVisible();
-  await hears(zoe);
-  await button(zoe, 'Raccrocher').click();
-  expect(await phone).toContain('OK (1 test)');
+    // Puis le site appelle.
+    await button(zoe, 'Appeler').click();
+    await expect(timer(zoe)).toBeVisible();
+    await hears(zoe);
+    await button(zoe, 'Raccrocher').click();
+  };
+  await together(site(), phone);
 });
 
 // L'autre moitié est dans `TrialTest.kt`. Raccourcie par R8, l'app peut perdre ce qu'il croit inutile.
@@ -111,6 +117,5 @@ test('the final app spends an evening with the site', async ({ page: zoe, baseUR
     await hears(zoe);
     await button(zoe, 'Raccrocher').click();
   };
-  // Le premier qui échoue arrête l'autre, et dit pourquoi.
-  await Promise.all([site(), phone.then((said) => expect(said).toContain('OK (1 test)'))]);
+  await together(site(), phone);
 });

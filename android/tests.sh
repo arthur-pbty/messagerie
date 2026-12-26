@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 adb="$ANDROID_HOME/platform-tools/adb"
 port=8499
-parts=8
+parts=12
 data=$(mktemp -d)
 servers=()
 stop() {

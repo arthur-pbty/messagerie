@@ -134,9 +134,11 @@ class FilesTest {
         tom.sendFile("film.mp4", FileKind.Video(320u, 240u, ""), film)
         phone.tap("Tom\u00A0: Vidéo")
         phone.until("le film") { phone.session.sound.let { it != null && it.id != voice && it.position > 0.5f } }
-        val seen = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
-        val middle = (1..9).map { seen.getPixel(seen.width * it / 10, seen.height * 45 / 100) }.toSet()
-        assertTrue("$middle", middle.size > 3)
+        // Sur un téléphone très occupé, l'image arrive un peu après le son.
+        phone.until("l'image du film") {
+            val seen = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            (1..9).map { seen.getPixel(seen.width * it / 10, seen.height * 45 / 100) }.toSet().size > 3
+        }
     }
 
     @Test
