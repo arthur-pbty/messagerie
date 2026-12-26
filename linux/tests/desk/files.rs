@@ -357,3 +357,25 @@ fn a_photo_is_opened_with_the_keyboard_alone() {
     talk.desk.inside("La mer");
     talk.desk.picture("retour-photo");
 }
+
+/// Cet ordinateur ne lit pas encore les sons ni les vidéos : l'app le dit, et propose de les garder.
+#[test]
+fn sounds_and_films_can_be_saved() {
+    let mut talk = Talk::new();
+    let bars = vec![40; 48];
+    talk.sends("vocal.m4a", FileKind::Voice { seconds: 42, bars }, &[1; 900], "");
+    let card = words::save_named(words::VOICE_RECORD, "42\u{a0}s");
+    talk.desk.see(&card);
+    talk.desk.see(words::BROKEN_VOICE);
+    talk.desk.picture("vocal-a-garder");
+    talk.desk.click(&card);
+    assert_eq!(talk.desk.downloaded("vocal.m4a").0, [1; 900]);
+
+    let film = FileKind::Video { width: 640, height: 360, preview: String::new() };
+    talk.sends("film.mp4", film, &[2; 900], "");
+    talk.desk.click(words::FILE_PLAY);
+    talk.desk.see(words::BROKEN_VIDEO);
+    talk.desk.picture("film-a-garder");
+    talk.desk.click(words::SAVE);
+    assert_eq!(talk.desk.downloaded("film.mp4").0, [2; 900]);
+}

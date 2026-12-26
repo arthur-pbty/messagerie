@@ -9,14 +9,14 @@ use std::{
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use messagerie_app::FileKind;
+use messagerie_app::{File, FileKind};
 use tokio::sync::Semaphore;
 
 use super::{
     parts::{Shared, button, column, problem, say, text},
     picture::{self, Frame, Fresh, Playing, Seen},
 };
-use crate::{images, names, sealed::Sealed, shelved::Shelved, words};
+use crate::{dates, images, names, sealed::Sealed, shelved::Shelved, words};
 
 /// De quoi rester net sur un écran agrandi deux fois.
 const SIDE: u32 = 720;
@@ -68,6 +68,14 @@ fn size(kind: &FileKind) -> (u32, u32) {
     }
 }
 
+/// Le nom d'un vocal ne dit rien à personne.
+fn named(file: &File) -> String {
+    match file.kind {
+        FileKind::Voice { .. } => words::VOICE_RECORD.to_owned(),
+        _ => names::shown(&file.name),
+    }
+}
+
 /// Une image, à lire loin du fil de l'écran. `None` : piégée, abîmée, ou déjà partie.
 pub async fn drawn(shelf: &Shelved, side: u32) -> Option<Seen> {
     let FileKind::Image { format, .. } = shelf.file.kind else { return None };
@@ -95,7 +103,7 @@ pub fn save(session: &Shared, shelf: &Rc<Shelved>) {
 
 impl FileView {
     pub fn new(shelf: &Rc<Shelved>, ask: impl Fn(Ask) + 'static) -> Rc<Self> {
-        let name = names::shown(&shelf.file.name);
+        let name = named(&shelf.file);
         let kind = &shelf.file.kind;
         let is_film = matches!(kind, FileKind::Video { .. });
         let view = Rc::new_cyclic(|this: &std::rc::Weak<Self>| {
@@ -334,8 +342,11 @@ impl FileView {
         // Une photo légère arrive toute seule : rien à en dire.
         let is_quiet = is_seen && !is_film && shelf.is_light();
         let going = leaving || (shelf.arriving.get() && !is_quiet);
-        let size =
-            if going { words::percent(shelf.done.get()) } else { words::size(shelf.file.size) };
+        let size = match shelf.file.kind {
+            _ if going => words::percent(shelf.done.get()),
+            FileKind::Voice { seconds, .. } => dates::length(seconds),
+            _ => words::size(shelf.file.size),
+        };
 
         self.frame.set_visible(is_seen);
         self.opening.set_can_target(!leaving);
@@ -349,14 +360,18 @@ impl FileView {
         self.card.set_visible(!is_seen);
         self.card.set_can_target(!leaving);
         self.card.set_focusable(!leaving);
-        let name = names::shown(&shelf.file.name);
+        let name = named(&shelf.file);
         let told = words::save_named(&name, &size);
         self.card.update_property(&[gtk::accessible::Property::Label(&told)]);
         self.detail.set_label(&size);
         self.halting.set_visible(going && !is_seen);
 
         let failure = shelf.failure.get().filter(|_| is_seen && !leaving);
-        let broken = (shelf.broken.get() && !is_film).then_some(words::BROKEN_IMAGE);
+        let broken = match shelf.file.kind {
+            // En attendant de savoir les lire.
+            FileKind::Voice { .. } => Some(words::BROKEN_VOICE),
+            _ => (shelf.broken.get() && !is_film).then_some(words::BROKEN_IMAGE),
+        };
         let trouble = failure.as_deref().map(words::not_received).or(broken);
         say(&self.trouble, trouble.unwrap_or_default());
         self.again.set_visible(failure.is_some());

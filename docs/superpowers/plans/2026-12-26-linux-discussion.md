@@ -56,7 +56,9 @@
 
 - Essais : « Montrer quand je lis et j'écris », durée de garde, place prise, changés ici et vus par un autre appareil ; la durée est relue avant de raccourcir.
 
-### Tâche 5 : vocaux et vidéos
+### Tâche 5 : vocaux et vidéos (passée au morceau 19, avec les appels)
+
+Les paquets de GStreamer ne sont pas encore installés sur ce PC : sans eux, rien ne pourrait être essayé. D'ici là, un vocal ou une vidéo reçus peuvent être enregistrés, et l'app dit qu'elle ne sait pas les lire.
 
 `linux/src/{recorder,player}.rs`, `linux/src/ui/{recording,voice}.rs`, `viewer.rs`. Il faut les paquets `gst-plugins-good`, `gst-libav` et `gst-plugin-gtk4`, qu'Arthur installe.
 
