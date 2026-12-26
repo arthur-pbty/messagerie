@@ -2,6 +2,7 @@ package fr.arthurp.messagerie
 
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.insert
+import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
@@ -24,6 +25,15 @@ class Writing(val text: TextFieldState = TextFieldState()) {
     fun giveBack(written: String) {
         if (written.isEmpty()) return
         text.edit { insert(0, if (length == 0) written else "$written\n") }
+    }
+
+    /** À la suite de ce qui était écrit. */
+    fun follow(more: String) {
+        if (more.isBlank()) return
+        text.edit {
+            append(if (length == 0) more else "\n$more")
+            placeCursorAtEnd()
+        }
     }
 
     companion object {

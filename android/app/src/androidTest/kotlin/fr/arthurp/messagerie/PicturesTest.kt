@@ -187,4 +187,25 @@ class PicturesTest {
         phone.sees("Appel terminé")
         phone.picture("50-fin")
     }
+
+    @Test
+    fun attachingAndSharing() {
+        phone.with("Tom")
+        phone.tap("Joindre")
+        phone.sees("Prendre une photo")
+        phone.picture("60-joindre")
+        phone.tap("Fichier")
+        phone.shell("input keyevent KEYCODE_BACK")
+        val link = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(android.content.Intent.EXTRA_TEXT, "https://exemple.fr/tarte")
+        phone.share(link)
+        phone.sees("À qui l'envoyer")
+        phone.picture("61-partager")
+        phone.night(true)
+        phone.picture("62-partager-nuit")
+        phone.night(false)
+        phone.tapText("Tom")
+        phone.seesNamed("Ton message")
+        phone.picture("63-partage-pret")
+    }
 }

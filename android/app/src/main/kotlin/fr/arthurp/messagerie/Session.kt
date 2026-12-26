@@ -135,6 +135,9 @@ class Session(
 
     /** Une discussion demandée avant l'ouverture. */
     var wanted: String? = null
+
+    /** Ce qu'une autre app a donné avant l'ouverture. */
+    private var given: Shared? = null
     private val told = mutableMapOf<String, Long>()
 
     fun open() {
@@ -211,6 +214,7 @@ class Session(
         wanted = null
         stage = Stage.Ready
         forgetGone()
+        given?.let(::share)
         if (account != null) scope.launch { alerts.open() }
         else {
             // Déconnecté pendant que l'app était fermée, ou reparti de zéro : l'accord valait
@@ -384,6 +388,30 @@ class Session(
     fun openConversation(id: String) {
         home()
         screens += Screen.Conversation(id)
+    }
+
+    /** Une autre app donne quelque chose à envoyer. Reste à dire à qui. */
+    fun share(shared: Shared) {
+        if (stage != Stage.Ready) {
+            given = shared
+            return
+        }
+        given = null
+        screens.removeAll { it is Screen.Share }
+        // L'appel en cours cacherait la question.
+        calls.folded = true
+        if (account != null && !shared.isEmpty) go(Screen.Share(shared))
+        else notice = Notice(if (account == null) R.string.share_no_account else R.string.share_nothing)
+    }
+
+    /** L'ajoute à ce qui était commencé avec cet ami. */
+    fun give(shared: Shared, id: String) {
+        notice = null
+        openConversation(id)
+        val writing = drafts.getOrPut(id) { Writing() }
+        writing.follow(shared.text)
+        val all = writing.choose(this, context.contentResolver, shared.files, asIs = false)
+        if (!all) notice = Notice(R.string.too_many_files)
     }
 
     /** Ce que fait un formulaire. Rend le code de l'erreur, s'il y en a une. */

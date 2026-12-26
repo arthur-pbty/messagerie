@@ -95,15 +95,17 @@ class Phone : ExternalResource() {
         onMain { app.session.close() }
     }
 
-    fun start(link: String? = null) {
+    fun start(link: String? = null) = start(
+        if (link == null) Intent() else Intent(Intent.ACTION_VIEW, Uri.parse(link)),
+    )
+
+    fun start(intent: Intent) {
         activity?.close()
         onMain {
             app.session.close()
             app.session = Session(app, dir, server, Vault(dir, "essai")).apply { open() }
         }
-        val intent = Intent(app, MainActivity::class.java)
-        if (link != null) intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse(link))
-        activity = ActivityScenario.launch(intent)
+        activity = ActivityScenario.launch(intent.setClass(app, MainActivity::class.java))
     }
 
     /** Android a fermé l'app pour faire de la place, écran enregistré. La personne y revient. */
@@ -248,6 +250,9 @@ class Phone : ExternalResource() {
 
     fun asset(name: String): ByteArray =
         InstrumentationRegistry.getInstrumentation().context.assets.open(name).use { it.readBytes() }
+
+    /** Une autre app donne quelque chose à envoyer, l'app étant déjà ouverte. */
+    fun share(intent: Intent) = activity { it.startActivity(intent.setClass(it, MainActivity::class.java)) }
 
     /** Ce que rend le choix de photos d'Android, ou celui de fichiers. */
     fun choose(vararg files: File, asIs: Boolean = false): Boolean {

@@ -56,6 +56,7 @@ import fr.arthurp.messagerie.screens.Ringing
 import fr.arthurp.messagerie.screens.SaveCode
 import fr.arthurp.messagerie.screens.Scan
 import fr.arthurp.messagerie.screens.Scheduled
+import fr.arthurp.messagerie.screens.Share
 import fr.arthurp.messagerie.screens.SignUp
 import fr.arthurp.messagerie.screens.Welcome
 import fr.arthurp.messagerie.ui.Actions
@@ -87,7 +88,7 @@ class MainActivity : ComponentActivity() {
         follow(intent)
     }
 
-    /** Un lien d'ami. Rouvrir l'app depuis les apps récentes ne le rejoue pas. */
+    /** Un lien d'ami, ou ce qu'une autre app partage. Rouvrir l'app depuis les apps récentes ne le rejoue pas. */
     private fun follow(intent: Intent) {
         if (intent.action == CALL) session.calls.folded = false
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
@@ -97,6 +98,7 @@ class MainActivity : ComponentActivity() {
             else if (id != null) session.wanted = id
             return
         }
+        Shared.by(intent, packageName)?.let(session::share)
         if (intent.action != Intent.ACTION_VIEW) return
         invitationSecret(intent.dataString)?.let(session::openLink)
     }
@@ -123,7 +125,7 @@ class MainActivity : ComponentActivity() {
         val kept = state.getSerializable(SCREENS) as? ArrayList<Screen> ?: return
         if (kept.isEmpty()) return
         session.screens.clear()
-        session.screens += kept.filter { it != Screen.Invited }
+        session.screens += kept.filter { it != Screen.Invited && it !is Screen.Share }
     }
 
     companion object {
@@ -229,6 +231,7 @@ private fun Screens(session: Session) = NavDisplay(
                 is Screen.NewDevice -> NewDevice(session, screen.code)
                 Screen.RenewCode -> RenewCode(session)
                 Screen.DeleteAccount -> DeleteAccount(session)
+                is Screen.Share -> screen.given?.let { Share(session, it) }
                 is Screen.OfFriend -> session.conversations.find { it.id == screen.id }?.let {
                     when (screen) {
                         is Screen.Conversation -> Conversation(session, it)

@@ -23,6 +23,9 @@ sealed interface Screen : Serializable {
     /** Un appareil dont la caméra a lu le code, et qui veut entrer dans ce compte. */
     data class NewDevice(val code: String) : Screen
 
+    /** Fermée par Android, l'app ne peut plus lire ce qu'on lui prêtait : `given` ne se garde pas. */
+    class Share(@Transient val given: Shared?) : Screen
+
     companion object {
         val Welcome = Plain.Welcome
         val SignUp = Plain.SignUp
