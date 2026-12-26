@@ -138,6 +138,138 @@ public static class Words
 
     public static string Unread(uint count) => count < 2 ? $"{count} message non lu" : $"{count} messages non lus";
 
+    public static string Actions => "Actions";
+    public static string OtherEmoji => "Autre emoji";
+    public static string Emoji => "Un emoji de ton clavier";
+    public static string EmojiHint => "Pour ouvrir le choix, appuie sur la touche Windows et le point.";
+    public static string NotEmoji => "Il faut un emoji, et un seul.";
+    public static string Reply => "Répondre";
+    public static string Edit => "Modifier";
+    public static string Delete => "Supprimer";
+    public static string DeleteMessageTitle => "Supprimer ce message\u00A0?";
+    public static string ForMe => "Pour moi";
+    public static string ForAll => "Pour tous";
+    public static string StopReplying => "Ne plus répondre";
+    public static string Editing => "Modifier ton message";
+    public static string StopEditing => "Ne plus modifier";
+    public static string LostQuote => "Message d'avant";
+
+    public static string ForMeUse(string name) => $"Pour moi\u00A0: il disparaît de tous tes appareils. {name} garde le sien.";
+
+    public static string ForAllUse(string name) => $"Pour tous\u00A0: il disparaît aussi chez {name}, qui a pu le lire avant.";
+
+    public static string Replying(string? friend) => friend == null ? "Réponse à ton message" : $"Réponse à {friend}";
+
+    public static string InReplyTo(string who, string what) => $"En réponse à {Said(who, what)}";
+
+    /// <summary>« 👍 : Léa et toi »</summary>
+    public static string Reacted(string emoji, bool friend, bool me, string name) =>
+        Said(emoji, friend && me ? $"{name} et toi" : me ? "toi" : name);
+
+    public static string Schedule => "Programmer";
+    public static string ScheduleMessage => "Message";
+    public static string ScheduleDay => "Jour";
+    public static string ScheduleTime => "Heure";
+    public static string ScheduleNoMessage => "Écris d'abord ton message.";
+    public static string Past => "Choisis une heure à venir.";
+    public static string TooFar => "Un an à l'avance, c'est le maximum.";
+    public static string ScheduleTooMany => "Tu peux programmer 100 messages à la fois, pas plus.";
+    public static string Scheduled => "Messages programmés";
+    public static string ScheduledEmpty => "Aucun message programmé.";
+    public static string SendNow => "Envoyer maintenant";
+    public static string UnscheduleTitle => "Supprimer ce message programmé\u00A0?";
+    public static string UnscheduleText => "Il ne partira pas.";
+    public static string Keep => "Garder";
+    public static string SchedulePending => "Sera programmé au retour du réseau.";
+    public static string ScheduleMissed => "N'est pas parti\u00A0: vous n'étiez plus amis.";
+    public static string ScheduleRefused => "N'est pas programmé\u00A0: tu en as déjà 100, c'est le maximum.";
+    public static string Sent => "Envoyé.";
+    public static string MessageRemoved => "Supprimé.";
+    public static string TooLate => "Il vient de partir.";
+    public static string RemovedElsewhere => "Il a été supprimé depuis un autre appareil.";
+    public static string ThisMorning => "Ce matin à 8:00";
+    public static string Tonight => "Ce soir à 20:00";
+    public static string Tomorrow => "Demain à 8:00";
+    public static string Monday => "Lundi à 8:00";
+    public static string NextMonday => "Lundi prochain à 8:00";
+
+    public static string WillLeave(string moment) => $"Partira {moment}";
+
+    public static string ScheduleFor(string moment) => $"Programmer pour {moment}";
+
+    public static string ScheduledTo(string name) => $"Pour {name}";
+
+    public static string ScheduledCount(int count) => count < 2 ? $"{count} message programmé" : $"{count} messages programmés";
+
+    public static string Timer => "Messages éphémères";
+    public static string NoTimer => "Désactivés";
+    public static string Apply => "Appliquer";
+    public static string Done => "C'est fait.";
+
+    public static string TimerHint(string name) =>
+        $"Les prochains messages disparaîtront pour vous deux\u00A0: les tiens après ce temps, ceux de {name} quand tu les auras lus depuis ce temps. {name} peut aussi changer ce réglage.";
+
+    public static string Vanishing(string duration) => $"Messages effacés {duration} après lecture";
+
+    public static string Privacy => "Confidentialité";
+    public static string Presence => "Montrer quand je lis et quand j'écris";
+    public static string PresenceHint => "Si tu le désactives, tu ne verras plus non plus quand tes amis lisent et écrivent.";
+    public static string KeepMessages => "Garder mes messages";
+    public static string KeepForever => "Toujours";
+    public static string KeepHint => "Compté depuis que tu les as lus ou envoyés. Tes amis gardent les leurs. Un message pas encore lu ne disparaît jamais.";
+    public static string ShortenText => "Ceux que tu as lus ou envoyés depuis plus longtemps disparaissent maintenant de tous tes appareils, avec leurs photos. Tu ne pourras pas les retrouver.";
+    public static string ShortenAction => "Effacer les anciens";
+
+    public static string ShortenTitle(string duration) => $"Garder tes messages {duration} seulement\u00A0?";
+
+    public static string StorageUse(string used, string limit) => $"Tes photos et fichiers prennent {used} sur {limit}.";
+
+    public static string Attach => "Joindre";
+    public static string AttachPictures => "Photo ou vidéo";
+    public static string AttachFiles => "Fichier";
+    public static string Drop => "Dépose pour joindre";
+    public static string ChosenFiles => "À envoyer";
+    public static string Preparing => "Préparation…";
+    public static string FilesPreparing => "Tes fichiers se préparent encore. Attends un instant.";
+    public static string FilesChanged => "Rien n'est parti. Vérifie tes fichiers, puis recommence.";
+    public static string TooManyFiles => "10 fichiers à la fois, pas plus.";
+    public static string FileUnreadable => "Ce fichier ne peut pas être lu. Il a peut-être été déplacé, ou il est ouvert ailleurs.";
+    public static string FolderRefused => "Un dossier ne s'envoie pas. Choisis les fichiers qu'il contient.";
+    public static string FileProgress => "Transfert";
+    public static string FileOpen => "Ouvrir la photo";
+    public static string FilePlay => "Regarder la vidéo";
+    public static string Download => "Télécharger";
+    public static string Close => "Fermer";
+    public static string Save => "Enregistrer";
+    public static string SaveFailed => "L'enregistrement n'a pas marché. Il manque peut-être de la place sur ton ordinateur.";
+    public static string DamagedFile => "Ce fichier est arrivé abîmé.";
+    public static string BrokenImage => "Ton ordinateur ne sait pas montrer cette image.";
+    public static string BrokenVideo => "Ton ordinateur ne sait pas lire cette vidéo.";
+    public static string BrokenVoice => "Ton ordinateur ne sait pas lire ce message vocal.";
+
+    public static string RemoveFile(string name) => $"Retirer {name}";
+
+    public static string UnreadablePhoto(string name) =>
+        $"Ton ordinateur ne sait pas lire la photo {name}. Si tu l'envoies, elle partira telle quelle, avec le lieu où elle a été prise.";
+
+    public static string SaveNamed(string name, string size) => $"Enregistrer {name}, {size}";
+
+    public static string SavedIn(string folder) => $"Enregistré dans «\u00A0{folder}\u00A0».";
+
+    public static string SoundPlay => "Écouter";
+    public static string SoundPause => "Pause";
+    public static string SoundSeek => "Avancer";
+    public static string VoiceRecord => "Message vocal";
+    public static string VoiceRecording => "Enregistrement";
+    public static string VoiceStopped => "L'enregistrement s'est arrêté. Tu peux l'envoyer.";
+    public static string MicrophoneRefused => "L'app n'a pas accès au micro. Autorise-le dans les paramètres de Windows, puis réessaie.";
+    public static string MicrophoneSettings => "Ouvrir les paramètres";
+    public static string MicrophoneMissing => "Cet ordinateur n'a pas de micro. Branche un casque ou un micro, puis réessaie.";
+
+    public static string SoundPosition(string at, string length) => $"{at} sur {length}";
+
+    public static string SoundSpeed(double speed) => $"Vitesse {speed.ToString(CultureInfo.GetCultureInfo("fr-FR"))}×";
+
     public static string AddUse => "Envoie ce lien à une seule personne. Il marche une fois, pendant 10 minutes.";
     public static string AddBusy => "Création du lien…";
     public static string AddLink => "Ton lien";
@@ -210,6 +342,11 @@ public static class Words
         "file_too_large" => "Ce fichier est trop lourd. Le maximum est de 100 Mo.",
         "invalid_file" => "Ce fichier a changé pendant l'envoi. Choisis-le de nouveau.",
         "file_gone" => LostFile,
+        // Dits par l'app elle-même.
+        "file_unreadable" => FileUnreadable,
+        "microphone_refused" => MicrophoneRefused,
+        "microphone_missing" => MicrophoneMissing,
+        "microphone_busy" => "Le micro ne répond pas. Une autre app l'utilise peut-être.",
         "storage_full" => "Tu n'as plus de place. Supprime des photos ou des fichiers pour tous, puis réessaie.",
         "expired_invitation" => "Ce lien ne marche plus\u00A0: il a déjà servi, ou ses 10 minutes sont passées. Demande un nouveau lien à la personne qui te l'a envoyé.",
         "own_invitation" => "C'est ton propre lien. Envoie-le à la personne que tu veux ajouter.",
@@ -242,14 +379,14 @@ public static class Words
                 {
                     FileKind.Image => "Photo",
                     FileKind.Video => "Vidéo",
-                    FileKind.Voice => "Message vocal",
-                    _ => file.Name,
+                    FileKind.Voice => VoiceRecord,
+                    _ => Names.Shown(file.Name),
                 };
                 return message.Text.Length == 0 ? told : Said(told, message.Text);
             case Content.Call call:
                 return Call(call, message.FromMe);
             case Content.Timer { Lasts: var lasts }:
-                return lasts is { } seconds ? $"Messages éphémères\u00A0: {Dates.Duration(seconds)}" : "Messages éphémères désactivés";
+                return lasts is { } seconds ? Said(Timer, Dates.Duration(seconds)) : "Messages éphémères désactivés";
             case Content.Deleted:
                 return "Message supprimé";
             case Content.Unreadable:
