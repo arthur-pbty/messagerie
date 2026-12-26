@@ -1,6 +1,7 @@
 //! Ce que font les écrans, sans écran.
 #![allow(clippy::unwrap_used, reason = "un essai qui échoue ici doit le dire")]
 
+mod alerts;
 mod composer;
 mod computer;
 mod discussion;
@@ -9,6 +10,7 @@ mod form;
 mod images;
 mod live;
 mod moments;
+mod notices;
 #[path = "../pictures/mod.rs"]
 mod pictures;
 mod privacy;

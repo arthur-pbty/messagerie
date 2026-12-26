@@ -325,6 +325,8 @@ pub fn said(who: &str, what: &str) -> String {
     format!("{who}\u{A0}: {what}")
 }
 
+pub const NEW_MESSAGE: &str = "Nouveau message";
+
 pub fn unread(count: u32) -> String {
     if count < 2 { format!("{count} message non lu") } else { format!("{count} messages non lus") }
 }
