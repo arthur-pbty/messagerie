@@ -28,7 +28,12 @@
                     Content="{x:Bind w:Words.Back}"
                     Style="{StaticResource BackButton}" />
                 <StackPanel Grid.Column="1" MinHeight="44" Padding="0,8,0,0">
-                    <TextBlock x:Name="Named" Style="{StaticResource BarText}" />
+                    <!-- Le nom entier est dans la fiche. -->
+                    <TextBlock
+                        x:Name="Named"
+                        MaxLines="2"
+                        Style="{StaticResource BarText}"
+                        TextTrimming="CharacterEllipsis" />
                     <parts:Late x:Name="Offline">
                         <TextBlock Style="{StaticResource Soft}" Text="{x:Bind w:Words.Offline}" />
                     </parts:Late>

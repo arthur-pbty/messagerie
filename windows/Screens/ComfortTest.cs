@@ -80,14 +80,14 @@ public class ComfortTest
     [Fact]
     public async Task DarkCalls()
     {
-        using var dark = new Setting(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 0);
+        using var dark = new Setting(Setting.Colors, "AppsUseLightTheme", 0);
         await Calls("sombre");
     }
 
     [Fact]
     public async Task HugeCalls()
     {
-        using var huge = new Setting(@"Software\Microsoft\Accessibility", "TextScaleFactor", 225);
+        using var huge = new Setting(Setting.Letters, "TextScaleFactor", 225);
         await Calls("grand");
     }
 
@@ -102,7 +102,7 @@ public class ComfortTest
     public async Task Dark()
     {
         using var friend = new Computer();
-        using var dark = new Setting(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 0);
+        using var dark = new Setting(Setting.Colors, "AppsUseLightTheme", 0);
         using var desk = await Talk.With(friend, ["Coucou, regarde https://arthurp.fr/photos"]);
         desk.Write(Words.Write, "Très joli");
         Desk.Press(VirtualKeyShort.ENTER);
@@ -122,7 +122,7 @@ public class ComfortTest
     public async Task HugeText()
     {
         using var friend = new Computer();
-        using var huge = new Setting(@"Software\Microsoft\Accessibility", "TextScaleFactor", 225);
+        using var huge = new Setting(Setting.Letters, "TextScaleFactor", 225);
         using var desk = await Talk.With(friend, ["Coucou, tu viens demain ?"]);
         desk.Picture("grand-discussion");
         desk.Inside();
@@ -179,6 +179,7 @@ public class ComfortTest
 /// <summary>Le contraste élevé de Windows, avec ses couleurs d'origine, éteint à la fin.</summary>
 internal sealed partial class Contrast : IDisposable
 {
+    private const uint Get = 0x42;
     private const uint Set = 0x43;
     private const uint Tell = 3;
     private const uint On = 1;
@@ -204,6 +205,14 @@ internal sealed partial class Contrast : IDisposable
 
     public Contrast() => Switch(On);
 
+    /// <summary>L'éteint, s'il était resté allumé.</summary>
+    public static void Off()
+    {
+        var state = new State { Size = (uint)Marshal.SizeOf<State>() };
+        Assert.True(SystemParametersInfo(Get, state.Size, ref state, 0), $"erreur {Marshal.GetLastWin32Error()}");
+        if ((state.Flags & On) != 0) Switch(0);
+    }
+
     public void Dispose() => Switch(0);
 
     private static void Switch(uint on)
@@ -220,6 +229,9 @@ internal sealed partial class Contrast : IDisposable
 /// <summary>Un réglage de Windows, remis comme avant à la fin.</summary>
 internal sealed class Setting : IDisposable
 {
+    public const string Letters = @"Software\Microsoft\Accessibility";
+    public const string Colors = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+
     private readonly RegistryKey key;
     private readonly string name;
     private readonly object? before;
@@ -237,5 +249,18 @@ internal sealed class Setting : IDisposable
         if (before == null) key.DeleteValue(name);
         else key.SetValue(name, before);
         key.Dispose();
+    }
+}
+
+/// <summary>Les réglages d'origine, avant tout essai : une série arrêtée en route laisse les siens.</summary>
+public sealed class Usual
+{
+    public Usual()
+    {
+        using var letters = Registry.CurrentUser.CreateSubKey(Setting.Letters);
+        letters.DeleteValue("TextScaleFactor", throwOnMissingValue: false);
+        using var colors = Registry.CurrentUser.CreateSubKey(Setting.Colors);
+        colors.SetValue("AppsUseLightTheme", 1, RegistryValueKind.DWord);
+        Contrast.Off();
     }
 }

@@ -11,6 +11,7 @@ using Microsoft.Win32;
 
 // Un seul clavier et une seule souris pour tous.
 [assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]
+[assembly: AssemblyFixture(typeof(Messagerie.Screens.Usual))]
 
 namespace Messagerie.Screens;
 

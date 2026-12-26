@@ -154,11 +154,14 @@ public class MessagesTest
         }
     }
 
-    /// <summary>Un très long mot, un très long nom, des émojis : rien ne sort de l'écran.</summary>
-    [Fact]
-    public async Task NothingOverflowsANarrowWindow()
+    /// <summary>Un très long mot, un très long nom, des émojis : rien ne sort de l'écran, même en grandes lettres.</summary>
+    [Theory]
+    [InlineData(100)]
+    [InlineData(225)]
+    public async Task NothingOverflowsANarrowWindow(int letters)
     {
         using var friend = new Computer();
+        using var scale = new Setting(Setting.Letters, "TextScaleFactor", letters);
         using var desk = await Talk.With(friend, name: new('W', 40));
         await friend.Says(new string('a', 300));
         await friend.Says("👨‍👩‍👧‍👦 Joyeux Noël à toute la famille, et à demain chez mamie");
