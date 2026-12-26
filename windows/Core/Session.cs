@@ -34,6 +34,8 @@ public abstract record Screen
     public sealed record Conversation(string Id) : OfFriend(Id);
 
     public sealed record Friend(string Id) : OfFriend(Id);
+
+    public sealed record Scheduled(string Id) : OfFriend(Id);
 }
 
 /// <summary>Un lien d'ami reçu.</summary>
@@ -44,15 +46,6 @@ public abstract record Received
     public sealed record Open(Invited From, string? Error = null) : Received;
 
     public sealed record Failed(string Secret, string Error) : Received;
-}
-
-/// <summary>Un message commencé.</summary>
-public sealed class Writing : Observable
-{
-    public string Text { get; set => Set(ref field, value); } = "";
-
-    /// <summary>Un message qui n'est pas parti rend son texte, devant la suite.</summary>
-    public void GiveBack(string written) => Text = Text.Length == 0 ? written : $"{written}\n{Text}";
 }
 
 /// <summary>
@@ -114,6 +107,15 @@ public sealed class Session(string dir, string server, string device, Vault vaul
     /// <summary>Les discussions où l'ami est en train d'écrire.</summary>
     public IReadOnlyCollection<string> Typing => typing.Keys;
 
+    /// <summary>Ce qui attend l'envoi d'un fichier, dans toutes les discussions.</summary>
+    public IReadOnlyList<Outgoing> Sending { get; private set; } = [];
+
+    /// <summary>Ce fichier avance. Voir `ProgressOf`.</summary>
+    public event Action<string>? Progressed;
+
+    /// <summary>De 0 à 1, par fichier en route.</summary>
+    private readonly Dictionary<string, float> progress = [];
+
     public Received? Invitation { get; private set => Set(ref field, value); }
 
     public bool Accepting { get; private set => Set(ref field, value); }
@@ -135,6 +137,9 @@ public sealed class Session(string dir, string server, string device, Vault vaul
 
     /// <summary>Ce que la fermeture ne doit pas couper.</summary>
     private readonly HashSet<Task> saving = [];
+
+    /// <summary>Une grande photo prend beaucoup de mémoire, le temps de l'alléger.</summary>
+    internal SemaphoreSlim Preparing { get; } = new(2);
 
     /// <summary>Un enregistrement à la fois : le dernier doit gagner.</summary>
     private Task drafting = Task.CompletedTask;
@@ -199,11 +204,9 @@ public sealed class Session(string dir, string server, string device, Vault vaul
         // Dans l'ordre où le moteur les dit. Ses réponses, elles, peuvent passer devant.
         public void News(News news) => post(() => session.Heard(news));
 
-        public void Leaving(Outgoing[] leaving, Posted? posted) => post(() => session.Left(posted));
+        public void Leaving(Outgoing[] leaving, Posted? posted) => post(() => session.Left(leaving, posted));
 
-        public void Progress(string file, float done)
-        {
-        }
+        public void Progress(string file, float done) => post(() => session.Advanced(file, done));
 
         public void Call(CallNow? call)
         {
@@ -270,11 +273,36 @@ public sealed class Session(string dir, string server, string device, Vault vaul
         return () => ears.Remove(ear);
     }
 
-    private void Left(Posted? posted)
+    private void Left(Outgoing[] leaving, Posted? posted)
     {
-        if (posted == null) return;
-        foreach (var ear in ears.ToArray()) ear.Posted(posted);
+        // D'abord : le message qui prend la place d'un envoi ne doit pas se voir deux fois.
+        Sending = leaving;
+        if (posted != null)
+        {
+            foreach (var ear in ears.ToArray()) ear.Posted(posted);
+        }
+        Changed(nameof(Sending));
     }
+
+    private void Advanced(string file, float done)
+    {
+        if (done < 1) progress[file] = done;
+        else progress.Remove(file);
+        Progressed?.Invoke(file);
+    }
+
+    /// <summary>Où en est l'envoi ou la réception de ce fichier, de 0 à 1.</summary>
+    public float ProgressOf(string file) => progress.GetValueOrDefault(file);
+
+    /// <summary>De quoi lire un fichier de cet ordinateur, à refermer. `null` : il n'est pas ici.</summary>
+    public Contents? Contents(Native.File file) => engine?.Contents(file);
+
+    /// <summary>Une discussion à ouvrir. Pour la tenir à jour, il faut aussi `Listen`.</summary>
+    public Discussion Discuss(string id) => new(
+        id,
+        before => Ask(engine => engine.Messages(id, before)),
+        () => Ask(engine => engine.Kept(id)),
+        messages => Ask(engine => engine.Find(id, messages)));
 
     private void Heard(News news)
     {
@@ -303,7 +331,16 @@ public sealed class Session(string dir, string server, string device, Vault vaul
         if (!Known && Account != null) return;
         bool Left(string id) => Conversations.All(one => one.Id != id);
         RemoveScreens(screen => screen is Screen.OfFriend friend && Left(friend.Id));
-        foreach (var id in drafts.Keys.Where(Left).ToArray()) drafts.Remove(id);
+        foreach (var id in drafts.Keys.Where(Left).ToArray())
+        {
+            if (drafts.Remove(id, out var left)) Forget(left);
+        }
+    }
+
+    /// <summary>Ses fichiers ne partiront pas.</summary>
+    private static void Forget(Writing writing)
+    {
+        foreach (var one in writing.Chosen) one.Forget();
     }
 
     private void RemoveScreens(Predicate<Screen> which)
@@ -374,8 +411,9 @@ public sealed class Session(string dir, string server, string device, Vault vaul
     private Writing Started(string id, string text)
     {
         var writing = new Writing { Text = text };
-        writing.PropertyChanged += (_, _) =>
+        writing.PropertyChanged += (_, change) =>
         {
+            if (change.PropertyName != nameof(Writing.Text)) return;
             // Sinon, l'enregistrement déjà prévu la prendra.
             if (unsaved.Add(id) && unsaved.Count == 1) Launch(Later());
         };
@@ -422,10 +460,8 @@ public sealed class Session(string dir, string server, string device, Vault vaul
         }
     }
 
-    /// <summary>Comme `Ask`, pour ce que la fermeture de l'app ne doit pas couper.</summary>
-    public Task<T> Keep<T>(Func<Engine, Task<T>> work) => Unbroken(Ask(work));
-
-    private Task<T> Unbroken<T>(Task<T> work)
+    /// <summary>La fermeture de l'app attendra la fin de ce travail.</summary>
+    public Task<T> Unbroken<T>(Task<T> work)
     {
         saving.Add(work);
         Launch(Forgotten());

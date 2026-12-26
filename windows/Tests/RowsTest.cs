@@ -11,11 +11,10 @@ public class RowsTest
         $"id{seq}", seq, fromMe, state == State.Pending ? null : Now - 60 * minutes, text, content ?? new Content.Text(),
         null, false, null, [], state);
 
-    private static Conversation With(string name, string id = "c1", Message? last = null, uint unread = 0, string? nickname = null) => new(
+    internal static Conversation With(string name, string id = "c1", Message? last = null, uint unread = 0, string? nickname = null) => new(
         id, $"ID-{id}", Friendship.Friends, name, nickname, unread, 0, null, null, last, "");
 
-    private static Balloon[] Balloons(params Message[] messages) =>
-        Rows.Of([.. messages.Select(one => new Shown(one))], friendRead: null, Now);
+    private static Balloon[] Balloons(params Message[] messages) => Rows.Of([.. messages.Select(one => new Shown(one))], With("Léa"), Now);
 
     [Fact]
     public void OneTitleADay()
@@ -35,8 +34,8 @@ public class RowsTest
     public void OnlyTheLastReadSaysSo()
     {
         Shown[] all = [new(Message(1, 9, true)), new(Message(2, 8, true)), new(Message(3, 7)), new(Message(4, 6, true))];
-        Assert.Equal([false, true, false, false], Rows.Of(all, friendRead: 3, Now).Select(row => row.Read));
-        Assert.DoesNotContain(Rows.Of(all, friendRead: null, Now), row => row.Read);
+        Assert.Equal([false, true, false, false], Rows.Of(all, With("Léa") with { FriendRead = 3 }, Now).Select(row => row.Read));
+        Assert.DoesNotContain(Rows.Of(all, With("Léa"), Now), row => row.Read);
     }
 
     [Fact]
@@ -48,6 +47,62 @@ public class RowsTest
         Assert.Equal(Words.Waiting, Balloons(Message(null, 0, true, State.Pending))[0].Under);
         Assert.Equal(Words.Refused, Balloons(Message(null, 0, true, State.Refused))[0].Trouble);
         Assert.Equal(Words.LostFile, Balloons(Message(null, 0, true, State.Lost))[0].Trouble);
+    }
+
+    private static readonly Native.File Photo = new("f1", "", 2_048, "photo.jpg", new FileKind.Image(ImageFormat.Jpeg, 4, 3, ""));
+
+    private static Outgoing Leaving(long? at = null, string? failure = null, string text = "") => new("o1", "c1", text, Photo, null, at, failure);
+
+    private static Balloon Sent(Outgoing one, bool online = true) => Rows.Of([Shown.Of(one)], With("Léa"), Now, online)[0];
+
+    [Fact]
+    public void AFileOnItsWaySaysOnlyWhatIsWrong()
+    {
+        var one = Sent(Leaving());
+        Assert.Equal((null, false, false, ""), (one.Under, one.Waiting, one.Stuck, one.Text));
+        Assert.Equal((Words.Waiting, true), (Sent(Leaving(), online: false).Under, Sent(Leaving(), online: false).Waiting));
+        Assert.Equal("Partira demain à\u00A08:00", Sent(Leaving(Now + 20 * 3_600)).Under);
+        var failed = Sent(Leaving(failure: "server"));
+        Assert.Equal((Words.Error("server"), true), (failed.Trouble, failed.CanRetry));
+        // Le même fichier serait refusé de nouveau.
+        Assert.False(Sent(Leaving(failure: "file_too_large")).CanRetry);
+        Assert.False(Balloons(Message(null, 0, true, State.Refused))[0].CanRetry);
+    }
+
+    [Fact]
+    public void ReactionsAreGrouped()
+    {
+        Mark[] Marks(params Reaction[] all) => [.. Balloons(Message(1) with { Reactions = all })[0].Marks];
+        Assert.Equal([new("👍", 2, true, "👍\u00A0: Léa et toi")], Marks(new(false, "👍"), new(true, "👍")));
+        Assert.Equal(
+            [new("👍", 1, false, "👍\u00A0: Léa"), new("😂", 1, true, "😂\u00A0: toi")], Marks(new(false, "👍"), new(true, "😂")));
+    }
+
+    [Fact]
+    public void AnAnswerShowsWhatItAnswers()
+    {
+        Shown[] all = [new(Message(2, 5) with { ReplyTo = "id1", Reactions = [new(true, "👍")] })];
+        var one = Rows.Of(all, With("Léa"), Now, quote: (id, friend) => new(id, friend, "On mange ?"))[0];
+        Assert.Equal(new("id1", "Léa", "On mange ?"), one.Quote);
+        Assert.Equal("Léa\u00A0: Salut, En réponse à Léa\u00A0: On mange ?, 11:55, 👍\u00A0: toi", one.Aloud());
+        // Introuvable : la voix n'en dit rien.
+        var lost = Rows.Of(all, With("Léa"), Now, quote: (id, _) => new(id, null, Words.LostQuote))[0];
+        Assert.DoesNotContain(Words.LostQuote, lost.Aloud());
+    }
+
+    [Fact]
+    public void WhatCanBeDoneWithAMessage()
+    {
+        Deeds Can(Message one, bool friends = true) => Balloons(one)[0].Deeds(friends);
+        Assert.Equal(Deeds.Answer | Deeds.Copy | Deeds.Delete, Can(Message(1)));
+        Assert.Equal(Deeds.Answer | Deeds.Copy | Deeds.Edit | Deeds.Delete | Deeds.DeleteForAll, Can(Message(1, fromMe: true)));
+        Assert.Equal(Deeds.Copy | Deeds.Delete, Can(Message(1, fromMe: true), friends: false));
+        Assert.Equal(
+            Deeds.Answer | Deeds.Save | Deeds.Delete | Deeds.DeleteForAll,
+            Can(Message(1, fromMe: true, content: new Content.File(Photo), text: "")));
+        Assert.Equal(Deeds.Delete, Can(Message(1, fromMe: true, content: new Content.Deleted(), text: "")));
+        Assert.Equal(Deeds.Delete | Deeds.DeleteForAll, Can(Message(1, fromMe: true, content: new Content.Timer(60), text: "")));
+        Assert.Equal(Deeds.None, Can(Message(null, fromMe: true, state: State.Pending)));
     }
 
     [Fact]
@@ -91,16 +146,16 @@ public class ReadAloudTest
     [Fact]
     public void AMessageIsReadWithItsAuthor()
     {
-        var read = Rows.Of([new Shown(Said("Salut")), new Shown(Said("Ça va ?", mine: true) with { Id = "n", Seq = 2 })], 2, Now);
-        Assert.Equal($"Léa\u00A0: Salut, {Dates.Time(Now - 3_600)}", read[0].Aloud("Léa"));
-        Assert.Equal($"Toi\u00A0: Ça va ?, {Dates.Time(Now - 3_600)}, Lu", read[1].Aloud("Léa"));
+        var read = Rows.Of([new Shown(Said("Salut")), new Shown(Said("Ça va ?", mine: true) with { Id = "n", Seq = 2 })], RowsTest.With("Léa") with { FriendRead = 2 }, Now);
+        Assert.Equal($"Léa\u00A0: Salut, {Dates.Time(Now - 3_600)}", read[0].Aloud());
+        Assert.Equal($"Toi\u00A0: Ça va ?, {Dates.Time(Now - 3_600)}, Lu", read[1].Aloud());
     }
 
     [Fact]
     public void AMessageNotSentSaysWhy()
     {
-        var read = Rows.Of([new Shown(Said("Salut", mine: true) with { State = State.Refused })], null, Now);
-        Assert.Equal($"Toi\u00A0: Salut, {Words.Refused}", read[0].Aloud("Léa"));
+        var read = Rows.Of([new Shown(Said("Salut", mine: true) with { State = State.Refused })], RowsTest.With("Léa"), Now);
+        Assert.Equal($"Toi\u00A0: Salut, {Words.Refused}", read[0].Aloud());
     }
 
     [Fact]

@@ -227,6 +227,11 @@ public sealed class Discussion(
     /// <summary>Cité, mais introuvable.</summary>
     public bool IsLost(string message) => quotes.TryGetValue(message, out var quote) && quote == null;
 
+    /// <summary>Ce qu'on montre du message cité.</summary>
+    public Quote Quote(string message, string friend) => Quoted(message) is { } said
+        ? new(message, said.FromMe ? Words.Me : friend, Words.Summary(said))
+        : new(message, null, IsLost(message) ? Words.LostQuote : "");
+
     /// <summary>La personne répond à ce message, ou à aucun.</summary>
     public void Answers(string? message)
     {

@@ -7,7 +7,7 @@ use std::{fs, path::Path, sync::atomic::Ordering, time::Duration};
 
 use messagerie_app::{Draft, FileKind, ImageFormat, Post, Prepared, Settings, State, What};
 use support::{PASSWORD, Server, bytes, code, draft, post};
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 const MIB: usize = 1024 * 1024;
 
@@ -153,6 +153,21 @@ async fn a_cut_download_goes_on() {
     sleep(Duration::from_millis(200)).await;
     assert_eq!(tom.screen.progress.lock().unwrap().len(), before, "vraiment arrêté");
     assert!(left_in(dirs[1].path())[0].ends_with(".part"));
+
+    // Une app qui ne sait pas abandonner son appel, comme celle de Windows.
+    let asked = tokio::spawn({
+        let (engine, id, message) = (tom.engine.clone(), id.clone(), message.clone());
+        async move { engine.download(id, message).await }
+    });
+    sleep(Duration::from_millis(100)).await;
+    tom.engine.stop_download(&file.id);
+    let stopped = timeout(Duration::from_millis(500), asked).await.expect("arrêté tout de suite");
+    assert_eq!(stopped.unwrap().unwrap_err().to_string(), "stopped");
+    let before = tom.screen.progress.lock().unwrap().len();
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(tom.screen.progress.lock().unwrap().len(), before, "vraiment arrêté");
+    // Rien n'arrive : rien à arrêter.
+    tom.engine.stop_download(&file.id);
 
     // Redemandé deux fois à la fois, puis le réseau tombe et revient.
     let (engine, again) = (tom.engine.clone(), message.clone());

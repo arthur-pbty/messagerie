@@ -344,6 +344,10 @@ public static class Words
         "file_gone" => LostFile,
         // Dits par l'app elle-même.
         "file_unreadable" => FileUnreadable,
+        "files_preparing" => FilesPreparing,
+        "files_changed" => FilesChanged,
+        "too_many_files" => TooManyFiles,
+        "schedule_too_many" => ScheduleTooMany,
         "microphone_refused" => MicrophoneRefused,
         "microphone_missing" => MicrophoneMissing,
         "microphone_busy" => "Le micro ne répond pas. Une autre app l'utilise peut-être.",
@@ -366,6 +370,12 @@ public static class Words
         "storage" => "Cet ordinateur n'a plus de place. Libères-en et réessaie.",
         _ => ErrorOther,
     };
+
+    /// <summary>Pourquoi un fichier reçu n'arrive pas.</summary>
+    public static string NotReceived(string code) => code == "invalid_file" ? DamagedFile : Error(code);
+
+    /// <summary>« 42 % »</summary>
+    public static string Percent(float done) => $"{(int)(done * 100)}\u00A0%";
 
     /// <summary>Un message en une ligne, pour le citer ou l'annoncer.</summary>
     public static string Summary(Message message)

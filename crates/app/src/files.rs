@@ -8,7 +8,11 @@ use std::{
 
 use messagerie_core::{Attachment, AttachmentKind, CLEAR_CHUNK, Error, Transfers};
 use messagerie_proto::{ConversationId, MessageId};
-use tokio::{sync::Semaphore, task::JoinHandle, time::sleep};
+use tokio::{
+    sync::{Notify, Semaphore},
+    task::JoinHandle,
+    time::sleep,
+};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -31,8 +35,14 @@ const HOLDS: &str = "holds/";
 pub(crate) struct Lanes {
     pub sending: Semaphore,
     receiving: Semaphore,
-    /// Un fichier demandé deux fois n'arrive qu'une.
-    arriving: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    arriving: Mutex<HashMap<String, Arc<Turn>>>,
+}
+
+/// Un fichier demandé deux fois n'arrive qu'une.
+#[derive(Default)]
+struct Turn {
+    alone: tokio::sync::Mutex<()>,
+    stopped: Notify,
 }
 
 impl Default for Lanes {
@@ -178,22 +188,38 @@ impl Engine {
                 arriving.retain(|_, turn| Arc::strong_count(turn) > 1);
                 arriving.entry(name.clone()).or_default().clone()
             };
-            let _alone = turn.lock().await;
-            let place = if message.lasts.is_some() { Place::Brief } else { Place::Received };
-            // Avant : à moitié reçu, il doit aussi disparaître avec son message.
-            inside.hold(&id, &message.id, &name);
-            inside.fetch(&file, place).await?;
-            if !inside.holds(&id, &message.id) {
-                inside.shelf.forget(&name);
-                return Err(Error::MessageGone);
+            let arriving = async {
+                let _alone = turn.alone.lock().await;
+                let place = if message.lasts.is_some() { Place::Brief } else { Place::Received };
+                // Avant : à moitié reçu, il doit aussi disparaître avec son message.
+                inside.hold(&id, &message.id, &name);
+                inside.fetch(&file, place).await?;
+                if !inside.holds(&id, &message.id) {
+                    inside.shelf.forget(&name);
+                    return Err(Error::MessageGone);
+                }
+                Ok(true)
+            };
+            tokio::select! {
+                () = turn.stopped.notified() => Ok(false),
+                done = arriving => done,
             }
-            Ok(())
         };
         let done = Aborted(RUNTIME.spawn(work)).finish().await;
         if matches!(done, Err(Error::SessionRevoked)) {
             self.0.hurry();
         }
-        Ok(done?)
+        if done? { Ok(()) } else { Err(Failure::Refused { code: "stopped".to_owned() }) }
+    }
+
+    /// Arrête la réception de ce fichier, là où une app ne peut pas abandonner son appel.
+    /// `download` répond alors « stopped », et reprendra au même endroit.
+    pub fn stop_download(&self, file: &str) {
+        if let Some(turn) =
+            checked(file).and_then(|id| lock(&self.0.lanes.arriving).get(&id).cloned())
+        {
+            turn.stopped.notify_waiters();
+        }
     }
 
     /// De quoi lire un fichier déjà ici. `None` : il faut d'abord `download`.

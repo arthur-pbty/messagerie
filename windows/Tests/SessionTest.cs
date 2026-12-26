@@ -198,7 +198,7 @@ public class SessionTest
         var id = await lea.Befriend(tom);
         await lea.Do(session =>
         {
-            _ = session.Keep(engine => engine.Send(id, new("Juste avant de partir", null, null, null)));
+            _ = session.Unbroken(session.Ask(engine => engine.Send(id, new("Juste avant de partir", null, null, null))));
             return session.Finish();
         });
         lea.Restart();

@@ -152,6 +152,15 @@ internal sealed class Computer : IDisposable
         return Until("l'ami", session => session.Conversations is [{ } one] ? one.Id : null);
     }
 
+    /// <summary>La discussion ouverte à l'écran, et de quoi y écrire.</summary>
+    public (Discussion Discussion, Composer Composer) Talk(string id) => Get(session =>
+    {
+        var discussion = session.Discuss(id);
+        session.Listen(discussion);
+        discussion.Load();
+        return (discussion, new Composer(session, discussion, id));
+    });
+
     public void Dispose()
     {
         Do(session => session.Close());
