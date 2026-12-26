@@ -26,8 +26,21 @@ export type Order =
   | { do: 'close'; call: string }
   /** Comment dire chaque image à voix haute. `null` : elle ne se voit pas. */
   | { do: 'show'; friend: string | null; self: string | null }
-  /** Ce qui se voit autour des images : un motif de cette taille, ou seulement une couleur. */
-  | { do: 'dress'; around: string; lines: string | null; tile: string; width: number; height: number };
+  | Dress;
+
+/** Ce qui se voit autour des images : un motif de cette taille, ou seulement une couleur. */
+type Dress = {
+  do: 'dress';
+  around: string;
+  lines: string | null;
+  tile: string;
+  width: number;
+  height: number;
+  /** Annule l'agrandissement des lettres de Windows, qui grossirait aussi les images. */
+  zoom: number;
+  /** La place d'une plus grande image de soi. */
+  wide: boolean;
+};
 
 export type Answer =
   | { did: 'opened'; ask: number; micro: 'refused' | 'busy' | null; camera: boolean; cameras: number }
@@ -103,8 +116,10 @@ export class CallPage {
     }
   }
 
-  #dress({ around, lines, tile, width, height }: Order & { do: 'dress' }): void {
+  #dress({ around, lines, tile, width, height, zoom, wide }: Dress): void {
     this.body.style.backgroundColor = around;
+    this.body.style.zoom = `${zoom}`;
+    this.#self.classList.toggle('wide', wide);
     this.#around.style.display = lines ? '' : 'none';
     const pattern = this.#around.querySelector('pattern')!;
     pattern.setAttribute('width', `${width}`);

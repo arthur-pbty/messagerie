@@ -46,9 +46,11 @@
                 </Button>
                 <Button
                     x:Name="Unseen"
+                    AutomationProperties.Name="{x:Bind w:Words.CallWithoutCamera}"
                     Click="{x:Bind AnswerUnseen}"
-                    Content="{x:Bind w:Words.CallWithoutCamera}"
-                    Style="{StaticResource PlainButton}" />
+                    Style="{StaticResource PlainButton}">
+                    <TextBlock Style="{StaticResource Strong}" Text="{x:Bind w:Words.CallWithoutCamera}" TextAlignment="Center" />
+                </Button>
                 <Button AutomationProperties.Name="{x:Bind w:Words.CallDecline}" Click="{x:Bind calls.Decline}" Style="{StaticResource DangerButton}">
                     <StackPanel Orientation="Horizontal" Spacing="9">
                         <parts:Sign VerticalAlignment="Center" Ink="{ThemeResource Red}" Kind="HangUp" />

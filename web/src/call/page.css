@@ -3,6 +3,8 @@ body {
   height: 100%;
   margin: 0;
   overflow: hidden;
+  /* L'app donne déjà les couleurs du contraste élevé. */
+  forced-color-adjust: none;
 }
 
 svg {
@@ -34,11 +36,9 @@ path {
   border-radius: 4px;
 }
 
-@media (min-width: 800px) {
-  .self {
-    max-width: 224px;
-    max-height: 224px;
-  }
+.self.wide {
+  max-width: 224px;
+  max-height: 224px;
 }
 
 .mirrored {

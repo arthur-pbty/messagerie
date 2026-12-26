@@ -41,7 +41,6 @@ public sealed partial class CallPage : UserControl, IEntered
         var over = call.Stage == Stage.Over;
         var name = with.ShownName();
         Behind.Id = with.Friend;
-        Dress();
         AutomationProperties.SetName(this, Words.CallWith(name));
         Named.Text = name;
         Status.Say(Words.CallStatus(call, name));
@@ -61,7 +60,7 @@ public sealed partial class CallPage : UserControl, IEntered
         Place();
     }
 
-    private void Dress() => media.Dress(Pictured ? null : Behind.Id);
+    private void Dress() => media.Dress(Pictured ? null : Behind.Id, ActualWidth >= Wide);
 
     /// <summary>La durée avance.</summary>
     public void Tick()
@@ -73,6 +72,7 @@ public sealed partial class CallPage : UserControl, IEntered
 
     private void Place()
     {
+        Dress();
         Named.Style = App.Of<Style>(Pictured ? "Strong" : "TitleText");
         Named.Margin = new(0);
         Time.Style = App.Of<Style>(Pictured ? "Small" : "Body");

@@ -4,6 +4,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Web.WebView2.Core;
+using Windows.UI.ViewManagement;
 
 namespace Messagerie;
 
@@ -52,7 +53,8 @@ internal sealed class CallMedia(Panel place, Calling calls) : ICallMedia
 
     /// <summary>Ce qui se voit autour des images. Elle ne sait pas être transparente : elle le dessine donc elle-même.</summary>
     /// <param name="friend">La personne dont montrer la doublure. `null` : une couleur unie.</param>
-    public void Dress(string? friend)
+    /// <param name="wide">La place d'une plus grande image de soi.</param>
+    public void Dress(string? friend, bool wide)
     {
         var order = new JsonObject
         {
@@ -62,6 +64,9 @@ internal sealed class CallMedia(Panel place, Calling calls) : ICallMedia
             ["tile"] = friend == null ? "" : Lining.Draw(Lining.Tiles(friend)),
             ["width"] = Lining.Width,
             ["height"] = Lining.Height,
+            // Avec les lettres, Windows agrandit toute la page.
+            ["zoom"] = 1 / new UISettings().TextScaleFactor,
+            ["wide"] = wide,
         }.ToJsonString();
         if (order == dress) return;
         dress = order;

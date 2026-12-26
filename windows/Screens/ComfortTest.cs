@@ -46,6 +46,58 @@ public class ComfortTest
         desk.Click(Words.Back);
     }
 
+    /// <summary>Un appel, de la sonnerie à la visio, dans une petite fenêtre puis en grand.</summary>
+    private static async Task Calls(string name)
+    {
+        var (lea, paul) = await Talk.Both(CallsTest.Pretend);
+        using var hers = lea;
+        using var his = paul;
+        void Look(Desk desk, string what)
+        {
+            desk.Front();
+            desk.Inside();
+            desk.Picture($"{name}-{what}");
+        }
+        paul.Resize(400, 640);
+        lea.Click(Words.CallVideo);
+        paul.See("Léa t'appelle en visio");
+        Look(paul, "appel-entrant");
+        paul.Click(Words.CallWithoutCamera);
+        paul.See("Image de Léa");
+        CallsTest.Talking(lea);
+        paul.Click(Words.CallMute);
+        lea.See("Paul a coupé son micro");
+        Look(lea, "appel");
+        Look(paul, "appel-visio");
+        paul.Click(Words.CallFold);
+        paul.See(Words.CallWith("Léa"));
+        Look(paul, "appel-replie");
+        lea.Click(Words.CallHangUp);
+        lea.See("Appel terminé");
+        Look(lea, "appel-fini");
+    }
+
+    [Fact]
+    public async Task DarkCalls()
+    {
+        using var dark = new Setting(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 0);
+        await Calls("sombre");
+    }
+
+    [Fact]
+    public async Task HugeCalls()
+    {
+        using var huge = new Setting(@"Software\Microsoft\Accessibility", "TextScaleFactor", 225);
+        await Calls("grand");
+    }
+
+    [Fact]
+    public async Task HighContrastCalls()
+    {
+        using var contrast = new Contrast();
+        await Calls("contraste");
+    }
+
     [Fact]
     public async Task Dark()
     {

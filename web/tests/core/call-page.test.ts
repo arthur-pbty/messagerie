@@ -265,7 +265,8 @@ test('a restart, then goodbye', async () => {
 test('what the app asks to draw around the pictures', () => {
   const { page, body } = new Side();
   const drawn = body.querySelector('svg')!;
-  page.obey({ do: 'dress', around: '#2036a8', lines: '#8a9cf0', tile: 'M8,0A8,8 0 0 1 0,8', width: 192, height: 120 });
+  const plain = { do: 'dress', around: '#080c2b', lines: null, tile: '', width: 192, height: 120, zoom: 1, wide: false };
+  page.obey({ ...plain, around: '#2036a8', lines: '#8a9cf0', tile: 'M8,0A8,8 0 0 1 0,8' });
   expect(body.style.backgroundColor).toBe('rgb(32, 54, 168)');
   expect(drawn).toBeVisible();
   expect(drawn.querySelector('path')!.getAttribute('d')).toBe('M8,0A8,8 0 0 1 0,8');
@@ -273,9 +274,16 @@ test('what the app asks to draw around the pictures', () => {
   const pattern = drawn.querySelector('pattern')!;
   expect([pattern.width.baseVal.value, pattern.height.baseVal.value]).toEqual([192, 120]);
   // Derrière une image, une couleur unie.
-  page.obey({ do: 'dress', around: '#080c2b', lines: null, tile: '', width: 192, height: 120 });
+  page.obey(plain);
   expect(body.style.backgroundColor).toBe('rgb(8, 12, 43)');
   expect(drawn).not.toBeVisible();
+  // Quand Windows agrandit les lettres, il agrandit toute la page : l'app dit de combien la réduire.
+  page.obey({ ...plain, zoom: 0.5, wide: true });
+  expect(getComputedStyle(body).zoom).toBe('0.5');
+  const self = body.querySelector('video.self')!;
+  expect(self).toHaveClass('wide');
+  page.obey(plain);
+  expect(self).not.toHaveClass('wide');
 });
 
 test('nonsense changes nothing', async () => {
