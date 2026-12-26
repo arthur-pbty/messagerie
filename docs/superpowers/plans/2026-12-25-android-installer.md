@@ -45,5 +45,5 @@ jour.
 - [x] 2. Partager vers Messagerie.
 - [x] 3. App finale : taille, essai de bout en bout avec R8.
 - [x] 4. Site : proposer l'app ; serveur : `version.txt` ; app : bandeau de mise à jour.
-- [ ] 5. Clé de signature et `assetlinks.json` (accord d'Arthur).
+- [x] 5. Clé de signature et `assetlinks.json` (accord d'Arthur le 2026-12-26). Version 128 en ligne.
 - [x] 6. Relecture, décisions, fusion locale.
