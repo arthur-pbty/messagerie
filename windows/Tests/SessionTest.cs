@@ -135,4 +135,84 @@ public class SessionTest
         Assert.Null(await pc.Do(session => session.StartOver()));
         pc.Until("neuve", session => session.Stage == Session.Stages.Ready && Shows<Screen.Welcome>(session));
     }
+
+    /// <summary>Plus de place, un antivirus : tout effacer n'y changerait rien.</summary>
+    [Fact]
+    public async Task APassingFailureErasesNothing()
+    {
+        using var pc = new Computer();
+        await pc.SignUp("Léa");
+        pc.Do(session => session.Close());
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        var (file, aside) = (Path.Combine(pc.Dir, "messagerie.db"), Path.Combine(pc.Dir, "ailleurs"));
+        foreach (var beside in Directory.GetFiles(pc.Dir, "messagerie.db-*")) System.IO.File.Delete(beside);
+        System.IO.File.Move(file, aside);
+        Directory.CreateDirectory(file);
+        pc.Restart();
+        for (var i = 0; i < 3; i++)
+        {
+            pc.Until("en panne", session => session is { Stage: Session.Stages.Unavailable, Stuck: false });
+            pc.Do(session => session.Open());
+        }
+        pc.Until("encore en panne", session => session is { Stage: Session.Stages.Unavailable, Stuck: false });
+
+        Directory.Delete(file);
+        System.IO.File.Move(aside, file);
+        pc.Do(session => session.Open());
+        pc.Until("le compte de retour", session => session.Account?.Name == "Léa");
+    }
+
+    [Fact]
+    public async Task AStartedMessageSurvivesTheClosing()
+    {
+        using var lea = new Computer();
+        using var tom = new Computer();
+        var id = await lea.Befriend(tom);
+        lea.Do(session => session.Draft(id).Text = "Je pens");
+        lea.Do(session => session.Draft(id).Text = "Je pensais à toi");
+        await lea.Do(session => session.Finish());
+        lea.Restart();
+        lea.Until("prête", session => session.Stage == Session.Stages.Ready);
+        Assert.Equal("Je pensais à toi", lea.Get(session => session.Draft(id).Text));
+
+        // Sans fermer proprement, comme quand Windows s'éteint.
+        lea.Do(session => session.Draft(id).Text = "Autre chose");
+        await Task.Delay(1_500, TestContext.Current.CancellationToken);
+        lea.Restart();
+        lea.Until("prête", session => session.Stage == Session.Stages.Ready);
+        Assert.Equal("Autre chose", lea.Get(session => session.Draft(id).Text));
+
+        lea.Do(session => session.Draft(id).Text = "");
+        await lea.Do(session => session.Finish());
+        lea.Restart();
+        lea.Until("prête", session => session.Stage == Session.Stages.Ready);
+        Assert.Equal("", lea.Get(session => session.Draft(id).Text));
+    }
+
+    /// <summary>« Envoyer », puis la croix, tout de suite.</summary>
+    [Fact]
+    public async Task ClosingWaitsForWhatIsBeingSaved()
+    {
+        using var lea = new Computer();
+        using var tom = new Computer();
+        var id = await lea.Befriend(tom);
+        await lea.Do(session =>
+        {
+            _ = session.Keep(engine => engine.Send(id, new("Juste avant de partir", null, null, null)));
+            return session.Finish();
+        });
+        lea.Restart();
+        lea.Until("gardé", session => session.Conversations is [{ Last.Text: "Juste avant de partir" }]);
+
+        // Et pendant la création d'un compte : le code de secours sera montré à la réouverture.
+        using var zoe = new Computer();
+        zoe.Until("prête", session => session.Stage == Session.Stages.Ready);
+        await zoe.Do(session =>
+        {
+            _ = session.Submit(engine => engine.Register("Zoé", Computer.Password));
+            return session.Finish();
+        });
+        zoe.Restart();
+        zoe.Until("le code", session => session.Account?.UnconfirmedCode != null);
+    }
 }

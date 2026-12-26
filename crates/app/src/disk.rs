@@ -10,9 +10,9 @@ use chacha20poly1305::{
     AeadCore, KeyInit, XChaCha20Poly1305, XNonce,
     aead::{Aead, Payload},
 };
-use messagerie_core::{Record, Storage, StorageError};
+use messagerie_core::{Error, Record, Storage, StorageError};
 use rand::rngs::OsRng;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use zeroize::Zeroizing;
 
 const NONCE: usize = 24;
@@ -32,7 +32,7 @@ struct Inside {
 
 impl Disk {
     /// Avec une autre clé, tout ce qui était là compte comme jamais écrit.
-    pub fn open(path: &Path, key: &[u8; 32]) -> Result<Self, StorageError> {
+    pub fn open(path: &Path, key: &[u8; 32]) -> Result<Self, Error> {
         let connection = Connection::open(path).map_err(failed)?;
         connection
             .execute_batch(
@@ -44,12 +44,19 @@ impl Disk {
                      value BLOB NOT NULL
                  ) STRICT, WITHOUT ROWID;",
             )
-            .map_err(failed)?;
+            .map_err(|error| if is_damage(&error) { Error::Unreadable } else { Error::Storage })?;
         Ok(Self(Arc::new(Inside {
             connection: Mutex::new(connection),
             cipher: XChaCha20Poly1305::new(key.into()),
             along: Mutex::default(),
         })))
+    }
+
+    /// Relit tout le fichier : à ne demander qu'après une panne.
+    pub fn is_damaged(&self) -> bool {
+        let checked: rusqlite::Result<String> =
+            self.connection().query_row("PRAGMA quick_check(1)", [], |row| row.get(0));
+        checked.as_ref().map_or_else(is_damage, |told| told != "ok")
     }
 
     /// Quand la ligne `written` sera écrite, `erased` s'effacera du même coup : même si
@@ -142,6 +149,12 @@ impl Storage for Disk {
     async fn replace(&self, records: Vec<Record>) -> Result<(), StorageError> {
         self.save(records, true)
     }
+}
+
+/// Le fichier est abîmé, ou n'est pas le nôtre. Le reste peut passer : disque plein, fichier
+/// tenu par un autre programme.
+fn is_damage(error: &rusqlite::Error) -> bool {
+    matches!(error.sqlite_error_code(), Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase))
 }
 
 fn failed(_: rusqlite::Error) -> StorageError {

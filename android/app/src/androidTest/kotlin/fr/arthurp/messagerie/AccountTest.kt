@@ -123,6 +123,28 @@ class AccountTest {
         phone.sees("Il n'y a encore personne ici.")
     }
 
+    /** Plus de place, par exemple : tout effacer n'y changerait rien. */
+    @Test
+    fun aPassingFailureErasesNothing() {
+        phone.signUp("Léa")
+        phone.close()
+        // Le moteur d'avant finit de fermer sa base.
+        Thread.sleep(1_500)
+        phone.blocked {
+            phone.start()
+            repeat(3) {
+                phone.sees("L'app n'a pas pu démarrer")
+                phone.until("la panne") { phone.session.stage == Session.Stage.Unavailable }
+                assertFalse(phone.session.stuck)
+                phone.tap("Réessayer")
+            }
+            phone.until("la panne") { phone.session.stage == Session.Stage.Unavailable }
+            assertFalse(phone.session.stuck)
+        }
+        phone.tap("Réessayer")
+        phone.sees("Il n'y a encore personne ici.")
+    }
+
     @Test
     fun secretsAreHiddenFromScreenshots() {
         phone.sees("Parle à tes proches")

@@ -105,6 +105,8 @@ internal sealed class Computer : IDisposable
 
     public Task<T> Do<T>(Func<Session, Task<T>> what) => screen.Do(() => what(Session));
 
+    public Task Do(Func<Session, Task> what) => screen.Do(() => what(Session));
+
     public void Until(string what, Func<Session, bool> seen)
     {
         var end = DateTime.UtcNow + Longest;
@@ -136,6 +138,18 @@ internal sealed class Computer : IDisposable
         Invitation? made = null;
         Assert.Null(await Do(session => session.Attempt(async engine => made = await engine.Invite())));
         return made!.Secret;
+    }
+
+    /// <summary>Devient ami avec `other`. Rend l'ID de leur discussion.</summary>
+    public async Task<string> Befriend(Computer other)
+    {
+        await SignUp("Léa");
+        var secret = await Invite();
+        await other.SignUp("Tom");
+        other.Do(session => session.OpenLink(secret));
+        other.Until("l'invitation", session => session.Invitation is Received.Open);
+        other.Do(session => session.Accept());
+        return Until("l'ami", session => session.Conversations is [{ } one] ? one.Id : null);
     }
 
     public void Dispose()

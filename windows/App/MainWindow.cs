@@ -15,6 +15,9 @@ public sealed partial class MainWindow : Window
     private const int LeastHeight = 420;
     private readonly nint handle;
 
+    /// <summary>Fermée par la personne, elle finit ce qu'elle faisait, cachée.</summary>
+    private bool leaving;
+
     /// <summary>La personne regarde l'app : ce qui arrive est lu.</summary>
     public bool Watched { get; private set; }
 
@@ -43,8 +46,19 @@ public sealed partial class MainWindow : Window
         }
 
         Activated += (_, change) => Watch(change.WindowActivationState != WindowActivationState.Deactivated);
-        VisibilityChanged += (_, change) => App.Session.SetActive(change.Visible);
+        AppWindow.Closing += Leave;
         Closed += (_, _) => App.Session.Close();
+    }
+
+    private async void Leave(AppWindow window, AppWindowClosingEventArgs closing)
+    {
+        closing.Cancel = true;
+        if (leaving) return;
+        leaving = true;
+        window.Hide();
+        await App.Session.Finish();
+        // Relancée entre-temps, elle reste.
+        if (leaving) Close();
     }
 
     private void Watch(bool watched)
@@ -57,6 +71,8 @@ public sealed partial class MainWindow : Window
     /// <summary>L'app est relancée alors qu'elle est ouverte.</summary>
     public void ComeForward()
     {
+        leaving = false;
+        AppWindow.Show();
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
         Activate();
         User32.SetForegroundWindow(handle);

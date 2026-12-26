@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using Messagerie.Native;
 
 namespace Messagerie;
@@ -46,9 +47,9 @@ public abstract record Received
 }
 
 /// <summary>Un message commencé.</summary>
-public sealed class Writing
+public sealed class Writing : Observable
 {
-    public string Text { get; set; } = "";
+    public string Text { get; set => Set(ref field, value); } = "";
 
     /// <summary>Un message qui n'est pas parti rend son texte, devant la suite.</summary>
     public void GiveBack(string written) => Text = Text.Length == 0 ? written : $"{written}\n{Text}";
@@ -85,6 +86,12 @@ public sealed class Session(string dir, string server, string device, Vault vaul
     /// <summary>Moins que ce temps : tant qu'on écrit, l'ami le voit sans interruption.</summary>
     private static readonly TimeSpan ToldEvery = TimeSpan.FromSeconds(4);
 
+    /// <summary>Un message commencé est gardé sans attendre la fermeture : Windows peut s'éteindre.</summary>
+    private static readonly TimeSpan DraftKeptAfter = TimeSpan.FromSeconds(1);
+
+    /// <summary>Fermée, l'app ne reste pas plus longtemps à finir ce qu'elle faisait.</summary>
+    private static readonly TimeSpan LongestFinish = TimeSpan.FromSeconds(15);
+
     public string Server => server;
 
     public Stages Stage { get; private set => Set(ref field, value); } = Stages.Opening;
@@ -98,7 +105,10 @@ public sealed class Session(string dir, string server, string device, Vault vaul
 
     public bool Online { get; private set => Set(ref field, value); } = true;
 
-    /// <summary>L'app n'a pas pu s'ouvrir, plusieurs fois de suite.</summary>
+    /// <summary>L'app n'a pas pu lire ce que cet ordinateur garde.</summary>
+    public bool Unreadable { get; private set => Set(ref field, value); }
+
+    /// <summary>Illisible plusieurs fois de suite : réessayer n'y changera rien.</summary>
     public bool Stuck { get; private set => Set(ref field, value); }
 
     /// <summary>Les discussions où l'ami est en train d'écrire.</summary>
@@ -119,13 +129,21 @@ public sealed class Session(string dir, string server, string device, Vault vaul
 
     /// <summary>Ce qui est commencé, par discussion.</summary>
     private readonly Dictionary<string, Writing> drafts = [];
+
+    /// <summary>Ceux que le moteur n'a pas encore gardés.</summary>
+    private readonly HashSet<string> unsaved = [];
+
+    /// <summary>Ce que la fermeture ne doit pas couper.</summary>
+    private readonly HashSet<Task> saving = [];
+
+    /// <summary>Un enregistrement à la fois : le dernier doit gagner.</summary>
+    private Task drafting = Task.CompletedTask;
     private readonly Dictionary<string, CancellationTokenSource> typing = [];
     private readonly Dictionary<string, long> told = [];
     private readonly List<IEar> ears = [];
     private Engine? engine;
     private bool active;
     private bool departing;
-    private bool failed;
     private string? linked;
 
     /// <summary>
@@ -144,13 +162,14 @@ public sealed class Session(string dir, string server, string device, Vault vaul
             try
             {
                 await Start();
-                Stuck = failed = false;
+                Stuck = Unreadable = false;
             }
-            // Le disque, le coffre de Windows ou le moteur : tout se dit de la même façon.
-            catch (Exception)
+            // Le disque, le coffre de Windows ou le moteur.
+            catch (Exception error)
             {
-                Stuck = failed;
-                failed = true;
+                var again = Unreadable;
+                Unreadable = error is CryptographicException or Failure.Refused { code: "unreadable" };
+                Stuck = again && Unreadable;
                 Stage = Stages.Unavailable;
             }
         }
@@ -206,6 +225,7 @@ public sealed class Session(string dir, string server, string device, Vault vaul
         Array.Clear(key);
         engine = opened;
         opened.SetActive(active);
+        foreach (var (id, text) in await opened.Drafts()) drafts[id] = Started(id, text);
         var kept = await opened.PendingInvitation();
         // Peut passer devant la nouvelle qui le dit.
         Account = await opened.Account();
@@ -216,6 +236,16 @@ public sealed class Session(string dir, string server, string device, Vault vaul
         ForgetGone();
         if (secret != null) OpenLink(secret);
         else if (kept != null) Reopen(kept);
+    }
+
+    /// <summary>À attendre avant `Close` : finit un formulaire, un envoi, un message commencé.</summary>
+    public async Task Finish()
+    {
+        var limit = Task.Delay(LongestFinish);
+        await Task.WhenAny(KeepDrafts(), limit);
+        foreach (var one in saving.ToArray()) await Task.WhenAny(one, limit);
+        // Un envoi raté rend son texte.
+        await Task.WhenAny(KeepDrafts(), limit);
     }
 
     public void Close()
@@ -271,7 +301,9 @@ public sealed class Session(string dir, string server, string device, Vault vaul
     private void ForgetGone()
     {
         if (!Known && Account != null) return;
-        RemoveScreens(screen => screen is Screen.OfFriend friend && Conversations.All(one => one.Id != friend.Id));
+        bool Left(string id) => Conversations.All(one => one.Id != id);
+        RemoveScreens(screen => screen is Screen.OfFriend friend && Left(friend.Id));
+        foreach (var id in drafts.Keys.Where(Left).ToArray()) drafts.Remove(id);
     }
 
     private void RemoveScreens(Predicate<Screen> which)
@@ -294,6 +326,7 @@ public sealed class Session(string dir, string server, string device, Vault vaul
     private void Gone()
     {
         drafts.Clear();
+        unsaved.Clear();
         foreach (var id in typing.Keys.ToArray()) HideTyping(id);
         told.Clear();
         Home();
@@ -336,20 +369,72 @@ public sealed class Session(string dir, string server, string device, Vault vaul
     }
 
     /// <summary>Le message commencé dans cette discussion.</summary>
-    public Writing Draft(string id) => drafts.TryGetValue(id, out var kept) ? kept : drafts[id] = new();
+    public Writing Draft(string id) => drafts.TryGetValue(id, out var kept) ? kept : drafts[id] = Started(id, "");
+
+    private Writing Started(string id, string text)
+    {
+        var writing = new Writing { Text = text };
+        writing.PropertyChanged += (_, _) =>
+        {
+            // Sinon, l'enregistrement déjà prévu la prendra.
+            if (unsaved.Add(id) && unsaved.Count == 1) Launch(Later());
+        };
+        return writing;
+
+        async Task Later()
+        {
+            await Task.Delay(DraftKeptAfter);
+            await KeepDrafts();
+        }
+    }
+
+    private async Task KeepDrafts()
+    {
+        var (before, done) = (drafting, new TaskCompletionSource());
+        drafting = done.Task;
+        await before;
+        var ids = unsaved.ToArray();
+        unsaved.Clear();
+        foreach (var id in ids)
+        {
+            // Le disque est peut-être plein : le texte reste à l'écran.
+            if (drafts.TryGetValue(id, out var draft)) await Attempt(engine => engine.KeepDraft(id, draft.Text));
+        }
+        done.SetResult();
+    }
 
     /// <summary>Ce que fait un formulaire. Rend le code de l'erreur, s'il y en a une.</summary>
-    public async Task<string?> Submit(Func<Engine, Task> work)
+    public Task<string?> Submit(Func<Engine, Task> work)
     {
-        if (Busy) return null;
-        Busy = true;
-        try
+        return Busy ? Task.FromResult<string?>(null) : Unbroken(Submitted());
+
+        async Task<string?> Submitted()
         {
-            return await Attempt(work);
+            Busy = true;
+            try
+            {
+                return await Attempt(work);
+            }
+            finally
+            {
+                Busy = false;
+            }
         }
-        finally
+    }
+
+    /// <summary>Comme `Ask`, pour ce que la fermeture de l'app ne doit pas couper.</summary>
+    public Task<T> Keep<T>(Func<Engine, Task<T>> work) => Unbroken(Ask(work));
+
+    private Task<T> Unbroken<T>(Task<T> work)
+    {
+        saving.Add(work);
+        Launch(Forgotten());
+        return work;
+
+        async Task Forgotten()
         {
-            Busy = false;
+            await Task.WhenAny(work);
+            saving.Remove(work);
         }
     }
 

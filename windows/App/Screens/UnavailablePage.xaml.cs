@@ -9,6 +9,8 @@ public sealed partial class UnavailablePage : UserControl, IEntered
 
     public void Enter() => Sheet.Enter();
 
+    private string Advice(bool unreadable) => unreadable ? Words.UnreadableAdvice : Words.UnavailableAdvice;
+
     private void Again() => App.Session.Open();
 
     private async void StartOver() => await Confirm.Ask(

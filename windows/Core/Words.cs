@@ -22,6 +22,7 @@ public static class Words
     public static string Back => "Retour";
     public static string Copy => "Copier";
     public static string Copied => "Copié";
+    public static string CopyFailed => "Pas copié, réessaie";
     public static string Paste => "Coller";
     public static string PasswordShow => "Afficher";
     public static string PasswordShowName => "Afficher le mot de passe";
@@ -38,7 +39,8 @@ public static class Words
     public static string StartOverText => "Tes discussions restent sur le serveur, mais les messages pas encore partis seront perdus. Pour revenir, il te faudra ton ID et ton mot de passe.";
     public static string StartOverAction => "Tout effacer";
     public static string UnavailableTitle => "L'app n'a pas pu démarrer";
-    public static string UnavailableAdvice => "Il manque peut-être de la place sur ton ordinateur. Libères-en, puis réessaie.";
+    public static string UnavailableAdvice => "Il manque peut-être de la place sur ton ordinateur, ou ton antivirus bloque l'app. Vérifie, puis réessaie.";
+    public static string UnreadableAdvice => "Cet ordinateur n'arrive pas à lire ce que l'app y garde. Réessaie. Si ça continue, tu peux repartir à neuf.";
 
     public static string WelcomeTitle => "Parle à tes proches, et à eux seuls";
     public static string WelcomeIntro => "Seule la personne à qui tu écris peut lire tes messages. Même celle qui gère le serveur ne peut pas les ouvrir.";

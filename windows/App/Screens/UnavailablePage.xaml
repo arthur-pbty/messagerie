@@ -7,7 +7,7 @@
     IsTabStop="False">
     <parts:Sheet x:Name="Sheet" Title="{x:Bind w:Words.UnavailableTitle}">
         <StackPanel>
-            <TextBlock Text="{x:Bind w:Words.UnavailableAdvice}" />
+            <TextBlock Text="{x:Bind Advice(w:App.Session.Unreadable), Mode=OneWay}" />
             <StackPanel Margin="0,32,0,0" Spacing="12">
                 <Button Click="{x:Bind Again}" Content="{x:Bind w:Words.Retry}" Style="{StaticResource PrimaryButton}" />
                 <Button

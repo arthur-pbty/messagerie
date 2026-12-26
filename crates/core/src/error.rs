@@ -57,6 +57,9 @@ pub enum Error {
     Server,
     #[error("impossible d'enregistrer sur cet appareil")]
     Storage,
+    /// Réessayer n'y changera rien : ce que l'appareil gardait est abîmé.
+    #[error("données illisibles")]
+    Unreadable,
 }
 
 impl Error {
@@ -87,6 +90,7 @@ impl Error {
             Self::Network => "network",
             Self::Server => "server",
             Self::Storage => "storage",
+            Self::Unreadable => "unreadable",
         }
     }
 }

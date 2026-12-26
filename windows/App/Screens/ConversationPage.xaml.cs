@@ -32,6 +32,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
     private string? latest;
     private bool arrived;
     private bool marking;
+    private bool gone;
 
     private ObservableCollection<BalloonRow> Balloons { get; } = [];
 
@@ -41,6 +42,7 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         this.id = id;
         writing = session.Draft(id);
         Entry.Text = writing.Text;
+        writing.PropertyChanged += Rewrite;
         discussion = new(
             id,
             before => session.Ask(engine => engine.Messages(id, before)),
@@ -73,8 +75,10 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
 
     public void Dispose()
     {
+        gone = true;
         stop();
         minute.Stop();
+        writing.PropertyChanged -= Rewrite;
         discussion.PropertyChanged -= Read;
         session.PropertyChanged -= Changed;
         App.Window.WatchedChanged -= Mark;
@@ -242,6 +246,14 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         if (Written.Length > 0) session.Wrote(id);
     }
 
+    /// <summary>Un message qui n'est pas parti a rendu son texte, peut-être à une page fermée depuis.</summary>
+    private void Rewrite(object? sender, PropertyChangedEventArgs change)
+    {
+        if (writing.Text == Written) return;
+        Entry.Text = writing.Text;
+        Entry.SelectionStart = Entry.Text.Length;
+    }
+
     /// <summary>Windows sépare les lignes à sa façon.</summary>
     private string Written => Entry.Text.ReplaceLineEndings("\n");
 
@@ -262,15 +274,13 @@ public sealed partial class ConversationPage : UserControl, IEntered, IDisposabl
         if (string.IsNullOrWhiteSpace(text)) return;
         Trouble.Text = null;
         writing.Text = "";
-        Entry.Text = "";
         session.Sent(id);
         var error = await session.Attempt(
-            _ => discussion.Send(text, null, () => session.Ask(engine => engine.Send(id, new(text, null, null, null)))));
+            _ => discussion.Send(text, null, () => session.Keep(engine => engine.Send(id, new(text, null, null, null)))));
         if (error == null) return;
         writing.GiveBack(text);
-        Entry.Text = writing.Text;
-        Entry.SelectionStart = Entry.Text.Length;
-        Trouble.Text = Words.Error(error);
+        if (gone) session.Notice = Words.Error(error);
+        else Trouble.Text = Words.Error(error);
     }
 
     private async void Discard(object? sender, Balloon balloon)

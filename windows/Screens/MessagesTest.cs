@@ -35,6 +35,38 @@ public class MessagesTest
         desk.Picture("discussion");
     }
 
+    /// <summary>L'app fermée avec sa croix, sans avoir envoyé.</summary>
+    [Fact]
+    public async Task ClosingKeepsWhatWasStarted()
+    {
+        using var friend = new Computer();
+        using var desk = await Talk.With(friend);
+        desk.Write(Words.Write, "Je voulais te dire");
+        desk.Close();
+        desk.Open();
+        desk.See(Words.Conversations);
+        desk.Until("la discussion", () => desk.Lines().FirstOrDefault()).Click();
+        desk.Until("le texte gardé", () => desk.Field(Words.Write).Text == "Je voulais te dire" ? desk : null);
+    }
+
+    /// <summary>Réduite, elle reçoit et envoie toujours.</summary>
+    [Fact]
+    public async Task AMinimizedAppStillListens()
+    {
+        using var friend = new Computer();
+        using var desk = await Talk.With(friend);
+        desk.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Minimized);
+        // Le temps de finir ce qui était en cours.
+        await Task.Delay(1_500, TestContext.Current.CancellationToken);
+        await friend.Says("Tu es là ?");
+        desk.See("Tu es là ?");
+        // Reçu, mais pas lu : personne ne regarde.
+        Assert.True(friend.Get(session => session.Conversations[0].FriendRead is null or < 1));
+        desk.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal);
+        desk.Front();
+        friend.Until("lu", session => session.Conversations[0].FriendRead >= 1);
+    }
+
     /// <summary>Une discussion fermée garde ce qu'on y écrivait, et compte les messages.</summary>
     [Fact]
     public async Task WhatIsWrittenStays()

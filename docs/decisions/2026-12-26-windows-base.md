@@ -18,8 +18,9 @@ une erreur.
 - La clé est scellée par Windows pour ce compte Windows. Un autre compte du même PC ne peut
   pas l'ouvrir. *Coût : un programme malveillant lancé dans la même session le peut, comme
   pour toute app de bureau.*
-- Si Windows ne sait plus ouvrir la clé, l'app propose d'abord de réessayer, puis de tout
-  effacer après confirmation. *Coût : un écran de plus dans un cas très rare.*
+- Si Windows ne sait plus ouvrir la clé, ou si la base est abîmée, l'app propose d'abord de
+  réessayer, puis de tout effacer après confirmation. *Coût : un écran de plus dans un cas
+  très rare.*
 - La version d'essai prend son serveur et son dossier dans deux variables. L'app finale les
   ignore : ces mots n'y sont même pas. *Coût : rien.*
 
@@ -50,6 +51,30 @@ une erreur.
   mettre ses écrans. `windows/run.sh release` vérifie maintenant qu'elle s'ouvre.
 - Le contrôle d'Android refusait un appel réservé aux téléphones récents, ajouté par la
   nouvelle version du générateur de code. Il est débranché.
+
+## Relecture
+
+Quatre défauts corrigés, chacun avec un essai qui échouait avant :
+
+- Une panne passagère, comme un disque plein, menait au bouton « Repartir à neuf », qui
+  efface tout pour rien. Il n'apparaît plus que si les données sont vraiment illisibles.
+  Android avait le même défaut : corrigé, à publier avec sa prochaine version.
+- Si un autre programme tenait le presse-papiers, « Copier » ne faisait rien, sans le dire.
+- Fenêtre réduite, un message en attente ne partait plus et rien n'arrivait. L'app reste
+  maintenant à l'écoute tant qu'elle est ouverte. *Coût : une connexion de plus pour le
+  serveur.*
+- Fermer la fenêtre perdait le message commencé, et pouvait couper un envoi ou la création
+  d'un compte. Les messages commencés sont gardés, chiffrés, dans la base du moteur. La
+  fenêtre disparaît tout de suite, et l'app finit derrière, 15 secondes au plus. *Coût :
+  elle reste un instant dans le gestionnaire des tâches.*
+
+À reprendre dans le morceau 14, sans gravité :
+
+- Si le fuseau horaire change pendant que l'app est ouverte, les heures restent celles d'avant.
+- Au clavier, déconnecter un appareil fait perdre sa place dans la page.
+- Si le contraste élevé est activé pendant que l'app est ouverte, les boutons de la fenêtre
+  gardent leur couleur.
+- Une adresse que Windows refuserait de transformer en lien ne doit pas gêner la discussion.
 
 ## Essayer
 

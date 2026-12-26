@@ -5,6 +5,34 @@ namespace Messagerie.Screens;
 
 public class AccountTest
 {
+    /// <summary>Un gestionnaire de presse-papiers, un bureau à distance : l'app ne doit pas tomber avec lui.</summary>
+    [Fact]
+    public void AnotherProgramHoldsTheClipboard()
+    {
+        using var desk = new Desk();
+        desk.SignUp("Léa");
+        desk.Click(Words.Account);
+        Assert.True(OpenClipboard(0), "le presse-papiers est déjà pris");
+        try
+        {
+            desk.Click(Words.Copy);
+            desk.See(Words.CopyFailed);
+        }
+        finally
+        {
+            CloseClipboard();
+        }
+        desk.See(Words.Copy);
+        desk.Click(Words.Copy);
+        desk.See(Words.Copied);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool OpenClipboard(nint window);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool CloseClipboard();
+
     [Fact]
     public void SignUpThenComeBack()
     {

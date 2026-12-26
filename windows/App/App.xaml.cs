@@ -25,6 +25,8 @@ public sealed partial class App : Application
         Session = new(Place.Data, Place.Server, Environment.MachineName, new(Place.Data), work => screen.TryEnqueue(() => work()));
         Window = new();
         Window.Activate();
+        // Même réduite : ce qui attend doit partir, et ce qui arrive arriver.
+        Session.SetActive(true);
         Session.Open();
         AppInstance.GetCurrent().Activated += (_, _) => screen.TryEnqueue(Window.ComeForward);
         // Le PC change de réseau, ou se réveille : la connexion d'avant ne vaut plus rien.
