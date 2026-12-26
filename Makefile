@@ -79,7 +79,10 @@ windows-engine: .tools/cargo-xwin-$(CARGO_XWIN) .tools/uniffi-bindgen-cs-$(BINDG
 	ln -sf $(LLVM)/clang target/windows/llvm/clang-cl
 	for tool in lld-link llvm-lib llvm-rc llvm-ar; do ln -sf $(LLVM)/$$tool target/windows/llvm/; done
 	PATH="$(CURDIR)/target/windows/llvm:$(CURDIR)/.tools/bin:$$PATH" XWIN_ARCH=x86_64 AWS_LC_SYS_PREBUILT_NASM=1 \
+		CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static" \
 		cargo xwin build --target x86_64-pc-windows-msvc --package messagerie-app --profile $(PROFILE)
+	# Un Windows neuf n'a pas les bibliothèques de Visual C++ : le moteur doit s'en passer.
+	! $(LLVM)/llvm-objdump --private-headers target/x86_64-pc-windows-msvc/$(PROFILE:dev=debug)/messagerie_app.dll | grep -i vcruntime
 	cp target/x86_64-pc-windows-msvc/$(PROFILE:dev=debug)/messagerie_app.dll target/windows/engine/
 	.tools/bin/uniffi-bindgen-cs --library --no-format --config crates/app/uniffi.toml \
 		--out-dir target/windows/engine target/windows/engine/messagerie_app.dll
