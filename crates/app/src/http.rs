@@ -7,7 +7,7 @@ use std::{
 
 use async_trait::async_trait;
 use http::{
-    HeaderValue,
+    HeaderValue, StatusCode,
     header::{AUTHORIZATION, CONTENT_TYPE},
 };
 use http_body_util::{BodyExt, Full, Limited};
@@ -16,7 +16,7 @@ use hyper_util::{
     client::legacy::{Client, connect::HttpConnector},
     rt::{TokioExecutor, TokioTimer},
 };
-use messagerie_core::{Method, NetworkError, Request, Response, Transport};
+use messagerie_core::{Error, Method, NetworkError, Request, Response, Transport};
 use tokio::time::timeout;
 
 use crate::cutter::Cutter;
@@ -101,6 +101,32 @@ impl Transport for Http {
 }
 
 impl Http {
+    /// Reçoit ce fichier morceau par morceau : il peut être plus gros que la mémoire permise.
+    /// `patience` est celle de chaque morceau.
+    pub async fn stream(
+        &self,
+        path: &str,
+        mut each: impl FnMut(&[u8]) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let asked = http::Request::get(format!("{}{path}", self.pool.server))
+            .body(Full::default())
+            .map_err(|_| Error::Server)?;
+        let answer = timeout(self.patience, self.pool.connections().request(asked)).await;
+        let answer = answer.map_err(|_| Error::Network)?.map_err(|_| Error::Network)?;
+        if answer.status() != StatusCode::OK {
+            return Err(Error::Server);
+        }
+        let mut body = answer.into_body();
+        while let Some(part) =
+            timeout(self.patience, body.frame()).await.map_err(|_| Error::Network)?
+        {
+            if let Ok(part) = part.map_err(|_| Error::Network)?.into_data() {
+                each(&part)?;
+            }
+        }
+        Ok(())
+    }
+
     async fn exchange(&self, request: Request) -> Option<Response> {
         let Request { method, path, token, body, binary } = request;
         let method = match method {

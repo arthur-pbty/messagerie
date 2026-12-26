@@ -91,7 +91,7 @@ impl Server {
     }
 
     /// Met ce fichier sur le site.
-    pub fn publish(&self, name: &str, content: &str) {
+    pub fn publish(&self, name: &str, content: impl AsRef<[u8]>) {
         let file = self.data.path().join("site").join(name);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, content).unwrap();
@@ -114,18 +114,9 @@ impl Server {
     }
 
     pub async fn open(&self, dir: &Path) -> Phone {
-        let screen = Arc::new(Screen::default());
-        let engine = Engine::open(
-            dir.to_str().unwrap().to_owned(),
-            vec![7; 32],
-            self.url(),
-            "Essai".to_owned(),
-            screen.clone(),
-        );
-        Phone { engine: engine.await.unwrap(), screen }
+        Phone::at(self.url(), dir).await
     }
 
-    /// Un nouveau compte, sur un nouvel appareil.
     pub async fn person(&self, name: &str) -> (Phone, TempDir) {
         let dir = TempDir::new().unwrap();
         let phone = self.open(dir.path()).await;
@@ -153,6 +144,18 @@ pub struct Phone {
 }
 
 impl Phone {
+    pub async fn at(url: String, dir: &Path) -> Self {
+        let screen = Arc::new(Screen::default());
+        let engine = Engine::open(
+            dir.to_str().unwrap().to_owned(),
+            vec![7; 32],
+            url,
+            "Essai".to_owned(),
+            screen.clone(),
+        );
+        Phone { engine: engine.await.unwrap(), screen }
+    }
+
     /// Attend que l'écran montre quelque chose, maintenant ou bientôt.
     pub async fn until(&self, shown: impl Fn(&News) -> bool + Send + 'static) -> News {
         let screen = self.screen.clone();
