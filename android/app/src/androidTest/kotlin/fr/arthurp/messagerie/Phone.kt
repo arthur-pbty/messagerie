@@ -58,6 +58,7 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
@@ -305,6 +306,12 @@ class Phone : ExternalResource() {
     fun tapWithinScreen(name: String) {
         find(hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
             .assertIsDisplayed().performClick()
+    }
+
+    /** Tout entier à l'écran. */
+    fun isWithinScreen(text: String) {
+        val said = find(hasText(text)).fetchSemanticsNode()
+        assertEquals("caché : $text", said.size.height.toFloat(), said.boundsInWindow.height, 1f)
     }
 
     fun seesNamed(name: String) {

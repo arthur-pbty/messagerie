@@ -127,6 +127,26 @@ class CallsTest {
     }
 
     @Test
+    fun a_message_that_comes_under_the_call_is_not_read_yet() {
+        val tom = phone.with("Tom")
+        phone.tap("Appeler")
+        tom.untilCall("la sonnerie") { it?.stage == Stage.RINGING }
+        tom.does { answerCall(false) }
+        phone.sees("0:0")
+        tom.send("Tu me vois ?")
+        val unread = { phone.session.conversations.single().unread }
+        phone.until("le message") { phone.session.conversations.single().last?.text == "Tu me vois ?" }
+        // Sans rien regarder, l'app d'essai n'avancerait pas.
+        repeat(10) {
+            phone.seesNamed("Couper le micro")
+            Thread.sleep(200)
+        }
+        assertEquals(1u, unread())
+        phone.tap("Revenir à la discussion")
+        phone.until("lu") { unread() == 0u }
+    }
+
+    @Test
     fun a_phone_put_away_keeps_ringing_beside_the_clock() {
         val tom = phone.with("Tom")
         tom.does { call(it, false) }

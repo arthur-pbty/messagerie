@@ -296,6 +296,20 @@ test('write a message during a call', async ({ page: lea, otherPage: zoe }) => {
   await expect(bar).toHaveCount(0);
 });
 
+test('a message that comes under the call is not read yet', async ({ page: lea, otherPage: zoe }) => {
+  await meet(lea, zoe);
+  await talk(lea, zoe);
+  await lea.keyboard.press('Escape');
+  await say(lea, 'tu me vois ?');
+  await expect(message(lea, 'tu me vois ?')).toBeVisible();
+  const read = message(lea, 'tu me vois ?').getByText('Lu', { exact: true });
+  await expect(message(zoe, 'tu me vois ?')).toHaveCount(1);
+  await lea.waitForTimeout(1_500);
+  await expect(read).toHaveCount(0);
+  await zoe.keyboard.press('Escape');
+  await expect(read).toBeVisible();
+});
+
 test('usable at 360 px, with keyboard only and a screen reader', async ({
   page: lea,
   otherPage: zoe,

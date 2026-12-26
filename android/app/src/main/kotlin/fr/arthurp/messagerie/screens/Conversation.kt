@@ -120,8 +120,9 @@ fun Conversation(session: Session, conversation: Conversation) {
     val visible = state.isAtLeast(Lifecycle.State.RESUMED) && session.screens.last() == Screen.Conversation(id)
     val read = !discussion.loading && discussion.failure == null
     // La discussion entière : tant que l'appareil n'a pas tout reçu, c'est à redire.
-    LaunchedEffect(visible, session.online, read, conversation) {
-        if (visible && session.online && read && conversation.unread > 0u) session.attempt { markRead(id) }
+    val shown = visible && !session.calls.covers
+    LaunchedEffect(shown, session.online, read, conversation) {
+        if (shown && session.online && read && conversation.unread > 0u) session.attempt { markRead(id) }
     }
 
     val resources = LocalResources.current
@@ -240,7 +241,8 @@ private fun Header(session: Session, conversation: Conversation) {
     ) {
         Back(session::back)
         Column(Modifier.weight(1f)) {
-            Words(conversation.shownName, Modifier.semantics { heading() }, Type.bar)
+            // Le nom entier est dans la fiche.
+            Words(conversation.shownName, Modifier.semantics { heading() }, Type.bar, maxLines = 2)
             when {
                 !session.online -> Late { Soft(stringResource(R.string.offline)) }
                 conversation.id in session.typing -> Soft(stringResource(R.string.typing))

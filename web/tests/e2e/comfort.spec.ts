@@ -165,6 +165,26 @@ test('keeps my messages for a while, after a warning', async ({ page, otherPage 
   await expect(message(page, 'récent')).toBeVisible();
 });
 
+test('another device kept everything meanwhile: warns before erasing', async ({ page, thirdPage }) => {
+  const { id } = await join(page, 'Léa');
+  await logIn(thirdPage, id, PASSWORD);
+  for (const each of [page, thirdPage]) await openAccount(each);
+  await keep(page).selectOption({ label: '7 jours' });
+  await button(page, 'Appliquer').click();
+  await button(page, 'Effacer les anciens').click();
+  await expect(page.getByText("C'est fait.")).toBeVisible();
+  // Plus long que 7 jours, mais plus court que toujours.
+  await keep(page).selectOption({ label: '30 jours' });
+  await thirdPage.reload();
+  await keep(thirdPage).selectOption({ label: 'Toujours' });
+  await button(thirdPage, 'Appliquer').click();
+  await expect(thirdPage.getByText("C'est fait.")).toBeVisible();
+  await button(page, 'Appliquer').click();
+  await expect(page.getByRole('dialog')).toContainText('Garder tes messages 30 jours seulement ?');
+  await button(page, 'Effacer les anciens').click();
+  await expect(page.getByText("C'est fait.")).toBeVisible();
+});
+
 test('a setting that could not be saved goes back', async ({ page, otherPage }) => {
   await meet(page, otherPage);
   await leave(page);

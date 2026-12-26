@@ -37,7 +37,8 @@
 
   let visible = $state(document.visibilityState === 'visible');
   $effect(() => {
-    if (visible && session.online && conversation.unread) void session.markRead(id);
+    const shown = visible && !session.calls.covers;
+    if (shown && session.online && conversation.unread) void session.markRead(id);
   });
 
   const at = (message: Message) => message.at ?? session.now;

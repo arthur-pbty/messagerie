@@ -76,9 +76,18 @@
     void measure();
   }
 
-  async function tryKeep() {
+  /** Dit s'il faut demander d'abord. Sinon, c'est appliqué. */
+  async function applyKeep(): Promise<boolean> {
     settingsFailure = '';
-    await saveKeep().catch((error) => (settingsFailure = messageFor(codeOf(error), 'other')));
+    try {
+      // Un autre appareil a pu la changer : sans le savoir, on ne dirait pas ce qui va disparaître.
+      settings = await session.settings();
+      if (shorter) return true;
+      await saveKeep();
+    } catch (error) {
+      settingsFailure = messageFor(codeOf(error), 'other');
+    }
+    return false;
   }
 
   async function togglePresence(event: Event & { currentTarget: HTMLInputElement }) {
@@ -175,10 +184,14 @@
       choices={[30 * DAY, 7 * DAY, DAY]}
       bind:value={() => keep, (chosen) => ((keep = chosen), (saved = false))}
     />
-    {#if keep !== null && shorter}
-      <Confirm {...text.account.shorten(durationOf(keep))} small danger onconfirm={saveKeep} />
-    {:else if keep !== settings.keep}
-      <button type="button" class="button small" onclick={tryKeep}>{text.account.keepSave}</button>
+    {#if keep !== settings.keep}
+      <Confirm
+        {...text.account.shorten(durationOf(keep ?? 0))}
+        small
+        danger={shorter}
+        before={applyKeep}
+        onconfirm={saveKeep}
+      />
     {/if}
   {/if}
   <p role="status" class="soft">{saved ? text.account.keepSaved : ''}</p>

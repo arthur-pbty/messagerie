@@ -86,6 +86,11 @@ export class Calls {
     return this.current?.stage === 'over' ? null : this.current;
   }
 
+  /** L'écran d'appel cache tout le reste. */
+  get covers(): boolean {
+    return this.current !== null && this.current.stage !== 'ringing' && !this.current.folded;
+  }
+
   /** Le micro est à l'appel. */
   get busy(): boolean {
     return this.active !== null && this.active.stage !== 'ringing';
@@ -173,6 +178,8 @@ export class Call {
   readonly video: boolean;
   stage = $state<Stage>('calling');
   reason = $state<Reason | null>(null);
+  /** L'écran laisse la place à une ligne, pour écrire pendant l'appel. */
+  folded = $state(false);
   /** Quand la conversation a commencé, en secondes depuis 1970. */
   since = $state<number | null>(null);
   micro = $state(true);
