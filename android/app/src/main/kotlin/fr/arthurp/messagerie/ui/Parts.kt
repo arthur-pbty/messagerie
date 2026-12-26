@@ -231,10 +231,21 @@ fun Confirm(
     action: String,
     look: Look = Look.Plain,
     small: Boolean = false,
+    /** À vérifier d'abord. Rend `false` s'il n'y a rien à demander. */
+    before: suspend () -> Boolean = { true },
     onConfirm: suspend () -> String?,
 ) {
     var asked by remember { mutableStateOf(false) }
-    PushButton(button, { asked = true }, look = look, small = small)
+    var checking by remember { mutableStateOf(false) }
+    PushButton(button, {
+        if (!checking) {
+            checking = true
+            scope.launch {
+                asked = before()
+                checking = false
+            }
+        }
+    }, look = look, small = small)
     if (!asked) return
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }

@@ -192,4 +192,20 @@ class FriendsTest {
             phone.sees("Son ID")
         }
     }
+
+    @Test
+    fun aVeryLongNameHidesNothing() {
+        phone.signUp("Léa")
+        // Le plus long qu'on puisse avoir.
+        addedBy("Maximilien-Alexandre de La Rochefoucauld")
+        phone.withLargeLetters {
+            phone.picture("nom-long-grand")
+            phone.write("Ton message", "Une phrase un peu longue, pour voir si tout tient.")
+            phone.tapWithinScreen("Envoyer")
+            phone.picture("nom-long-clavier")
+            phone.isWithinScreen("Une phrase un peu longue, pour voir si tout tient.")
+            phone.tapWithinScreen("Fiche")
+            phone.sees("Son ID")
+        }
+    }
 }

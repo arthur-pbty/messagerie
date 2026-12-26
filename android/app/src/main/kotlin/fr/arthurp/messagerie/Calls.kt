@@ -65,6 +65,9 @@ class Calls(private val context: Context, private val session: Session, private 
     /** Un appel occupe la ligne, même s'il ne fait que sonner. */
     val busy: Boolean get() = now?.let { it.stage != Stage.OVER } ?: false
 
+    /** L'écran d'appel cache tout le reste. */
+    val covers: Boolean get() = now != null && now?.stage != Stage.RINGING && !folded
+
     /** À montrer à côté de l'heure : hors de l'app, ça sonne. */
     val rings: Boolean get() = now?.stage == Stage.RINGING && !visible && session.alerts.allowed
 
