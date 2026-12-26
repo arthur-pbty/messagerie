@@ -7,6 +7,6 @@ java_8_compatible = true
 android_cleaner = false
 
 [bindings.csharp]
-namespace = "Messagerie.Engine"
+namespace = "Messagerie.Native"
 cdylib_name = "messagerie_app"
 access_modifier = "public"
