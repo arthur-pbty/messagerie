@@ -38,6 +38,10 @@ c'est une erreur.
 - En très grandes lettres, Windows agrandit aussi la page des appels : l'image de soi aurait
   couvert le nom de l'ami.
 - La sonnerie ne se taisait pas avec Échap pendant qu'une question finissait de se fermer.
+- Échap pressé à l'instant où une question s'ouvrait se perdait. Il la ferme maintenant. Pendant
+  qu'elle est ouverte, Alt + Gauche aussi.
+- Un fichier modifié pendant une construction restait à son ancienne version sous Windows, et
+  l'essai passait sur du vieux code. `run.sh` l'évite.
 
 ## Essais
 

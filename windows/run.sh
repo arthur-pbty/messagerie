@@ -30,6 +30,9 @@ send() {
 	powershell 'Get-Process | Where-Object Path -like C:\messagerie\target\* | Stop-Process -Force
 New-Item -ItemType Directory -Force C:\messagerie\target\windows\engine | Out-Null
 foreach ($old in "windows", "target\windows\call") { if (Test-Path C:\messagerie\$old) { Remove-Item -Recurse -Force C:\messagerie\$old } }'
+	# Un fichier modifié pendant une construction y paraîtrait déjà compilé.
+	[ ! -e target/windows/sent ] || find windows -type f -newer target/windows/sent -exec touch {} +
+	touch target/windows/sent
 	tar -cz windows android/app/src/androidTest/assets target/windows/engine/messagerie.cs target/windows/engine/messagerie_app.dll target/windows/call |
 		"${link[@]}" "$machine" 'tar -xzf - -C C:\messagerie'
 }

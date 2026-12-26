@@ -67,19 +67,22 @@ public sealed partial class Shell : UserControl
     private void Reach(VirtualKey key, VirtualKeyModifiers with = VirtualKeyModifiers.None)
     {
         var back = new KeyboardAccelerator { Key = key, Modifiers = with };
-        back.Invoked += (_, press) => press.Handled = Return();
+        back.Invoked += (_, press) =>
+        {
+            press.Handled = true;
+            Return();
+        };
         KeyboardAccelerators.Add(back);
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
     }
 
-    private bool Return()
+    private void Return()
     {
-        // D'abord le silence, sans refuser l'appel. Une question peut finir de se fermer.
+        // D'abord le silence, sans refuser l'appel.
         if (calls.Now?.Stage == Stage.Ringing && calls.Rings != null) calls.Hush();
-        else if (Question.IsOpen) return false;
+        else if (Question.IsOpen) Question.Escape();
         else if (calling) calls.Fold();
         else session.Back();
-        return true;
     }
 
     private void Ring(object? sender, PropertyChangedEventArgs change)

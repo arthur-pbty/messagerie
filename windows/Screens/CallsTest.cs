@@ -148,9 +148,23 @@ public sealed partial class CallsTest
         lea.Click(Words.CallCameraOff);
         paul.Gone("Image de Léa");
 
-        // Le programme de l'image s'arrête d'un coup chez Paul : l'app reste, et il peut rappeler.
+        // Le programme de l'image s'arrête d'un coup chez Paul, pendant qu'on lui parle : l'app reste, et il peut rappeler.
+        var micro = paul.Button(Words.CallMute);
+        var telling = Task.Run(() =>
+        {
+            try
+            {
+                while (true) micro.Patterns.Invoke.Pattern.Invoke();
+            }
+            catch (Exception)
+            {
+                // Le bouton est parti avec l'appel.
+            }
+        }, TestContext.Current.CancellationToken);
         paul.StopCallPage();
         paul.Until("la fin", () => paul.Find("Appel terminé") ?? paul.Find("L'appel a été coupé") ?? paul.Find("L'appel n'a pas pu passer"));
+        await telling;
+        Assert.False(paul.IsOver);
         lea.Until("la fin", () => lea.Find("Appel terminé") ?? lea.Find("L'appel a été coupé"));
         paul.Until("de nouveau libre", () => paul.Button(Words.CallAudio).IsEnabled ? paul : null);
         lea.Until("de nouveau libre", () => lea.Button(Words.CallAudio).IsEnabled ? lea : null);
@@ -208,42 +222,6 @@ public sealed partial class CallsTest
         paul.Gone("Appel terminé");
         VoicesTest.Speak(paul, 6);
         Assert.True(Desk.Hears);
-    }
-
-    /// <summary>Le programme de l'image s'arrête pendant qu'on lui parle : l'app reste ouverte.</summary>
-    [Fact]
-    public async Task APageThatStopsWhileItIsToldThings()
-    {
-        var (lea, paul) = await Talk.Both(Pretend);
-        using var hers = lea;
-        using var his = paul;
-        lea.Click(Words.CallAudio);
-        paul.See("Léa t'appelle");
-        paul.Click(Words.CallAnswer);
-        Talking(paul);
-        var micro = paul.Button(Words.CallMute);
-        using var enough = new CancellationTokenSource();
-        var busy = Task.Run(() =>
-        {
-            while (!enough.IsCancellationRequested)
-            {
-                try
-                {
-                    micro.Patterns.Invoke.Pattern.Invoke();
-                }
-                catch (Exception)
-                {
-                    // Le bouton est parti avec l'appel.
-                    return;
-                }
-            }
-        }, TestContext.Current.CancellationToken);
-        paul.StopCallPage();
-        paul.Until("la fin", () => paul.Find("Appel terminé") ?? paul.Find("L'appel a été coupé") ?? paul.Find("L'appel n'a pas pu passer"));
-        await enough.CancelAsync();
-        await busy;
-        Assert.False(paul.IsOver);
-        paul.Until("de nouveau libre", () => paul.Button(Words.CallAudio).IsEnabled ? paul : null);
     }
 
     /// <summary>Un appel d'avant, arrêté d'un coup, a pu laisser des traces.</summary>

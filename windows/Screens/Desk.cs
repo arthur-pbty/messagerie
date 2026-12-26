@@ -165,8 +165,11 @@ internal sealed class Desk : IDisposable
         {
             from = new()
             {
-                FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, StartPosition = System.Windows.Forms.FormStartPosition.Manual,
-                Bounds = new(0, 0, 60, 60), TopMost = true, ShowInTaskbar = false,
+                FormBorderStyle = System.Windows.Forms.FormBorderStyle.None,
+                StartPosition = System.Windows.Forms.FormStartPosition.Manual,
+                Bounds = new(0, 0, 60, 60),
+                TopMost = true,
+                ShowInTaskbar = false,
             };
             from.Shown += (_, _) => ready.Set();
             from.MouseDown += (_, _) =>
@@ -226,7 +229,9 @@ internal sealed class Desk : IDisposable
             """;
         using var asked = Process.Start(new ProcessStartInfo("powershell", ["-NoProfile", "-Command", script])
         {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
         })!;
         Assert.NotEqual("", asked.StandardOutput.ReadToEnd().Trim());
         asked.WaitForExit();

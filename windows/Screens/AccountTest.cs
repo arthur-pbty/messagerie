@@ -152,10 +152,15 @@ public class AccountTest
         desk.Until("le clavier sur la question", () => desk.Focused == Words.AccountStay ? desk : null);
         Desk.Press(VirtualKeyShort.ENTER);
         desk.Gone(Words.AccountLogoutTitle);
-        desk.Click(Words.AccountLogout);
-        desk.See(Words.AccountLogoutTitle);
-        Desk.Press(VirtualKeyShort.ESCAPE);
-        desk.Gone(Words.AccountLogoutTitle);
+        // Échap aussi, même pressé avant qu'elle ait pris le clavier.
+        for (var i = 0; i < 6; i++)
+        {
+            desk.Click(Words.AccountLogout);
+            desk.See(Words.AccountLogoutTitle);
+            Thread.Sleep(i * 10);
+            Desk.Press(VirtualKeyShort.ESCAPE);
+            desk.Gone(Words.AccountLogoutTitle);
+        }
         desk.See(Words.AccountDevices);
         desk.Click(Words.AccountLogout);
         desk.Answer(Words.AccountLogoutTitle, Words.AccountLogout);

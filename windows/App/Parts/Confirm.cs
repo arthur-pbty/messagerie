@@ -37,7 +37,6 @@ internal sealed class Question
         window.Closing += (_, closing) => leaving = !(closing.Cancel = busy);
     }
 
-    /// <summary>Échap est pour elle.</summary>
     public static bool IsOpen => open != null;
 
     /// <summary>Pourquoi ça n'a pas marché.</summary>
@@ -75,6 +74,12 @@ internal sealed class Question
         if (open is not { leaving: false } one) return;
         one.unwanted = true;
         if (!one.busy) one.window.Hide();
+    }
+
+    /// <summary>Échap, pressé avant qu'elle ait pris le clavier : l'écran de derrière l'a reçu.</summary>
+    public static void Escape()
+    {
+        if (open is { leaving: false, busy: false } one) one.window.Hide();
     }
 
     /// <summary>La ferme, puis fait ceci.</summary>
