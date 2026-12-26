@@ -90,6 +90,9 @@ public sealed class Session(string dir, string server, string device, Vault vaul
 
     public string Server => server;
 
+    /// <summary>L'appel en cours, s'il y en a un.</summary>
+    public Calling Calls => field ??= new(this, () => engine);
+
     public Stages Stage { get; private set => Set(ref field, value); } = Stages.Opening;
 
     public Account? Account { get; private set => Set(ref field, value); }
@@ -211,13 +214,9 @@ public sealed class Session(string dir, string server, string device, Vault vaul
 
         public void Progress(string file, float done) => post(() => session.Advanced(file, done));
 
-        public void Call(CallNow? call)
-        {
-        }
+        public void Call(CallNow? call) => post(() => session.Calls.Changed(call));
 
-        public void Act(CallAct act)
-        {
-        }
+        public void Act(CallAct act) => post(() => session.Calls.Act(act));
     }
 
     private async Task Start()
@@ -247,6 +246,7 @@ public sealed class Session(string dir, string server, string device, Vault vaul
     /// <summary>À attendre avant `Close` : finit un formulaire, un envoi, un message commencé.</summary>
     public async Task Finish()
     {
+        await Calls.Finish();
         var limit = Task.Delay(LongestFinish);
         await Task.WhenAny(KeepDrafts(), limit);
         foreach (var one in saving.ToArray()) await Task.WhenAny(one, limit);
@@ -257,6 +257,7 @@ public sealed class Session(string dir, string server, string device, Vault vaul
     public void Close()
     {
         foreach (var one in typing.Values) one.Cancel();
+        Calls.Close();
         engine?.Destroy();
         engine = null;
     }

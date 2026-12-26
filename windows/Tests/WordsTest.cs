@@ -1,3 +1,5 @@
+using Messagerie.Native;
+
 namespace Messagerie.Tests;
 
 public class WordsTest
@@ -122,5 +124,26 @@ public class WordsTest
         // Z vaut 29, soit 11101.
         Assert.Equal([true, false, true, true, true], tiles[10..15]);
         Assert.NotEqual(tiles, Lining.Tiles("32ZZ-2222"));
+    }
+
+    private static CallNow Now(Stage stage, Reason? reason = null, long? since = null) =>
+        new("a", "b", false, false, stage, reason, since, true, false, true, true, false, null);
+
+    [Fact]
+    public void HowACallGoes()
+    {
+        Assert.Equal("Appel…", Words.CallStatus(Now(Stage.Calling), "Léa"));
+        Assert.Equal("Connexion…", Words.CallStatus(Now(Stage.Connecting), "Léa"));
+        Assert.Equal("", Words.CallStatus(Now(Stage.Talking, since: 1), "Léa"));
+        Assert.Equal("Connexion coupée. Ça revient…", Words.CallStatus(Now(Stage.Interrupted, since: 1), "Léa"));
+        (Reason, string)[] ends =
+        [
+            // Celui qui appelle n'apprend pas qu'on a refusé.
+            (Reason.Declined, "Pas de réponse"), (Reason.NoAnswer, "Pas de réponse"), (Reason.Busy, "Léa est déjà en appel"),
+            (Reason.Failed, "L'appel n'a pas pu passer"), (Reason.Lost, "L'appel a été coupé"),
+            (Reason.Ended, "Appel terminé"), (Reason.Cancelled, "Appel terminé"), (Reason.Elsewhere, "Appel terminé"),
+        ];
+        foreach (var (reason, told) in ends) Assert.Equal(told, Words.CallStatus(Now(Stage.Over, reason), "Léa"));
+        Assert.All(Enum.GetValues<CallProblem>(), one => Assert.NotEmpty(Words.CallTrouble(one)));
     }
 }

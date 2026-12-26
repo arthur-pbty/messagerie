@@ -70,19 +70,24 @@ internal sealed class Computer : IDisposable
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(20);
     public static string Server => Environment.GetEnvironmentVariable("MESSAGERIE_SERVER") ?? "http://127.0.0.1:8498";
     private readonly ScreenThread screen = new();
+    private readonly string server;
 
     public string Dir { get; } = Directory.CreateTempSubdirectory("messagerie-").FullName;
 
     public Session Session { get; private set; }
 
-    public Computer() => Session = Start();
+    public Computer(string? server = null)
+    {
+        this.server = server ?? Server;
+        Session = Start();
+    }
 
     private Session Start()
     {
         var vault = OperatingSystem.IsWindows() ? new Vault(Dir) : new(Dir, Fake.Seal, Fake.Open);
         return screen.Do(() =>
         {
-            var session = new Session(Dir, Server, "PC d'essai", vault, work => screen.Post(_ => work(), null));
+            var session = new Session(Dir, server, "PC d'essai", vault, work => screen.Post(_ => work(), null));
             session.SetActive(true);
             session.Open();
             return session;

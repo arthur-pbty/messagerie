@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 port=8498
 data=$(mktemp -d)
 stop() {
-	kill "${server:-}" 2>/dev/null || true
+	kill $(jobs -p) 2>/dev/null || true
 	rm -rf "$data"
 }
 trap stop EXIT
@@ -16,6 +16,12 @@ trap stop EXIT
 cargo build --quiet --package messagerie-app --package messagerie-server
 cp target/debug/libmessagerie_app.so target/windows/engine/
 mise exec -- dotnet build windows/Tests --verbosity quiet --nologo
-MESSAGERIE_DATA=$data MESSAGERIE_LISTEN=127.0.0.1:$port target/debug/messagerie-server >target/windows/server.log 2>&1 &
-server=$!
-MESSAGERIE_SERVER=http://127.0.0.1:$port target/windows/bin/Tests/Debug/net10.0/Tests "$@"
+# Un serveur n'accepte que vingt inscriptions de la même adresse : les appels ont le leur.
+serve() {
+	mkdir "$data/$1"
+	MESSAGERIE_DATA=$data/$1 MESSAGERIE_LISTEN=127.0.0.1:$1 target/debug/messagerie-server >"target/windows/server-$1.log" 2>&1 &
+}
+serve $port
+serve $((port + 1))
+MESSAGERIE_SERVER=http://127.0.0.1:$port MESSAGERIE_SERVER_FOR_CALLS=http://127.0.0.1:$((port + 1)) \
+	target/windows/bin/Tests/Debug/net10.0/Tests "$@"

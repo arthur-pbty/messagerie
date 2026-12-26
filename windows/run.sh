@@ -92,9 +92,10 @@ engine)
 core)
 	send
 	build Tests
-	serve $port
+	serve $port $((port + 1))
 	# Une connexion à part : le chemin vers le serveur se ferme avec elle.
 	powershell "\$env:MESSAGERIE_SERVER = 'http://127.0.0.1:$port'
+\$env:MESSAGERIE_SERVER_FOR_CALLS = 'http://127.0.0.1:$((port + 1))'
 C:\messagerie\target\windows\bin\Tests\Debug\net10.0\Tests.exe ${*:2}; exit \$LASTEXITCODE" -o ControlPath=none "${tunnels[@]}"
 	;;
 screens)

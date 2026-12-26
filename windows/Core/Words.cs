@@ -416,6 +416,57 @@ public static class Words
         _ => call.Video ? "Visio manquée" : "Appel manqué",
     };
 
+    public static string CallAudio => "Appeler";
+    public static string CallVideo => "Visio";
+    public static string CallAnswer => "Répondre";
+    public static string CallWithoutCamera => "Répondre sans caméra";
+    public static string CallDecline => "Refuser";
+    public static string CallSelf => "Ton image";
+    public static string CallMute => "Couper le micro";
+    public static string CallUnmute => "Rallumer le micro";
+    public static string CallCameraOn => "Allumer la caméra";
+    public static string CallCameraOff => "Éteindre la caméra";
+    public static string CallTurn => "Changer de caméra";
+    public static string CallHangUp => "Raccrocher";
+    public static string CallFold => "Revenir à la discussion";
+    public static string CallOpen => "Revenir";
+    public static string CallAgain => "Rappeler";
+
+    /// <summary>Sous les boutons.</summary>
+    public static string CallShortMicro => "Micro";
+    public static string CallShortCamera => "Caméra";
+    public static string CallShortTurn => "Changer";
+    public static string CallShortFold => "Discussion";
+
+    public static string CallWith(string name) => $"Appel avec {name}";
+
+    public static string CallIncoming(string name, bool video) => video ? $"{name} t'appelle en visio" : $"{name} t'appelle";
+
+    public static string CallMuted(string name) => $"{name} a coupé son micro";
+
+    public static string CallImage(string name) => $"Image de {name}";
+
+    /// <summary>Comment va l'appel. Vide quand il n'y a rien à dire.</summary>
+    public static string CallStatus(CallNow call, string name) => (call.Reason, call.Stage) switch
+    {
+        (Reason.Declined or Reason.NoAnswer, _) => "Pas de réponse",
+        (Reason.Busy, _) => $"{name} est déjà en appel",
+        (Reason.Failed, _) => "L'appel n'a pas pu passer",
+        (Reason.Lost, _) => "L'appel a été coupé",
+        (not null, _) => "Appel terminé",
+        (_, Stage.Calling) => "Appel…",
+        (_, Stage.Connecting) => "Connexion…",
+        (_, Stage.Interrupted) => "Connexion coupée. Ça revient…",
+        _ => "",
+    };
+
+    public static string CallTrouble(CallProblem problem) => problem switch
+    {
+        CallProblem.MicroRefused => MicrophoneRefused,
+        CallProblem.MicroBusy => "Le micro ne répond pas. Branche-le, ou ferme l'app qui l'utilise, puis réessaie.",
+        _ => "L'app n'a pas accès à la caméra\u00A0: l'appel continue sans elle. Autorise-la dans les paramètres de Windows, ou ferme l'app qui l'utilise.",
+    };
+
     /// <summary>« 1 heure », « 3 heures ». « mois » ne change pas.</summary>
     internal static string Count(long count, string word, char space = ' ') =>
         $"{count}{space}{word}{(count < 2 || word.EndsWith('s') ? "" : "s")}";

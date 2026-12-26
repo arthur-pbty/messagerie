@@ -10,7 +10,6 @@ public sealed class Tape
 {
     /// <summary>Mesures par seconde.</summary>
     public const int Rate = 48_000;
-    private const int Header = 44;
 
     /// <summary>Une barre par dixième de seconde.</summary>
     private const int Moment = Rate / 10;
@@ -22,7 +21,7 @@ public sealed class Tape
     private float peak;
     private bool closed;
 
-    public Tape() => kept.Write(new byte[Header]);
+    public Tape() => kept.Write(new byte[Sounds.HeaderSize]);
 
     public double Seconds
     {
@@ -80,20 +79,7 @@ public sealed class Tape
         {
             closed = true;
             var size = heard * 2;
-            var about = kept.GetBuffer().AsSpan(0, Header);
-            "RIFF"u8.CopyTo(about);
-            BinaryPrimitives.WriteInt32LittleEndian(about[4..], Header - 8 + size);
-            "WAVEfmt "u8.CopyTo(about[8..]);
-            BinaryPrimitives.WriteInt32LittleEndian(about[16..], 16);
-            // Du son brut, sur une seule voie.
-            BinaryPrimitives.WriteInt16LittleEndian(about[20..], 1);
-            BinaryPrimitives.WriteInt16LittleEndian(about[22..], 1);
-            BinaryPrimitives.WriteInt32LittleEndian(about[24..], Rate);
-            BinaryPrimitives.WriteInt32LittleEndian(about[28..], Rate * 2);
-            BinaryPrimitives.WriteInt16LittleEndian(about[32..], 2);
-            BinaryPrimitives.WriteInt16LittleEndian(about[34..], 16);
-            "data"u8.CopyTo(about[36..]);
-            BinaryPrimitives.WriteInt32LittleEndian(about[40..], size);
+            Sounds.Header(kept.GetBuffer(), Rate, size);
             kept.Position = 0;
             return kept;
         }
