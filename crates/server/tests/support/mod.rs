@@ -166,12 +166,18 @@ fn start(
 pub struct FakeCourier {
     sent: Mutex<Vec<Push>>,
     status: Mutex<Option<u16>>,
+    late: Mutex<u32>,
 }
 
 impl FakeCourier {
     /// Ce qui est arrivé depuis la dernière fois.
     pub fn take(&self) -> Vec<Push> {
         std::mem::take(&mut self.sent.lock().unwrap())
+    }
+
+    /// Les prochains envois tombent sur une adresse trop neuve : 410.
+    pub fn late(&self, sends: u32) {
+        *self.late.lock().unwrap() = sends;
     }
 
     /// Ce que les services répondent désormais. 0 : ils sont en panne.
@@ -183,6 +189,11 @@ impl FakeCourier {
 impl Courier for FakeCourier {
     fn send(&self, push: &Push) -> Result<u16, String> {
         self.sent.lock().unwrap().push(push.clone());
+        let mut late = self.late.lock().unwrap();
+        if *late > 0 {
+            *late -= 1;
+            return Ok(410);
+        }
         match self.status.lock().unwrap().unwrap_or(201) {
             0 => Err("panne".to_owned()),
             status => Ok(status),

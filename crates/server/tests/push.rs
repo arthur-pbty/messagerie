@@ -4,6 +4,8 @@
 
 mod support;
 
+use std::time::Duration;
+
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use messagerie_core::{CallSignal, Draft, Error, Method, Outcome, Request, Transport};
 use messagerie_proto::MessageId;
@@ -13,6 +15,7 @@ use support::{
     TestServer,
     phone::{Phone, friends},
 };
+use tokio::time::Instant;
 
 const ZOE: &str = "https://fcm.googleapis.com/fcm/send/zoe";
 const LEA: &str = "https://updates.push.services.mozilla.com/wpush/v2/lea";
@@ -216,7 +219,22 @@ async fn every_push_proves_where_it_comes_from() {
     assert_eq!(claims, expected);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
+async fn an_address_too_new_is_tried_again() {
+    let server = TestServer::with_push();
+    let (mut lea, mut zoe, id) = friends(&server).await;
+    zoe.app.subscribe(ZOE.to_owned(), AUTH.to_owned(), false).await.unwrap();
+    server.courier.late(3);
+    lea.send(&id, "un").await;
+    let before = Instant::now();
+    assert_eq!(woken(&server).await, [ZOE; 4]);
+    assert!(before.elapsed() >= Duration::from_secs(10), "{:?}", before.elapsed());
+    assert_eq!(why(&server, ZOE).await.0, 200);
+    lea.send(&id, "deux").await;
+    assert_eq!(woken(&server).await, [ZOE]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_dead_subscription_is_forgotten_and_a_failure_is_not() {
     let server = TestServer::with_push();
     let (mut lea, mut zoe, id) = friends(&server).await;
@@ -224,7 +242,9 @@ async fn a_dead_subscription_is_forgotten_and_a_failure_is_not() {
     for (status, still) in [(500, true), (0, true), (410, false)] {
         server.courier.answer(status);
         lea.send(&id, "coucou").await;
-        assert_eq!(woken(&server).await, [ZOE]);
+        let mut woken = woken(&server).await;
+        woken.dedup();
+        assert_eq!(woken, [ZOE]);
         assert_eq!(why(&server, ZOE).await.0 == 200, still, "{status}");
     }
     lea.send(&id, "coucou").await;

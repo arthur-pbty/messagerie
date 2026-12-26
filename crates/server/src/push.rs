@@ -12,7 +12,7 @@ use p256::ecdsa::{Signature, SigningKey, signature::Signer};
 use rand::rngs::OsRng;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
-use tokio::sync::Semaphore;
+use tokio::{sync::Semaphore, time::sleep};
 use ureq::Agent;
 
 use crate::{
@@ -35,6 +35,14 @@ const KEPT_SECONDS: &str = "86400";
 const PROOF_SECONDS: i64 = 12 * 3_600;
 const LONGEST_SEND: Duration = Duration::from_secs(10);
 const AT_ONCE: usize = 16;
+/// Google dit parfois morte une adresse qu'il vient de donner : elle vit quelques secondes
+/// plus tard. L'oublier au premier refus rendrait l'appareil muet.
+const SECOND_CHANCES: [Duration; 4] = [
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(10),
+    Duration::from_secs(30),
+];
 
 /// Un envoi. Son contenu est toujours vide.
 #[derive(Clone, Debug)]
@@ -116,6 +124,12 @@ impl Pushes {
             |Due { endpoint, urgent }| async move {
                 if self.send(&endpoint, urgent, now).await {
                     return;
+                }
+                for pause in SECOND_CHANCES {
+                    sleep(pause).await;
+                    if self.send(&endpoint, urgent, now).await {
+                        return;
+                    }
                 }
                 // Le navigateur s'est désabonné, ou a été effacé.
                 let forget = move |db: &mut Connection| {

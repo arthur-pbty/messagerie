@@ -47,7 +47,13 @@ une erreur.
 
 - Sur le site, une vidéo sur cent partait avec un aperçu tout blanc : le navigateur se dit
   prêt un peu avant d'avoir l'image. Il attend maintenant l'image elle-même.
-
+- Plusieurs messages reçus app fermée : si elle devait relire la discussion entière, comme
+  pour les tout premiers d'un ami, elle n'annonçait que le dernier. Elle les annonce tous.
+  Un message arrivé pendant qu'elle comptait les non lus pouvait même ne jamais être annoncé.
+- Google dit parfois morte une adresse de réveil qu'il vient de donner, puis elle marche
+  quelques secondes plus tard. Le serveur l'oubliait au premier refus, et l'appareil restait
+  muet jusqu'à la prochaine ouverture de l'app. Il réessaie maintenant quatre fois en
+  quarante-six secondes. *Coût : quatre envois inutiles vers une adresse vraiment morte.*
 - La relecture a trouvé huit défauts, tous corrigés : trois importants (une vidéo trop lourde
   était perdue, une photo prise plus tôt aussi si Android fermait l'app, et des fichiers
   fabriqués étaient entrés dans Git) et cinq mineurs.
