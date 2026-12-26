@@ -136,6 +136,8 @@ public static class Words
     /// <summary>« Léa : Salut »</summary>
     public static string Said(string who, string what) => $"{who}\u00A0: {what}";
 
+    public static string NewMessage => "Nouveau message";
+
     public static string Unread(uint count) => count < 2 ? $"{count} message non lu" : $"{count} messages non lus";
 
     public static string Actions => "Actions";
