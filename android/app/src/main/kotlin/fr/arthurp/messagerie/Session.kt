@@ -194,6 +194,7 @@ class Session(
         val key = withContext(Dispatchers.IO) {
             // L'app s'est fermée pendant un enregistrement.
             dir.listFiles { file -> file.name.startsWith(VOICE) }?.forEach { it.delete() }
+            context.forgetShots()
             vault.key()
         }
         val opened = Engine.open(dir.path, key, server, deviceName(), listener)

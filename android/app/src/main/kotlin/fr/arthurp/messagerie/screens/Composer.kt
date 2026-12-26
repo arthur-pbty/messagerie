@@ -1,6 +1,7 @@
 package fr.arthurp.messagerie.screens
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -60,6 +62,7 @@ import fr.arthurp.messagerie.R
 import fr.arthurp.messagerie.Recorder
 import fr.arthurp.messagerie.SHORTEST_VOICE
 import fr.arthurp.messagerie.Session
+import fr.arthurp.messagerie.Shoot
 import fr.arthurp.messagerie.Writing
 import fr.arthurp.messagerie.choose
 import fr.arthurp.messagerie.engine.Conversation
@@ -67,10 +70,12 @@ import fr.arthurp.messagerie.engine.Draft
 import fr.arthurp.messagerie.engine.Message
 import fr.arthurp.messagerie.engine.Post
 import fr.arthurp.messagerie.engine.What
+import fr.arthurp.messagerie.lend
 import fr.arthurp.messagerie.messageFor
 import fr.arthurp.messagerie.shownName
 import fr.arthurp.messagerie.sizeOf
 import fr.arthurp.messagerie.summary
+import fr.arthurp.messagerie.take
 import fr.arthurp.messagerie.ui.Choice
 import fr.arthurp.messagerie.ui.Corner
 import fr.arthurp.messagerie.ui.Icon
@@ -83,6 +88,7 @@ import fr.arthurp.messagerie.ui.Type
 import fr.arthurp.messagerie.ui.Words
 import fr.arthurp.messagerie.ui.colors
 import fr.arthurp.messagerie.write
+import java.io.File
 import kotlin.math.max
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.drop
@@ -119,16 +125,53 @@ fun Composer(
     }
     var menu by remember { mutableStateOf(false) }
     var scheduling by remember { mutableStateOf(false) }
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
 
     fun choose(files: List<Uri>, asIs: Boolean) {
         if (files.isEmpty()) return
         onStopEditing()
-        val all = writing.choose(session, resolver, files, asIs)
+        val all = writing.choose(session, context.contentResolver, files, asIs)
         onFailure(if (all) null else resources.getString(R.string.too_many_files))
     }
     val pictures = rememberLauncherForActivityResult(PickMultipleVisualMedia(MOST_AT_ONCE)) { choose(it, asIs = false) }
     val anything = rememberLauncherForActivityResult(OpenMultipleDocuments()) { choose(it, asIs = true) }
+
+    // Android ferme parfois l'app pendant la prise : elle doit retrouver le fichier.
+    var shot by rememberSaveable { mutableStateOf<String?>(null) }
+    var film by rememberSaveable { mutableStateOf(false) }
+    val shoot = rememberLauncherForActivityResult(remember { Shoot() }) { taken ->
+        val file = shot?.let(::File) ?: return@rememberLauncherForActivityResult
+        shot = null
+        // Certaines apps disent oui sans rien écrire.
+        if (taken && file.length() > 0) {
+            onStopEditing()
+            writing.take(session, context, file)
+            onFailure(null)
+        } else file.delete()
+    }
+
+    fun shoot(allowed: Boolean) {
+        val call = session.calls.now
+        val refusal = when {
+            !allowed -> R.string.scan_refused
+            call != null && (film || call.camera) -> R.string.scan_calling
+            writing.chosen.size >= MOST_AT_ONCE -> R.string.too_many_files
+            else -> null
+        }
+        if (refusal != null) return onFailure(resources.getString(refusal))
+        session.silence()
+        val file = context.lend(film)
+        shot = file.path
+        try {
+            shoot.launch(file)
+            onFailure(null)
+        } catch (_: ActivityNotFoundException) {
+            shot = null
+            onFailure(resources.getString(R.string.attach_no_app))
+        }
+    }
+    // Android refuse d'ouvrir l'app photo à qui déclare la caméra sans y avoir droit.
+    val camera = rememberLauncherForActivityResult(RequestPermission(), ::shoot)
     val told = { code: String? -> code?.let { resources.getString(messageFor(it)) } }
 
     fun save(editing: Editing) {
@@ -232,7 +275,6 @@ fun Composer(
     }
 
     var recorder by remember { mutableStateOf<Recorder?>(null) }
-    val context = LocalContext.current
 
     fun record() {
         val allowed = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -315,6 +357,15 @@ fun Composer(
                 menu = false
                 pictures.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo))
             })
+            if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+                for ((name, films) in listOf(R.string.attach_shoot to false, R.string.attach_film to true)) {
+                    Choice(stringResource(name), {
+                        menu = false
+                        film = films
+                        camera.launch(Manifest.permission.CAMERA)
+                    })
+                }
+            }
             Choice(stringResource(R.string.attach_files), {
                 menu = false
                 anything.launch(arrayOf("*/*"))

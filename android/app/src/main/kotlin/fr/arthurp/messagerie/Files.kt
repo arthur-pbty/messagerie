@@ -85,7 +85,7 @@ private fun nameOf(resolver: ContentResolver, uri: Uri): String {
     return told.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "fichier"
 }
 
-private suspend fun Engine.prepare(resolver: ContentResolver, uri: Uri, name: String, asIs: Boolean): Ready =
+suspend fun Engine.prepare(resolver: ContentResolver, uri: Uri, name: String, asIs: Boolean): Ready =
     withContext(Dispatchers.IO) {
         atOnce.withPermit {
             try {

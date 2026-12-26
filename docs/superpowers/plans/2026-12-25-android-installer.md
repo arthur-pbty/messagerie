@@ -41,7 +41,7 @@ jour.
 - Pas de `version.json` sur le serveur : ne rien dire.
 
 ## Tâches
-- [ ] 1. Prendre une photo, filmer.
+- [x] 1. Prendre une photo, filmer.
 - [ ] 2. Partager vers Messagerie.
 - [ ] 3. App finale : taille, essai de bout en bout avec R8.
 - [ ] 4. Site : proposer l'app ; serveur : `version.json` ; app : bandeau de mise à jour.
