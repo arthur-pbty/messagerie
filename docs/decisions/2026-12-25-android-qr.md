@@ -69,3 +69,11 @@ arrivé là pouvait ne sonner que 30 secondes plus tard, sur le site comme dans 
 coupe maintenant une demande de plus de 2 secondes, qui est refaite ensuite, et l'app relit
 les discussions en écoutant déjà la suite. *Coût : sur un réseau très lent, une page de
 messages peut être demandée deux fois quand un message arrive.*
+
+## Pas expliqué
+
+Sur une trentaine de séries d'essais du noyau côté site, `pictures.test.ts` a échoué trois
+fois, toujours juste après une reconstruction : deux fois l'onglet ne s'est pas ouvert en 30
+secondes, une fois l'aperçu d'une vidéo était blanc. Impossible à reproduire ensuite, avec
+des repères ou sans. *Coût si c'est l'app et non l'essai : une page à recharger, ou une vidéo
+sans aperçu.*
