@@ -21,6 +21,9 @@
     <!-- L'ami, en face, n'a pas besoin d'écran. -->
     <Compile Include="..\Tests\Computer.cs" />
     <Compile Include="..\Tests\FakeMedia.cs" />
+    <Compile Include="..\Tests\Site.cs" />
+    <!-- Construit par `make windows-setup`. -->
+    <None Include="$(Engine)..\messagerie-setup.exe" Link="Assets\messagerie-setup.exe" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Assets\*" CopyToOutputDirectory="PreserveNewest" />
     <!-- Les mêmes que pour Android. -->
     <None Include="..\..\android\app\src\androidTest\assets\*" LinkBase="Assets" CopyToOutputDirectory="PreserveNewest" />

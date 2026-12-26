@@ -4,10 +4,12 @@
     <RootNamespace>Messagerie</RootNamespace>
     <AssemblyName>Messagerie.Core</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsTrimmable>true</IsTrimmable>
   </PropertyGroup>
   <ItemGroup>
     <!-- Écrit par `make windows-engine`. -->
     <Compile Include="$(Engine)messagerie.cs" Link="Engine.cs" />
+    <InternalsVisibleTo Include="Tests" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
   </ItemGroup>
 </Project>

@@ -4,6 +4,7 @@
 #   run.sh engine         les essais du moteur sur ce disque ; voir make windows-engine-test
 #   run.sh core           les essais de la logique, sous Windows
 #   run.sh screens        les essais à l'écran ; leurs images vont dans target/windows/pictures
+#                         avec TRIMMED=1, sur l'app allégée comme la version finale
 #   run.sh site           l'app et le site, dans Chrome sur cet ordinateur, qui s'appellent
 #   run.sh release        construit la version finale et vérifie qu'elle s'ouvre
 #   run.sh sh 'commande'  une commande PowerShell
@@ -33,7 +34,7 @@ foreach ($old in "windows", "target\windows\call") { if (Test-Path C:\messagerie
 	# Un fichier modifié pendant une construction y paraîtrait déjà compilé.
 	[ ! -e target/windows/sent ] || find windows -type f -newer target/windows/sent -exec touch {} +
 	touch target/windows/sent
-	tar -cz windows android/app/src/androidTest/assets target/windows/engine/messagerie.cs target/windows/engine/messagerie_app.dll target/windows/call |
+	tar -cz windows android/app/src/androidTest/assets target/windows/engine/messagerie.cs target/windows/engine/messagerie_app.dll target/windows/call target/windows/messagerie-setup.exe |
 		"${link[@]}" "$machine" 'tar -xzf - -C C:\messagerie'
 }
 
@@ -105,7 +106,13 @@ C:\messagerie\target\windows\bin\Tests\Debug\net10.0\Tests.exe ${*:2}; exit \$LA
 	;;
 screens)
 	send
-	build App
+	app='Debug\net10.0-windows10.0.26100.0\win-x64'
+	if [ -n "${TRIMMED:-}" ]; then
+		powershell 'Set-Location C:\messagerie\windows; dotnet publish App -c Debug --verbosity quiet --nologo; exit $LASTEXITCODE'
+		app+='\publish'
+	else
+		build App
+	fi
 	build Screens
 	run='$root\bin\Screens\Debug\net10.0-windows\Screens.exe'
 	ports=($port)
@@ -120,7 +127,7 @@ screens)
 		done
 	fi
 	serve "${ports[@]}"
-	watch 'Debug\net10.0-windows10.0.26100.0\win-x64' "$parts"
+	watch "$app" "$parts"
 	;;
 site)
 	send
@@ -154,7 +161,7 @@ sh)
 	powershell "$2"
 	;;
 *)
-	sed -n '2,10s/^# \?//p' windows/run.sh
+	sed -n '2,11s/^# \?//p' windows/run.sh
 	exit 2
 	;;
 esac

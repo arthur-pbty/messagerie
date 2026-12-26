@@ -26,6 +26,9 @@ use crate::{
 /// La même clé signe aussi l'app Android : ce qui est signé dit pour quoi.
 const TITLE: &str = "Messagerie pour Windows";
 
+/// Le nom de son téléchargement pour `Listener::progress`.
+const FILE: &str = "mise-a-jour";
+
 /// Une version plus récente, dont Arthur a signé l'empreinte.
 #[derive(uniffi::Object)]
 pub struct Update {
@@ -71,24 +74,34 @@ impl Engine {
         (update.version > installed).then(|| Arc::new(update))
     }
 
-    /// Télécharge l'installateur. `to` n'existe qu'une fois entier et vérifié.
+    /// Télécharge l'installateur. `to` n'existe qu'une fois entier et vérifié. L'avancée se
+    /// dit à l'écran sous le nom « mise-a-jour ».
     pub async fn fetch_update(&self, update: Arc<Update>, to: String) -> Result<(), Failure> {
-        let http = self.0.aside(LONGEST_REQUEST);
-        finish(async move { fetch(&http, &update, Path::new(&to)).await }).await
+        let (http, listener) = (self.0.aside(LONGEST_REQUEST), self.0.listener.clone());
+        let told = move |done| listener.progress(FILE.to_owned(), done);
+        finish(async move { fetch(&http, &update, Path::new(&to), told).await }).await
     }
 }
 
-async fn fetch(http: &Http, update: &Update, to: &Path) -> Result<(), Error> {
+async fn fetch(http: &Http, update: &Update, to: &Path, told: impl Fn(f32)) -> Result<(), Error> {
     let dir = to.parent().ok_or(Error::Storage)?;
     fs::create_dir_all(dir).map_err(|_| Error::Storage)?;
     // Effacé tout seul si quoi que ce soit échoue.
     let partial = Partial(to.with_extension("partiel"));
     let mut file = File::create(&partial.0).map_err(|_| Error::Storage)?;
     let (mut print, mut left) = (Context::new(&SHA256), update.size);
+    let mut percent = 0;
+    told(0.0);
     http.stream("/windows/Messagerie-installer.exe", |part| {
         left = left.checked_sub(part.len() as u64).ok_or(Error::InvalidFile)?;
         print.update(part);
-        file.write_all(part).map_err(|_| Error::Storage)
+        file.write_all(part).map_err(|_| Error::Storage)?;
+        let now = (update.size - left) * 100 / update.size;
+        if now > percent {
+            percent = now;
+            told(now as f32 / 100.0);
+        }
+        Ok(())
     })
     .await?;
     let print: String = print.finish().as_ref().iter().map(|byte| format!("{byte:02x}")).collect();

@@ -22,6 +22,13 @@
     <SelfContained>true</SelfContained>
     <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- La version finale n'emporte que ce qui sert. Notre code doit s'y prêter ; celui de
+         Microsoft se plaint de chemins de secours qui ne servent pas ici. -->
+    <WarningsNotAsErrors>IL2104</WarningsNotAsErrors>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <IsTrimmable>true</IsTrimmable>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Core\Core.csproj" />

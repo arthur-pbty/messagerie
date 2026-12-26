@@ -493,6 +493,21 @@ public static class Words
         _ => "L'app n'a pas accès à la caméra\u00A0: l'appel continue sans elle. Autorise-la dans les paramètres de Windows, ou ferme l'app qui l'utilise.",
     };
 
+    public static string UpdateOffer => "Une nouvelle version de l'app est prête.";
+    public static string UpdateTake => "Mettre à jour";
+    public static string UpdateFetching => "Téléchargement de la nouvelle version…";
+    public static string UpdateInstalling => "L'app va se fermer, puis se rouvrir.";
+
+    public static string UpdateFailed(string code) => code switch
+    {
+        "invalid_file" => "La nouvelle version est arrivée abîmée. Réessaie dans quelques minutes.",
+        "blocked" => "Windows n'a pas voulu ouvrir la nouvelle version. Ton antivirus la bloque peut-être.",
+        _ => Error(code),
+    };
+
+    public static string CallNeedsWebView => "Il manque à Windows un composant gratuit de Microsoft, WebView2. Installe-le, puis rappelle.";
+    public static string CallGetWebView => "Télécharger WebView2 chez Microsoft";
+
     /// <summary>« 1 heure », « 3 heures ». « mois » ne change pas.</summary>
     internal static string Count(long count, string word, char space = ' ') =>
         $"{count}{space}{word}{(count < 2 || word.EndsWith('s') ? "" : "s")}";

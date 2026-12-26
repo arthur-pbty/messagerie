@@ -11,7 +11,7 @@ export ANDROID_NDK_HOME ?= $(ANDROID_HOME)/ndk/30.0.16248370
 XWIN = PATH="$(CURDIR)/target/windows/llvm:$(CURDIR)/.tools/bin:$$PATH" XWIN_ARCH=x86_64 AWS_LC_SYS_PREBUILT_NASM=1 \
 	CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static" cargo xwin
 
-.PHONY: android android-engine android-publish android-test build dev help relay setup test wasm windows-call windows-engine windows-engine-test windows-test
+.PHONY: android android-engine android-publish android-test build dev help relay setup test wasm windows-call windows-engine windows-engine-test windows-setup windows-test
 
 help: ## Affiche cette aide
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -87,6 +87,12 @@ windows-engine: .tools/cargo-xwin-$(CARGO_XWIN) .tools/uniffi-bindgen-cs-$(BINDG
 	cp target/x86_64-pc-windows-msvc/$(PROFILE:dev=debug)/messagerie_app.dll target/windows/engine/
 	.tools/bin/uniffi-bindgen-cs --library --no-format --config crates/app/uniffi.toml \
 		--out-dir target/windows/engine target/windows/engine/messagerie_app.dll
+
+windows-setup: .tools/cargo-xwin-$(CARGO_XWIN) ## Construit le programme qui installe l'app Windows
+	mkdir -p target/windows/llvm
+	for tool in lld-link llvm-lib llvm-rc llvm-ar; do ln -sf $(LLVM)/$$tool target/windows/llvm/; done
+	$(XWIN) build --target x86_64-pc-windows-msvc --package messagerie-setup --bin messagerie-setup --profile $(PROFILE)
+	cp target/x86_64-pc-windows-msvc/$(PROFILE:dev=debug)/messagerie-setup.exe target/windows/
 
 windows-call: web/node_modules ## Construit la page qui porte le son et l'image des appels de l'app Windows
 	mise exec -- pnpm --dir web build:call

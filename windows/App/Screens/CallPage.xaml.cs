@@ -45,9 +45,11 @@ public sealed partial class CallPage : UserControl, IEntered
         Named.Text = name;
         Status.Say(Words.CallStatus(call, name));
         Muted.Say(!call.FriendMicro && call.Stage == Stage.Talking ? Words.CallMuted(name) : "");
-        var problem = call.Problem is { } found ? Words.CallTrouble(found) : null;
+        var needing = over && calls.Missing;
+        var problem = needing ? Words.CallNeedsWebView : call.Problem is { } found ? Words.CallTrouble(found) : null;
         if (Trouble.Text != problem) Trouble.Text = problem;
         Allowing.Visibility = See.If(call.Problem == CallProblem.MicroRefused);
+        Needing.Visibility = See.If(needing);
         Tick();
 
         Going.Visibility = See.Not(over);
@@ -86,8 +88,11 @@ public sealed partial class CallPage : UserControl, IEntered
         Label.MaxWidth = Pictured ? double.PositiveInfinity : 416;
         var aligned = Trouble.Aligned = Pictured ? TextAlignment.Left : TextAlignment.Center;
         foreach (var one in new[] { Named, Status, Time, Muted }) one.TextAlignment = aligned;
-        Allowing.HorizontalAlignment = Pictured ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        Allowing.HorizontalAlignment = Needing.HorizontalAlignment = Pictured ? HorizontalAlignment.Left : HorizontalAlignment.Center;
     }
+
+    /// <summary>L'installateur de Microsoft, toujours à cette adresse.</summary>
+    private async void Get() => await Windows.System.Launcher.LaunchUriAsync(new("https://go.microsoft.com/fwlink/p/?LinkId=2124703"));
 
     private async void Allow() => await Windows.System.Launcher.LaunchUriAsync(new("ms-settings:privacy-microphone"));
 }

@@ -95,7 +95,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Finit ce que l'app faisait, puis la ferme.</summary>
-    private async void Quit()
+    public async void Quit()
     {
         if (leaving) return;
         leaving = true;

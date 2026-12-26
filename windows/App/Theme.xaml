@@ -258,6 +258,12 @@
         <Setter Property="BackgroundSizing" Value="OuterBorderEdge" />
         <Setter Property="CornerRadius" Value="4" />
     </Style>
+    <Style x:Key="BannerBar" TargetType="ProgressBar">
+        <Setter Property="Margin" Value="0,10,0,4" />
+        <Setter Property="Maximum" Value="1" />
+        <Setter Property="Foreground" Value="{ThemeResource Action}" />
+        <Setter Property="Background" Value="{ThemeResource Edge}" />
+    </Style>
     <Style x:Key="MarkerPaper" TargetType="Border">
         <Setter Property="Padding" Value="7,2,7,2" />
         <Setter Property="Background" Value="{ThemeResource Marker}" />

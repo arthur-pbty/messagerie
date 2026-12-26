@@ -41,6 +41,20 @@ internal sealed class Desktop : IDesktop
         Then(async found => await found.RemoveAllAsync());
     }
 
+    /// <summary>L'app se désinstalle : Windows ne doit rien en garder.</summary>
+    public static void Forget()
+    {
+        using (var programs = Registry.CurrentUser.OpenSubKey(AtLaunch, writable: true)) programs?.DeleteValue(Place.Name, throwOnMissingValue: false);
+        try
+        {
+            AppNotificationManager.Default.UnregisterAll();
+        }
+        // Son service peut être arrêté : il n'a alors rien à oublier.
+        catch (Exception)
+        {
+        }
+    }
+
     public Allowed Allows
     {
         get

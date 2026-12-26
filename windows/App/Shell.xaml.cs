@@ -23,6 +23,7 @@ public sealed partial class Shell : UserControl
     private const double Narrow = 48;
     private readonly Session session = App.Session;
     private readonly Calling calls = App.Session.Calls;
+    private readonly Updates updates = App.Updates;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer second;
 
     /// <summary>L'appel dont on s'est déjà occupé.</summary>
@@ -43,6 +44,7 @@ public sealed partial class Shell : UserControl
         session.Screens.CollectionChanged += (_, _) => Later();
         calls.PropertyChanged += Ring;
         App.Alerts.PropertyChanged += Ring;
+        updates.PropertyChanged += (_, _) => Later();
         second = DispatcherQueue.CreateTimer();
         second.Interval = TimeSpan.FromMilliseconds(250);
         second.Tick += (_, _) =>
@@ -177,6 +179,8 @@ public sealed partial class Shell : UserControl
         var calm = first == null && screen is Screen.Conversations or Screen.Account;
         Doubt.Text = calm && account?.RecoveryInDoubt == true ? Words.RecoveryInDoubt : null;
 
+        Offer(first == null, calm || (first == null && screen is Screen.Welcome));
+
         var over = viewer == null ? null : View(viewer);
         var viewed = !ReferenceEquals(Over.Content, over);
         Over.Content = over;
@@ -186,6 +190,22 @@ public sealed partial class Shell : UserControl
         var arrived = calling != was || (!calling && (viewed || (moved && over == null)));
         if (arrived && (calling ? Called : over ?? main ?? list) is IEntered next) Enter(next);
     }
+
+    /// <summary>La nouvelle version se propose là où elle ne dérange pas. Une fois demandée, elle se voit partout.</summary>
+    private void Offer(bool open, bool calm)
+    {
+        Newer.Text = !open ? null : updates.State switch
+        {
+            Updates.States.Fetching => Words.UpdateFetching,
+            Updates.States.Installing => Words.UpdateInstalling,
+            Updates.States.Offered when calm => updates.Error is { } error ? Words.UpdateFailed(error) : Words.UpdateOffer,
+            _ => null,
+        };
+        Newer.Link = updates.State != Updates.States.Offered ? null : updates.Error == null ? Words.UpdateTake : Words.Retry;
+        Newer.Done = updates.State == Updates.States.Fetching ? updates.Done : null;
+    }
+
+    private async void Update() => await updates.Take();
 
     /// <summary>Le clavier suit, une fois l'écran dessiné.</summary>
     private void Enter(IEntered next)

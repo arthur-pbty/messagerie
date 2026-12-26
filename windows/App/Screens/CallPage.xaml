@@ -39,6 +39,11 @@
                         Click="{x:Bind Allow}"
                         Content="{x:Bind w:Words.MicrophoneSettings}"
                         Style="{StaticResource LinkButton}" />
+                    <Button
+                        x:Name="Needing"
+                        Click="{x:Bind Get}"
+                        Content="{x:Bind w:Words.CallGetWebView}"
+                        Style="{StaticResource LinkButton}" />
                 </StackPanel>
             </ScrollViewer>
         </Border>

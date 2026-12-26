@@ -82,6 +82,12 @@ async fn a_signed_newer_version_is_downloaded_whole() {
     assert_eq!(code(fetched), "aucune erreur");
     assert!(std::fs::read(&to).unwrap() == app);
     assert_eq!(files(to.parent().unwrap()), ["installer.exe"]);
+    // L'écran en montre l'avancée, sans la redire à chaque octet.
+    let told = person.screen.progress.lock().unwrap();
+    assert!(told.iter().all(|(file, _)| file == "mise-a-jour"));
+    let told: Vec<f32> = told.iter().map(|(_, done)| *done).collect();
+    assert!(told.is_sorted() && (10..=101).contains(&told.len()), "{told:?}");
+    assert_eq!((told[0], told[told.len() - 1]), (0.0, 1.0));
 }
 
 fn files(dir: &Path) -> Vec<String> {

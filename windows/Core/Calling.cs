@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -24,7 +25,8 @@ public interface ICallMedia
 /// </summary>
 public sealed class Calling(Session session, Func<Engine?> engine) : Observable
 {
-    private static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    /// <summary>Les accents tels quels.</summary>
+    private static readonly JsonWriterOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>Les liaisons ouvertes, par appel. Les ordres y attendent qu'elle soit créée.</summary>
     private readonly Dictionary<string, Line> lines = [];
@@ -32,7 +34,7 @@ public sealed class Calling(Session session, Func<Engine?> engine) : Observable
     private sealed class Line
     {
         /// <summary>`null` : créée, plus rien n'attend.</summary>
-        public List<object>? Waiting { get; set; } = [];
+        public List<JsonObject>? Waiting { get; set; } = [];
     }
 
     /// <summary>L'ouverture demandée, à laquelle la page n'a pas encore répondu.</summary>
@@ -57,6 +59,9 @@ public sealed class Calling(Session session, Func<Engine?> engine) : Observable
 
     /// <summary>L'appel, de la sonnerie à la phrase de fin.</summary>
     public CallNow? Now { get; private set => Set(ref field, value); }
+
+    /// <summary>L'appel n'a pas pu passer parce qu'il manque WebView2 à Windows.</summary>
+    public bool Missing { get; private set => Set(ref field, value); }
 
     /// <summary>L'écran d'appel laisse la place à une ligne.</summary>
     public bool Folded
@@ -161,46 +166,46 @@ public sealed class Calling(Session session, Func<Engine?> engine) : Observable
         {
             case CallAct.Open wanted:
                 opening = wanted;
-                failed = false;
-                Tell(new { @do = "open", ask = wanted.Ask, micro = wanted.Micro, camera = wanted.Camera, front = wanted.Front });
+                failed = Missing = false;
+                Tell(new() { ["do"] = "open", ["ask"] = wanted.Ask, ["micro"] = wanted.Micro, ["camera"] = wanted.Camera, ["front"] = wanted.Front });
                 break;
             case CallAct.CloseCamera:
-                if (open) Tell(new { @do = "closeCamera" });
+                if (open) Tell(new() { ["do"] = "closeCamera" });
                 break;
             case CallAct.Release:
                 opening = null;
-                if (open) Tell(new { @do = "release" });
+                if (open) Tell(new() { ["do"] = "release" });
                 break;
             case CallAct.Offer { Call: var call }:
-                Link(call, relays => new { @do = "offer", call, relays });
+                Link(call, relays => new() { ["do"] = "offer", ["call"] = call, ["relays"] = relays });
                 break;
             case CallAct.Answer { Call: var call, Sdp: var sdp }:
-                Link(call, relays => new { @do = "answer", call, sdp, relays });
+                Link(call, relays => new() { ["do"] = "answer", ["call"] = call, ["sdp"] = sdp, ["relays"] = relays });
                 break;
             case CallAct.Accept { Call: var call, Sdp: var sdp }:
-                Along(call, new { @do = "accept", call, sdp });
+                Along(call, new() { ["do"] = "accept", ["call"] = call, ["sdp"] = sdp });
                 break;
             case CallAct.Restart { Call: var call }:
-                Along(call, new { @do = "restart", call });
+                Along(call, new() { ["do"] = "restart", ["call"] = call });
                 break;
             case CallAct.Send { Call: var call, Micro: var micro, Camera: var camera }:
-                Along(call, new { @do = "send", call, micro, camera });
+                Along(call, new() { ["do"] = "send", ["call"] = call, ["micro"] = micro, ["camera"] = camera });
                 break;
             case CallAct.Close { Call: var call }:
                 // Raccrocher n'attend rien. Pas encore créée, elle ne le sera pas.
-                if (lines.Remove(call, out var line) && line.Waiting == null) Tell(new { @do = "close", call });
+                if (lines.Remove(call, out var line) && line.Waiting == null) Tell(new() { ["do"] = "close", ["call"] = call });
                 break;
         }
         Rest();
     }
 
     /// <summary>Crée la liaison, une fois connu par où passer. Les ordres suivants attendent leur tour.</summary>
-    private void Link(string call, Func<object, object> order)
+    private void Link(string call, Func<JsonArray, JsonObject> order)
     {
         if (lines.ContainsKey(call))
         {
             // Une relance de l'ami : elle existe déjà.
-            Along(call, order(Array.Empty<object>()));
+            Along(call, order([]));
             return;
         }
         if (failed)
@@ -217,25 +222,37 @@ public sealed class Calling(Session session, Func<Engine?> engine) : Observable
             if (lines.GetValueOrDefault(call) != line) return;
             var waited = line.Waiting!;
             line.Waiting = null;
-            Tell(order(relays.Select(one => new { urls = one.Urls, username = one.Username, credential = one.Credential }).ToArray()));
+            Tell(order(new([.. relays.Select(one => new JsonObject
+            {
+                ["urls"] = new JsonArray([.. one.Urls.Select(url => JsonValue.Create(url))]),
+                ["username"] = one.Username,
+                ["credential"] = one.Credential,
+            })])));
             foreach (var one in waited) Tell(one);
         }
     }
 
-    private void Along(string call, object order)
+    private void Along(string call, JsonObject order)
     {
         if (!lines.TryGetValue(call, out var line)) return;
         if (line.Waiting != null) line.Waiting.Add(order);
         else Tell(order);
     }
 
-    private void Tell(object order)
+    private void Tell(JsonObject order)
     {
         open = true;
         closing?.Cancel();
         closing = null;
         if (Media == null) Broken();
-        else Media.Tell(JsonSerializer.Serialize(order, Plain));
+        else Media.Tell(Written(order));
+    }
+
+    private static string Written(JsonObject order)
+    {
+        using var text = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(text, Plain)) order.WriteTo(writer);
+        return Encoding.UTF8.GetString(text.GetBuffer(), 0, (int)text.Length);
     }
 
     /// <summary>La page a répondu.</summary>
@@ -285,8 +302,10 @@ public sealed class Calling(Session session, Func<Engine?> engine) : Observable
     }
 
     /// <summary>La page n'a pas pu s'ouvrir, ou vient de s'arrêter.</summary>
-    public void Broken()
+    /// <param name="missing">Il manque WebView2 à Windows : elle ne s'ouvrira jamais.</param>
+    public void Broken(bool missing = false)
     {
+        Missing = missing;
         open = false;
         shown = default;
         if (opening is { } asked)
@@ -316,7 +335,7 @@ public sealed class Calling(Session session, Func<Engine?> engine) : Observable
             Self: !Folded && call is { Camera: true } ? Words.CallSelf : null);
         if (wanted == shown) return;
         shown = wanted;
-        Tell(new { @do = "show", friend = wanted.Friend, self = wanted.Self });
+        Tell(new() { ["do"] = "show", ["friend"] = wanted.Friend, ["self"] = wanted.Self });
     }
 
     /// <summary>Ferme la page peu après le dernier appel.</summary>
