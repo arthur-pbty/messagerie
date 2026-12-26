@@ -51,7 +51,7 @@
 
 `linux/src/{hub,discussion,session,form,vault}.rs`.
 
-- `Hub<T>` : ceux qui suivent un changement ; un écran disparu est oublié tout seul.
+- `Live<T>` : ceux qui suivent un changement ; un écran disparu est oublié tout seul.
 - `Discussion` : pages, nouveautés, citations. Essais : ceux de `DiscussionTest.cs`.
 - `Session` : le compte, les écrans ouverts, les invitations, les messages commencés. Essais contre un vrai serveur : ceux de `SessionTest.cs`.
 - `Vault` : `key()`, `forget()`. Essais, avec un vrai trousseau à part : la même clé après réouverture ; sans trousseau, un fichier en 0600 ; données présentes et clé absente, refusé ; `forget` en fait une neuve.

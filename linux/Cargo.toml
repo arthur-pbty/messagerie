@@ -1,0 +1,36 @@
+[package]
+name = "messagerie-linux"
+version = "0.1.0"
+description = "L'app Linux : les écrans, en GTK 4, au-dessus du moteur des apps installées"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "messagerie_linux"
+
+[[bin]]
+name = "messagerie"
+path = "src/main.rs"
+
+[dependencies]
+messagerie-app = { path = "../crates/app" }
+
+# Au plus ancien, les versions de Debian 13.
+adw = { package = "libadwaita", version = "0.9", features = ["v1_7"] }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_18"] }
+async-channel = "2"
+base64.workspace = true
+libsecret = { version = "0.9", features = ["v0_19"] }
+rand.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+messagerie-server = { path = "../crates/server" }
+tempfile.workspace = true
+
+[lints]
+workspace = true
