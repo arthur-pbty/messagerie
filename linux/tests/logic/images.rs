@@ -65,6 +65,48 @@ fn an_unknown_picture_is_not_lightened() {
     assert!(images::lighten(&[]).is_none());
 }
 
+/// Les couleurs d'une imprimerie : quatre encres, où la dernière donne du noir.
+fn inks() -> Vec<u8> {
+    let words = |all: &[u32]| all.iter().flat_map(|one| one.to_be_bytes()).collect::<Vec<_>>();
+    let halves = |all: &[u16]| all.iter().flat_map(|one| one.to_be_bytes()).collect::<Vec<_>>();
+    // De quatre encres vers trois nombres, avec un coin par mélange.
+    let mut table = [&b"mft2\0\0\0\0"[..], &[4, 3, 2, 0]].concat();
+    table.extend(words(&[0x1_0000, 0, 0, 0, 0x1_0000, 0, 0, 0, 0x1_0000]));
+    table.extend(halves(&[2, 2]));
+    table.extend(halves(&[0, 0xFFFF].repeat(4)));
+    for corner in 0..16 {
+        table.extend(halves(&[if corner % 2 == 1 { 0 } else { 0xFF00 }, 0x8000, 0x8000]));
+    }
+    table.extend(halves(&[0, 0xFFFF].repeat(3)));
+
+    let size = u32::try_from(table.len()).unwrap();
+    let mut all = words(&[144 + size, 0, 0x0240_0000]);
+    all.extend(b"prtrCMYKLab ");
+    all.extend(halves(&[2026, 1, 1, 0, 0, 0]));
+    all.extend(b"acsp");
+    all.extend(words(&[0; 7]));
+    all.extend(words(&[0xF6D6, 0x1_0000, 0xD32D]));
+    all.resize(128, 0);
+    all.extend(words(&[1]));
+    all.extend(b"A2B0");
+    all.extend(words(&[144, size]));
+    all.extend(table);
+    all
+}
+
+/// Lue, une photo d'imprimerie est déjà en rouge, vert et bleu : ses encres ne servent plus.
+#[test]
+fn a_printed_photo_does_not_turn_black() {
+    let mut made = Vec::new();
+    let mut encoder = JpegEncoder::new_with_quality(&mut made, 100);
+    encoder.set_icc_profile(inks()).unwrap();
+    let plain = vec![[200, 100, 100]; 64 * 64].concat();
+    encoder.write_image(&plain, 64, 64, image::ExtendedColorType::Rgb8).unwrap();
+    let light = images::lighten(&made).unwrap();
+    let seen = image::load_from_memory(&light.jpeg.unwrap()).unwrap().to_rgba8();
+    assert!(near(*seen.get_pixel(30, 30), [200, 100, 100, 255]), "{:?}", seen.get_pixel(30, 30));
+}
+
 /// Un iPhone note des couleurs plus vives que celles d'un écran ordinaire.
 #[test]
 fn colors_stay_the_same() {

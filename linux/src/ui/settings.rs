@@ -1,6 +1,9 @@
 //! Les réglages du compte, sur son écran.
 
-use std::rc::{Rc, Weak};
+use std::{
+    cell::Cell,
+    rc::{Rc, Weak},
+};
 
 use adw::prelude::*;
 use gtk::glib;
@@ -28,6 +31,7 @@ pub struct SettingsView {
     done: gtk::Label,
     room: gtk::Label,
     refused: gtk::Label,
+    applying: Cell<bool>,
     again: gtk::Button,
 }
 
@@ -53,6 +57,7 @@ impl SettingsView {
                 done: spaced(text(words::DONE, "soft"), 12, 0),
                 room: spaced(text("", "soft"), 24, 0),
                 refused: spaced(problem(), 12, 0),
+                applying: Cell::default(),
                 again: spaced(button(words::RETRY, "small", acts(Self::read)), 8, 0),
             }
         });
@@ -145,12 +150,17 @@ impl SettingsView {
     }
 
     fn apply(self: &Rc<Self>) {
+        // Deux fois de suite, la question s'ouvrirait deux fois.
+        if self.applying.replace(true) {
+            return;
+        }
         let view = self.clone();
         self.session.run(async move |_| {
             let privacy = &view.privacy;
             // Un autre appareil a pu la changer : sans le savoir, on ne dirait pas ce qui va
             // disparaître.
             let checked = privacy.check().await;
+            view.applying.set(false);
             let chosen = privacy.keep.get().filter(|_| checked.is_ok() && privacy.shortens());
             if let Some(chosen) = chosen {
                 view.warn(chosen);

@@ -14,6 +14,8 @@ fn reaction(from_me: bool, emoji: &str) -> Reaction {
 fn answering_and_following() {
     let mut talk = Talk::new();
     talk.desk.press("Escape");
+    // Encore ouverte, elle lirait les premiers.
+    talk.desk.gone(words::WRITE);
     let all: Vec<_> = (1..=80).map(|one| talk.says(&format!("Message {one}"))).collect();
     let answer = Draft {
         text: "Je parlais de ça".into(),

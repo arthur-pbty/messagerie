@@ -29,6 +29,8 @@ enum Source {
 #[derive(Clone)]
 pub struct Given {
     pub name: String,
+    /// Une photo, d'après son nom ou ce qu'en dit le système.
+    is_picture: bool,
     source: Source,
 }
 
@@ -59,27 +61,41 @@ fn holds_text(given: &gdk::ContentFormats) -> bool {
 pub async fn sort(all: Vec<gio::File>) -> Lot {
     let mut lot = Lot::default();
     for file in all {
-        let asked = "standard::type,standard::display-name";
+        let asked = "standard::type,standard::display-name,standard::content-type";
         let flags = gio::FileQueryInfoFlags::NONE;
         let info = file.query_info_future(asked, flags, glib::Priority::DEFAULT).await;
-        match info.map(|info| (info.file_type(), info.display_name())) {
-            Ok((gio::FileType::Regular, name)) => {
-                lot.files.push(Given { name: name.to_string(), source: Source::File(file) });
+        let Ok(info) = info else {
+            lot.unreadable = true;
+            continue;
+        };
+        match info.file_type() {
+            gio::FileType::Regular => {
+                let name = info.display_name().to_string();
+                let is_picture = files::is_picture(&name) || is_picture(&info);
+                lot.files.push(Given { name, is_picture, source: Source::File(file) });
             }
-            Ok((gio::FileType::Directory, _)) => lot.folder = true,
+            gio::FileType::Directory => lot.folder = true,
             _ => lot.unreadable = true,
         }
     }
     lot
 }
 
+/// Sans la bonne fin à son nom, une photo garderait son lieu sans que rien ne le dise.
+fn is_picture(info: &gio::FileInfo) -> bool {
+    let kind = info.attribute_string(gio::FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE);
+    kind.is_some_and(|kind| kind.starts_with("image/") && !kind.starts_with("image/svg"))
+}
+
 impl Given {
     /// Une image copiée d'un autre programme.
     pub async fn pasted(image: gdk::Texture) -> Option<Self> {
         let bytes = gio::spawn_blocking(move || image.save_to_png_bytes()).await.ok()?;
-        Some(Self { name: "image.png".to_owned(), source: Source::Bytes(bytes.as_ref().into()) })
+        let source = Source::Bytes(bytes.as_ref().into());
+        Some(Self { name: "image.png".to_owned(), is_picture: true, source })
     }
 
+    /// Peut attendre longtemps un disque lent : jamais sur le fil de l'écran.
     fn open(&self) -> io::Result<Box<dyn Read + Send>> {
         match &self.source {
             Source::Bytes(bytes) => Ok(Box::new(Cursor::new(bytes.clone()))),
@@ -98,6 +114,9 @@ impl Given {
 
     /// Une photo redessinée. `None` : elle part telle quelle.
     fn light(&self) -> io::Result<Option<images::Light>> {
+        if files::is_raw(&self.name) {
+            return Ok(None);
+        }
         let mut photo = Vec::new();
         self.open()?.take(HEAVIEST + 1).read_to_end(&mut photo)?;
         Ok(images::lighten(&photo))
@@ -106,7 +125,7 @@ impl Given {
     /// L'allège s'il le faut, et le confie au moteur. `as_is` : sans l'alléger, ni en retirer le
     /// lieu. L'erreur est un code.
     pub async fn prepare(self, engine: Arc<Engine>, as_is: bool) -> Result<Ready, String> {
-        let is_picture = !as_is && files::is_picture(&self.name);
+        let is_picture = !as_is && self.is_picture;
         let light = if is_picture {
             let one = self.clone();
             // Un fichier abîmé peut perdre la bibliothèque qui le lit : il part tel quel.
@@ -123,8 +142,10 @@ impl Given {
         let file = match jpeg {
             Some(jpeg) => Chosen::keep(engine, "photo.jpg", kind, Cursor::new(jpeg)).await?,
             None => {
-                let from = self.open().map_err(|_| UNREADABLE)?;
-                Chosen::keep(engine, &self.name, kind, from).await?
+                let name = self.name.clone();
+                let from = gio::spawn_blocking(move || self.open()).await;
+                let from = from.ok().and_then(Result::ok).ok_or(UNREADABLE)?;
+                Chosen::keep(engine, &name, kind, from).await?
             }
         };
         Ok(Ready { file, thumbnail, unreadable })

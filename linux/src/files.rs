@@ -31,6 +31,11 @@ pub fn is_film(name: &str) -> bool {
     ends_like(name, &FILMS)
 }
 
+/// Prise sans être développée : ce qui s'y lit n'est souvent qu'une vignette.
+pub fn is_raw(name: &str) -> bool {
+    ends_like(name, &["dng"])
+}
+
 fn ends_like(name: &str, endings: &[&str]) -> bool {
     let ending = Path::new(name).extension();
     ending.is_some_and(|ending| endings.iter().any(|one| ending.eq_ignore_ascii_case(one)))

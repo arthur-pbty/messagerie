@@ -23,7 +23,8 @@ struct Schedule {
     calendar: gtk::Calendar,
     hour: gtk::SpinButton,
     minute: gtk::SpinButton,
-    submit: OnceCell<gtk::Button>,
+    /// Faible : ce bouton garde déjà ceci.
+    submit: OnceCell<glib::WeakRef<gtk::Button>>,
     trouble: gtk::Label,
     fit: Fit,
     /// L'app remplit elle-même les champs : ce n'est pas un choix.
@@ -119,7 +120,7 @@ pub fn ask<F>(
             }
         }
     }));
-    let _ = schedule.submit.set(submit.clone());
+    let _ = schedule.submit.set(submit.downgrade());
     question.leaves(words::CANCEL, "plain");
     let before = message.and_then(|one| one.at).filter(|at| *at > now);
     // Il y a toujours une heure proposée ; sinon, dans une heure.
@@ -194,7 +195,7 @@ impl Schedule {
         for (offer, one) in self.near.get().into_iter().flatten() {
             offer.set_css_classes(&[if *one == at { "small-primary" } else { "small" }]);
         }
-        if let Some(submit) = self.submit.get() {
+        if let Some(submit) = self.submit.get().and_then(glib::WeakRef::upgrade) {
             submit.set_label(&words::schedule_for(&dates::moment(at, dates::now())));
         }
         self.fit.fit();

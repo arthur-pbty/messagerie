@@ -586,12 +586,14 @@ impl Page {
         if !is_read || !waits || self.marking.replace(true) {
             return;
         }
-        let page = self.clone();
+        // Sans retenir la page : la même discussion a pu se rouvrir entre-temps.
+        let (page, session, id) = (Rc::downgrade(self), self.session.clone(), self.id.clone());
         glib::spawn_future_local(async move {
-            let id = page.id.clone();
             // Raté, il sera redit à la prochaine nouvelle.
-            let _ = page.session.attempt(async |engine| engine.mark_read(id).await).await;
-            page.marking.set(false);
+            let _ = session.attempt(async |engine| engine.mark_read(id).await).await;
+            if let Some(page) = page.upgrade() {
+                page.marking.set(false);
+            }
         });
     }
 

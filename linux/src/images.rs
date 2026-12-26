@@ -15,7 +15,7 @@ use image::{
     imageops::{self, FilterType},
 };
 use messagerie_app::{FileKind, ImageFormat};
-use moxcms::{ColorProfile, Layout, TransformOptions};
+use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
 
 /// Le côté le plus long d'une photo envoyée.
 pub const LARGEST_SIDE: u32 = 2_560;
@@ -114,10 +114,15 @@ fn by_system(photo: &[u8]) -> Option<RgbaImage> {
 
 /// Ses couleurs, comme les montre un écran ordinaire. Un réglage illisible est ignoré.
 fn ordinary(image: RgbaImage, colors: &[u8]) -> RgbaImage {
-    let change = ColorProfile::new_from_slice(colors).and_then(|from| {
+    let Ok(from) = ColorProfile::new_from_slice(colors) else { return image };
+    // Celles d'une imprimerie : lue, l'image est déjà en rouge, vert et bleu.
+    if from.color_space != DataColorSpace::Rgb {
+        return image;
+    }
+    let change = {
         let to = ColorProfile::new_srgb();
         from.create_transform_8bit(Layout::Rgba, &to, Layout::Rgba, TransformOptions::default())
-    });
+    };
     let mut changed = RgbaImage::new(image.width(), image.height());
     match change.and_then(|change| change.transform(&image, &mut changed)) {
         Ok(()) => changed,

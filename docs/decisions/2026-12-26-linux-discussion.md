@@ -30,3 +30,14 @@ une erreur.
   range ensuite. *Coût : rien.*
 - La souris des essais est branchée au bureau par le protocole de wlroots : celle de `swaymsg`
   n'est pas annoncée aux fenêtres.
+
+## Relecture
+
+Une relecture, sans défaut critique. Corrigés :
+
+- **Un fichier d'un téléphone ou d'un partage réseau figeait la fenêtre** pendant sa copie : il s'ouvre à part.
+- **Une photo sans la bonne fin à son nom gardait son lieu sans avertir.** Ce qu'en dit le système compte aussi. Un `.dng` part tel quel, avec l'avertissement : ce qui s'y lit n'est souvent qu'une vignette.
+- **Une photo d'imprimerie devenait presque noire** : ses encres étaient appliquées à une image déjà en rouge, vert et bleu.
+- « Programmer » retenait la discussion en mémoire ; une page fermée pouvait retirer les fichiers de la même discussion rouverte ; deux clics sur « Appliquer » posaient deux fois la question.
+
+Laissés, et à reprendre avec Windows, qui fait pareil : une modification commencée est abandonnée sans question quand on joint un fichier ou qu'on répond ; elle est perdue si elle échoue après la fermeture de la discussion ; une réaction réussie efface la phrase d'un envoi raté. Laissé aussi : une citation introuvable hors réseau ne dit rien.

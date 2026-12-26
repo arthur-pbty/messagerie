@@ -145,11 +145,13 @@ impl Page {
 
     /// Montre le message cité, quitte à lire les pages d'avant.
     fn trace(self: &Rc<Self>, message: String) {
-        let page = self.clone();
+        // Sans retenir la page : la même discussion a pu se rouvrir entre-temps.
+        let (page, discussion) = (Rc::downgrade(self), self.discussion.clone());
         glib::spawn_future_local(async move {
-            if !page.discussion.reach(&message).await || !page.list.is_mapped() {
+            let is_there = discussion.reach(&message).await;
+            let Some(page) = page.upgrade().filter(|page| is_there && page.list.is_mapped()) else {
                 return;
-            }
+            };
             let rows = page.rows.borrow();
             let row = rows.iter().find(|row| row.shown.borrow().shown.message.id == message);
             let Some(row) = row.cloned() else { return };
