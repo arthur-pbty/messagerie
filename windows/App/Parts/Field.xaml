@@ -1,0 +1,80 @@
+<UserControl
+    x:Class="Messagerie.Parts.Field"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    IsTabStop="False">
+    <StackPanel Margin="0,12,0,12">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="Resting" />
+                <VisualState x:Name="Fixed">
+                    <VisualState.Setters>
+                        <Setter Target="Line.Background" Value="{ThemeResource Gum}" />
+                        <Setter Target="Line.BorderBrush" Value="{ThemeResource Clear}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <!-- Plus épais, sans que le texte bouge. -->
+                <VisualState x:Name="Focused">
+                    <VisualState.Setters>
+                        <Setter Target="Line.BorderBrush" Value="{ThemeResource Action}" />
+                        <Setter Target="Line.BorderThickness" Value="3" />
+                        <Setter Target="Line.Margin" Value="-1,5,-1,-1" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Wrong">
+                    <VisualState.Setters>
+                        <Setter Target="Line.BorderBrush" Value="{ThemeResource Red}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="WrongFocused">
+                    <VisualState.Setters>
+                        <Setter Target="Line.BorderBrush" Value="{ThemeResource Red}" />
+                        <Setter Target="Line.BorderThickness" Value="3" />
+                        <Setter Target="Line.Margin" Value="-1,5,-1,-1" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <!-- Le champ porte déjà son nom. -->
+        <TextBlock x:Name="Named" AutomationProperties.AccessibilityView="Raw" Style="{StaticResource Strong}" />
+        <TextBlock
+            x:Name="Hinted"
+            AutomationProperties.AccessibilityView="Raw"
+            Style="{StaticResource Soft}"
+            Visibility="Collapsed" />
+        <Grid
+            x:Name="Line"
+            Margin="0,6,0,0"
+            BorderBrush="{ThemeResource Line}"
+            BorderThickness="2"
+            CornerRadius="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox
+                x:Name="Written"
+                GotFocus="Move"
+                IsSpellCheckEnabled="False"
+                KeyDown="Press"
+                LostFocus="Move" />
+            <PasswordBox
+                x:Name="Hidden"
+                GotFocus="Move"
+                KeyDown="Press"
+                LostFocus="Move"
+                PasswordRevealMode="Hidden"
+                Visibility="Collapsed" />
+            <Button
+                x:Name="Eye"
+                Grid.Column="1"
+                VerticalAlignment="Stretch"
+                Click="Reveal"
+                Style="{StaticResource BareButton}"
+                Visibility="Collapsed" />
+        </Grid>
+        <parts:Problem x:Name="Trouble" Margin="0,6,0,0" />
+    </StackPanel>
+</UserControl>

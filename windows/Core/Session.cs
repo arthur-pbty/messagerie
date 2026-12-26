@@ -49,6 +49,9 @@ public abstract record Received
 public sealed class Writing
 {
     public string Text { get; set; } = "";
+
+    /// <summary>Un message qui n'est pas parti rend son texte, devant la suite.</summary>
+    public void GiveBack(string written) => Text = Text.Length == 0 ? written : $"{written}\n{Text}";
 }
 
 /// <summary>

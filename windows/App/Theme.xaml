@@ -1,0 +1,359 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts">
+
+    <!-- Du papier, de l'encre bleue, un surligneur et un stylo rouge. Les couleurs du site. -->
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+            <Color x:Key="PaperColor">#FFFFFF</Color>
+            <Color x:Key="InkColor">#161E5C</Color>
+            <Color x:Key="InkSoftColor">#505991</Color>
+            <Color x:Key="LineColor">#7B85B8</Color>
+            <Color x:Key="ActionColor">#2236A8</Color>
+            <Color x:Key="OnActionColor">#FFFFFF</Color>
+            <Color x:Key="LiningColor">#2236A8</Color>
+            <Color x:Key="LiningLinesColor">#8FA0EE</Color>
+            <Color x:Key="OnLiningColor">#FFFFFF</Color>
+            <Color x:Key="GumColor">#DDE4FB</Color>
+            <Color x:Key="MarkerColor">#FFF07A</Color>
+            <Color x:Key="OnMarkerColor">#161E5C</Color>
+            <Color x:Key="RedColor">#B4231A</Color>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+            <Color x:Key="PaperColor">#10174A</Color>
+            <Color x:Key="InkColor">#E8ECFF</Color>
+            <Color x:Key="InkSoftColor">#B0B9EC</Color>
+            <Color x:Key="LineColor">#7480C4</Color>
+            <Color x:Key="ActionColor">#DBE2FF</Color>
+            <Color x:Key="OnActionColor">#10174A</Color>
+            <Color x:Key="LiningColor">#3449CC</Color>
+            <Color x:Key="LiningLinesColor">#93A4F4</Color>
+            <Color x:Key="OnLiningColor">#FFFFFF</Color>
+            <Color x:Key="GumColor">#263074</Color>
+            <Color x:Key="MarkerColor">#F5E465</Color>
+            <Color x:Key="OnMarkerColor">#161E5C</Color>
+            <Color x:Key="RedColor">#FFA79D</Color>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="HighContrast">
+            <StaticResource x:Key="PaperColor" ResourceKey="SystemColorWindowColor" />
+            <StaticResource x:Key="InkColor" ResourceKey="SystemColorWindowTextColor" />
+            <StaticResource x:Key="InkSoftColor" ResourceKey="SystemColorWindowTextColor" />
+            <StaticResource x:Key="LineColor" ResourceKey="SystemColorWindowTextColor" />
+            <StaticResource x:Key="ActionColor" ResourceKey="SystemColorHotlightColor" />
+            <StaticResource x:Key="OnActionColor" ResourceKey="SystemColorWindowColor" />
+            <StaticResource x:Key="LiningColor" ResourceKey="SystemColorHighlightColor" />
+            <StaticResource x:Key="LiningLinesColor" ResourceKey="SystemColorHighlightTextColor" />
+            <StaticResource x:Key="OnLiningColor" ResourceKey="SystemColorHighlightTextColor" />
+            <StaticResource x:Key="GumColor" ResourceKey="SystemColorButtonFaceColor" />
+            <StaticResource x:Key="MarkerColor" ResourceKey="SystemColorHighlightColor" />
+            <StaticResource x:Key="OnMarkerColor" ResourceKey="SystemColorHighlightTextColor" />
+            <StaticResource x:Key="RedColor" ResourceKey="SystemColorWindowTextColor" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <SolidColorBrush x:Key="Paper" Color="{ThemeResource PaperColor}" />
+    <SolidColorBrush x:Key="Ink" Color="{ThemeResource InkColor}" />
+    <SolidColorBrush x:Key="InkSoft" Color="{ThemeResource InkSoftColor}" />
+    <SolidColorBrush x:Key="Line" Color="{ThemeResource LineColor}" />
+    <SolidColorBrush x:Key="Action" Color="{ThemeResource ActionColor}" />
+    <SolidColorBrush x:Key="OnAction" Color="{ThemeResource OnActionColor}" />
+    <SolidColorBrush x:Key="Lining" Color="{ThemeResource LiningColor}" />
+    <SolidColorBrush x:Key="LiningLines" Color="{ThemeResource LiningLinesColor}" />
+    <SolidColorBrush x:Key="OnLining" Color="{ThemeResource OnLiningColor}" />
+    <SolidColorBrush x:Key="Gum" Color="{ThemeResource GumColor}" />
+    <SolidColorBrush x:Key="Marker" Color="{ThemeResource MarkerColor}" />
+    <SolidColorBrush x:Key="OnMarker" Color="{ThemeResource OnMarkerColor}" />
+    <SolidColorBrush x:Key="Red" Color="{ThemeResource RedColor}" />
+    <SolidColorBrush x:Key="Clear" Color="Transparent" />
+
+    <!-- Les contrôles de Windows, à nos couleurs. Le cadre d'un champ est dessiné par Field. -->
+    <StaticResource x:Key="TextControlBackground" ResourceKey="Clear" />
+    <StaticResource x:Key="TextControlBackgroundPointerOver" ResourceKey="Clear" />
+    <StaticResource x:Key="TextControlBackgroundFocused" ResourceKey="Clear" />
+    <StaticResource x:Key="TextControlBackgroundDisabled" ResourceKey="Clear" />
+    <StaticResource x:Key="TextControlBorderBrush" ResourceKey="Clear" />
+    <StaticResource x:Key="TextControlBorderBrushPointerOver" ResourceKey="Clear" />
+    <StaticResource x:Key="TextControlBorderBrushFocused" ResourceKey="Clear" />
+    <StaticResource x:Key="TextControlBorderBrushDisabled" ResourceKey="Clear" />
+    <StaticResource x:Key="TextControlForeground" ResourceKey="Ink" />
+    <StaticResource x:Key="TextControlForegroundPointerOver" ResourceKey="Ink" />
+    <StaticResource x:Key="TextControlForegroundFocused" ResourceKey="Ink" />
+    <StaticResource x:Key="TextControlForegroundDisabled" ResourceKey="Ink" />
+    <StaticResource x:Key="TextControlPlaceholderForeground" ResourceKey="InkSoft" />
+    <StaticResource x:Key="TextControlPlaceholderForegroundPointerOver" ResourceKey="InkSoft" />
+    <StaticResource x:Key="TextControlPlaceholderForegroundFocused" ResourceKey="InkSoft" />
+    <StaticResource x:Key="TextControlPlaceholderForegroundDisabled" ResourceKey="InkSoft" />
+    <StaticResource x:Key="TextControlButtonForeground" ResourceKey="InkSoft" />
+    <StaticResource x:Key="TextControlButtonForegroundPointerOver" ResourceKey="Action" />
+    <StaticResource x:Key="TextControlButtonForegroundPressed" ResourceKey="Action" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundFillChecked" ResourceKey="Action" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" ResourceKey="Action" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundFillCheckedPressed" ResourceKey="Action" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundStrokeChecked" ResourceKey="Action" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" ResourceKey="Action" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundStrokeCheckedPressed" ResourceKey="Action" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" ResourceKey="Action" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundStrokeUncheckedPressed" ResourceKey="Action" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundStrokeUnchecked" ResourceKey="Line" />
+    <StaticResource x:Key="CheckBoxCheckGlyphForegroundChecked" ResourceKey="OnAction" />
+    <StaticResource x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" ResourceKey="OnAction" />
+    <StaticResource x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" ResourceKey="OnAction" />
+    <StaticResource x:Key="CheckBoxForegroundChecked" ResourceKey="Ink" />
+    <StaticResource x:Key="CheckBoxForegroundCheckedPointerOver" ResourceKey="Ink" />
+    <StaticResource x:Key="CheckBoxForegroundCheckedPressed" ResourceKey="Ink" />
+    <StaticResource x:Key="CheckBoxForegroundUnchecked" ResourceKey="Ink" />
+    <StaticResource x:Key="CheckBoxForegroundUncheckedPointerOver" ResourceKey="Ink" />
+    <StaticResource x:Key="CheckBoxForegroundUncheckedPressed" ResourceKey="Ink" />
+    <StaticResource x:Key="ListViewItemBackgroundPointerOver" ResourceKey="Clear" />
+    <StaticResource x:Key="ListViewItemBackgroundPressed" ResourceKey="Clear" />
+    <StaticResource x:Key="ListViewItemBackgroundSelected" ResourceKey="Gum" />
+    <StaticResource x:Key="ListViewItemBackgroundSelectedPointerOver" ResourceKey="Gum" />
+    <StaticResource x:Key="ListViewItemBackgroundSelectedPressed" ResourceKey="Gum" />
+    <StaticResource x:Key="ListViewItemSelectionIndicatorBrush" ResourceKey="Clear" />
+    <StaticResource x:Key="ListViewItemSelectionIndicatorPointerOverBrush" ResourceKey="Clear" />
+    <StaticResource x:Key="ListViewItemSelectionIndicatorPressedBrush" ResourceKey="Clear" />
+    <StaticResource x:Key="ListViewItemForeground" ResourceKey="Ink" />
+    <StaticResource x:Key="ListViewItemForegroundPointerOver" ResourceKey="Ink" />
+    <StaticResource x:Key="ListViewItemForegroundPressed" ResourceKey="Ink" />
+    <StaticResource x:Key="ListViewItemForegroundSelected" ResourceKey="Ink" />
+    <StaticResource x:Key="ListViewItemForegroundSelectedPointerOver" ResourceKey="Ink" />
+    <StaticResource x:Key="ListViewItemForegroundSelectedPressed" ResourceKey="Ink" />
+    <StaticResource x:Key="SystemControlFocusVisualPrimaryBrush" ResourceKey="Action" />
+    <StaticResource x:Key="SystemControlFocusVisualSecondaryBrush" ResourceKey="Paper" />
+
+    <FontFamily x:Key="ContentControlThemeFontFamily">ms-appx:///Assets/atkinson.ttf#Atkinson Hyperlegible Next</FontFamily>
+    <x:Double x:Key="ControlContentThemeFontSize">17</x:Double>
+    <Thickness x:Key="TextControlBorderThemeThickness">0</Thickness>
+    <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+    <Thickness x:Key="TextControlThemePadding">12,11,8,11</Thickness>
+    <CornerRadius x:Key="ControlCornerRadius">4</CornerRadius>
+    <CornerRadius x:Key="OverlayCornerRadius">4</CornerRadius>
+
+    <!-- Les textes. La police, la taille et la couleur viennent de l'écran entier. -->
+    <Style TargetType="TextBlock">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="LineHeight" Value="25.5" />
+    </Style>
+    <Style x:Key="Body" TargetType="TextBlock">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="LineHeight" Value="25.5" />
+    </Style>
+    <Style x:Key="Strong" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style x:Key="Soft" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="LineHeight" Value="24" />
+        <Setter Property="Foreground" Value="{ThemeResource InkSoft}" />
+    </Style>
+    <Style x:Key="Small" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+        <Setter Property="FontSize" Value="14.5" />
+        <Setter Property="LineHeight" Value="21.5" />
+        <Setter Property="Foreground" Value="{ThemeResource InkSoft}" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+    </Style>
+    <Style x:Key="ErrorText" TargetType="TextBlock" BasedOn="{StaticResource Strong}">
+        <Setter Property="Foreground" Value="{ThemeResource Red}" />
+    </Style>
+    <Style x:Key="SectionText" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+        <Setter Property="FontSize" Value="19" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="LineHeight" Value="25" />
+        <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+    </Style>
+    <Style x:Key="DigitsText" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+        <Setter Property="FontSize" Value="19" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+    </Style>
+    <Style x:Key="BarText" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+        <Setter Property="FontSize" Value="21.5" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="LineHeight" Value="27" />
+        <Setter Property="AutomationProperties.HeadingLevel" Value="Level1" />
+    </Style>
+    <Style x:Key="TitleText" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+        <Setter Property="FontSize" Value="35" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="LineHeight" Value="39" />
+        <Setter Property="CharacterSpacing" Value="-10" />
+        <Setter Property="Margin" Value="0,12,0,16" />
+        <Setter Property="AutomationProperties.HeadingLevel" Value="Level1" />
+    </Style>
+    <Style x:Key="CodeText" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+        <Setter Property="FontSize" Value="26" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="LineHeight" Value="34" />
+        <Setter Property="CharacterSpacing" Value="60" />
+        <Setter Property="Foreground" Value="{ThemeResource OnMarker}" />
+    </Style>
+
+    <Style x:Key="BannerPaper" TargetType="Border">
+        <Setter Property="Margin" Value="20,8,20,8" />
+        <Setter Property="Padding" Value="16,12,16,12" />
+        <Setter Property="Background" Value="{ThemeResource Gum}" />
+        <Setter Property="CornerRadius" Value="4" />
+    </Style>
+    <Style x:Key="MarkerPaper" TargetType="Border">
+        <Setter Property="Padding" Value="7,2,7,2" />
+        <Setter Property="Background" Value="{ThemeResource Marker}" />
+    </Style>
+
+    <!-- Les boutons. Leur couleur est celle de leur texte, l'ombre du survol aussi. -->
+    <Style x:Key="PlainButton" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource Clear}" />
+        <Setter Property="Foreground" Value="{ThemeResource Action}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource Action}" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="20,11,20,11" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="FontFamily" Value="{ThemeResource ContentControlThemeFontFamily}" />
+        <Setter Property="FontSize" Value="17" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="FocusVisualPrimaryBrush" Value="{ThemeResource Action}" />
+        <Setter Property="FocusVisualSecondaryBrush" Value="{ThemeResource Paper}" />
+        <Setter Property="FocusVisualPrimaryThickness" Value="3" />
+        <Setter Property="FocusVisualSecondaryThickness" Value="2" />
+        <Setter Property="FocusVisualMargin" Value="-5" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid
+                        x:Name="Whole"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Shade.Opacity" Value="0.12" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Shade.Opacity" Value="0.24" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Whole.Opacity" Value="0.45" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Rectangle x:Name="Shade" Fill="{TemplateBinding Foreground}" Opacity="0" />
+                        <ContentPresenter
+                            Margin="{TemplateBinding Padding}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                            AutomationProperties.AccessibilityView="Raw"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            FontFamily="{TemplateBinding FontFamily}"
+                            FontSize="{TemplateBinding FontSize}"
+                            FontWeight="{TemplateBinding FontWeight}"
+                            Foreground="{TemplateBinding Foreground}"
+                            TextWrapping="Wrap" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource PlainButton}">
+        <Setter Property="Background" Value="{ThemeResource Action}" />
+        <Setter Property="Foreground" Value="{ThemeResource OnAction}" />
+    </Style>
+    <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource PlainButton}">
+        <Setter Property="Foreground" Value="{ThemeResource Red}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource Red}" />
+    </Style>
+    <Style x:Key="SmallButton" TargetType="Button" BasedOn="{StaticResource PlainButton}">
+        <Setter Property="Padding" Value="13,5,13,5" />
+        <Setter Property="BorderThickness" Value="1.5" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style x:Key="SmallPrimaryButton" TargetType="Button" BasedOn="{StaticResource SmallButton}">
+        <Setter Property="Background" Value="{ThemeResource Action}" />
+        <Setter Property="Foreground" Value="{ThemeResource OnAction}" />
+    </Style>
+    <Style x:Key="SmallDangerButton" TargetType="Button" BasedOn="{StaticResource SmallButton}">
+        <Setter Property="Foreground" Value="{ThemeResource Red}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource Red}" />
+    </Style>
+    <!-- Un mot dans un champ, ou une icône : pas de cadre. -->
+    <Style x:Key="BareButton" TargetType="Button" BasedOn="{StaticResource PlainButton}">
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="13,0,13,0" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="FocusVisualMargin" Value="-1" />
+    </Style>
+    <Style x:Key="LinkButton" TargetType="Button" BasedOn="{StaticResource BareButton}">
+        <Setter Property="Padding" Value="0,6,0,6" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="FocusVisualMargin" Value="-4,0,-4,0" />
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <TextBlock Style="{StaticResource Body}" Text="{Binding}" TextDecorations="Underline" />
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="BackButton" TargetType="Button" BasedOn="{StaticResource BareButton}">
+        <!-- Le trait s'aligne sur le texte de la page, pas le bord du bouton. -->
+        <Setter Property="Margin" Value="-10,0,0,0" />
+        <Setter Property="Width" Value="44" />
+        <Setter Property="Height" Value="44" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <Path
+                        Width="24"
+                        Height="24"
+                        Data="M3,12H21.5M10,4.8L3,12L10,19.2"
+                        Stroke="{ThemeResource Action}"
+                        StrokeEndLineCap="Round"
+                        StrokeLineJoin="Round"
+                        StrokeStartLineCap="Round"
+                        StrokeThickness="2.4" />
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Un écran qui défile, pas plus large qu'une page. -->
+    <Style TargetType="parts:Sheet">
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="parts:Sheet">
+                    <ScrollViewer
+                        x:Name="Scroll"
+                        AutomationProperties.LandmarkType="Main"
+                        AutomationProperties.Name="{TemplateBinding Title}"
+                        HorizontalScrollMode="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+                        <!-- Seule, la colonne ne serait pas au milieu : le ScrollViewer la décale. -->
+                        <Grid>
+                            <StackPanel MaxWidth="472" Padding="20,4,20,48">
+                                <Button x:Name="Back" Style="{StaticResource BackButton}" Visibility="Collapsed" />
+                                <TextBlock Style="{StaticResource TitleText}" Text="{TemplateBinding Title}" />
+                                <ContentPresenter x:Name="Inside" Content="{TemplateBinding Content}" />
+                            </StackPanel>
+                        </Grid>
+                    </ScrollViewer>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

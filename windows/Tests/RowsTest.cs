@@ -80,3 +80,54 @@ public class RowsTest
         Assert.Equal("Pas de réponse", Told(new Outcome.Declined(), true));
     }
 }
+
+public class ReadAloudTest
+{
+    private const long Now = 1_800_000_000;
+
+    private static Message Said(string text, bool mine = false) =>
+        new("m", 1, mine, Now - 3_600, text, new Content.Text(), null, false, null, [], State.Sent);
+
+    [Fact]
+    public void AMessageIsReadWithItsAuthor()
+    {
+        var read = Rows.Of([new Shown(Said("Salut")), new Shown(Said("Ça va ?", mine: true) with { Id = "n", Seq = 2 })], 2, Now);
+        Assert.Equal($"Léa\u00A0: Salut, {Dates.Time(Now - 3_600)}", read[0].Aloud("Léa"));
+        Assert.Equal($"Toi\u00A0: Ça va ?, {Dates.Time(Now - 3_600)}, Lu", read[1].Aloud("Léa"));
+    }
+
+    [Fact]
+    public void AMessageNotSentSaysWhy()
+    {
+        var read = Rows.Of([new Shown(Said("Salut", mine: true) with { State = State.Refused })], null, Now);
+        Assert.Equal($"Toi\u00A0: Salut, {Words.Refused}", read[0].Aloud("Léa"));
+    }
+
+    [Fact]
+    public void ALineIsReadWhole()
+    {
+        var line = new Line("d", "K7Q49MTX", "Léa", null, "Salut", 2, "14:05");
+        Assert.Equal("Léa, 2 messages non lus, Salut, 14:05", new LineRow("d", line).ToString());
+        Assert.Equal("Léa, K7Q4-9MTX", new LineRow("d", line with { Same = "K7Q4-9MTX", Unread = 0, Preview = null, When = null }).ToString());
+    }
+
+    [Fact]
+    public void DevicesSayWhenTheyWereUsed()
+    {
+        Device here = new("a", "PC d'Arthur", Now, true, true), lost = new("b", null, Now - 7_200, false, false);
+        Assert.Equal(
+            [new DeviceLine("a", "PC d'Arthur", "Cet appareil", true, true), new("b", "Appareil inconnu", "Utilisé il y a 2 heures", false, false)],
+            Rows.Of([here, lost], Now));
+    }
+
+    [Fact]
+    public void AMessageThatDoesNotLeaveGivesItsTextBack()
+    {
+        var writing = new Writing();
+        writing.GiveBack("Salut");
+        Assert.Equal("Salut", writing.Text);
+        writing.Text = "Autre chose";
+        writing.GiveBack("Salut");
+        Assert.Equal("Salut\nAutre chose", writing.Text);
+    }
+}

@@ -1,0 +1,14 @@
+<UserControl
+    x:Class="Messagerie.Screens.WelcomePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    IsTabStop="False">
+    <parts:Sheet x:Name="Sheet" Title="{x:Bind w:Words.WelcomeTitle}">
+        <StackPanel>
+            <TextBlock Text="{x:Bind w:Words.WelcomeIntro}" />
+            <parts:Entrances Margin="0,32,0,0" />
+        </StackPanel>
+    </parts:Sheet>
+</UserControl>

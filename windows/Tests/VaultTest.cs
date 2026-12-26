@@ -50,25 +50,3 @@ public sealed class VaultTest : IDisposable
         Assert.Equal(key, Vault().Key());
     }
 }
-
-/// <summary>Un coffre d'essai, pour les systèmes sans celui de Windows.</summary>
-internal static class Fake
-{
-    private static readonly byte[] Secret = new byte[32];
-
-    public static byte[] Seal(byte[] key)
-    {
-        using var aes = new AesGcm(Secret, 16);
-        var (hidden, tag) = (new byte[key.Length], new byte[16]);
-        aes.Encrypt(new byte[12], key, hidden, tag);
-        return [.. hidden, .. tag];
-    }
-
-    public static byte[] Open(byte[] sealedKey)
-    {
-        using var aes = new AesGcm(Secret, 16);
-        var key = new byte[sealedKey.Length - 16];
-        aes.Decrypt(new byte[12], sealedKey[..^16], sealedKey[^16..], key);
-        return key;
-    }
-}

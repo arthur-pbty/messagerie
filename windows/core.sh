@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Les essais de la logique de l'app Windows, sur ce PC et contre un vrai serveur.
-# Les paramètres vont aux essais : `core.sh --filter-class '*SessionTest'`.
+# Les paramètres vont aux essais : `core.sh -class '*SessionTest'`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

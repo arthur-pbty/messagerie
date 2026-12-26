@@ -1,0 +1,35 @@
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.Windows.AppLifecycle;
+using Microsoft.Windows.System.Power;
+using Windows.Networking.Connectivity;
+
+namespace Messagerie;
+
+public sealed partial class App : Application
+{
+    public static Session Session { get; private set; } = null!;
+
+    public static MainWindow Window { get; private set; } = null!;
+
+    public App() => InitializeComponent();
+
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        var screen = DispatcherQueue.GetForCurrentThread();
+        Session = new(Place.Data, Place.Server, Environment.MachineName, new(Place.Data), work => screen.TryEnqueue(() => work()));
+        Window = new();
+        Window.Activate();
+        Session.Open();
+        AppInstance.GetCurrent().Activated += (_, _) => screen.TryEnqueue(Window.ComeForward);
+        // Le PC change de réseau, ou se réveille : la connexion d'avant ne vaut plus rien.
+        NetworkInformation.NetworkStatusChanged += _ => screen.TryEnqueue(Session.NetworkChanged);
+        PowerManager.SystemSuspendStatusChanged += (_, _) =>
+        {
+            if (PowerManager.SystemSuspendStatus != SystemSuspendStatus.Entering) screen.TryEnqueue(Session.NetworkChanged);
+        };
+    }
+
+    /// <summary>Une couleur ou un style du thème.</summary>
+    internal static T Of<T>(string key) => (T)Current.Resources[key];
+}

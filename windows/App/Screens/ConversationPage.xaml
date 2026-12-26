@@ -1,0 +1,131 @@
+<UserControl
+    x:Class="Messagerie.Screens.ConversationPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    AutomationProperties.LandmarkType="Main"
+    IsTabStop="False">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Border BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
+            <Grid MaxWidth="776" Padding="20,4,20,6" ColumnSpacing="4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button
+                    x:Name="Back"
+                    AutomationProperties.Name="{x:Bind w:Words.Back}"
+                    Click="{x:Bind Return}"
+                    Content="{x:Bind w:Words.Back}"
+                    Style="{StaticResource BackButton}" />
+                <StackPanel Grid.Column="1" MinHeight="44" Padding="0,8,0,0">
+                    <TextBlock x:Name="Named" Style="{StaticResource BarText}" />
+                    <parts:Late x:Name="Offline">
+                        <TextBlock Style="{StaticResource Soft}" Text="{x:Bind w:Words.Offline}" />
+                    </parts:Late>
+                    <TextBlock x:Name="Doing" Style="{StaticResource Soft}" />
+                </StackPanel>
+                <Button
+                    Grid.Column="2"
+                    VerticalAlignment="Top"
+                    Margin="12,3,0,0"
+                    Click="{x:Bind Card}"
+                    Content="{x:Bind w:Words.Card}"
+                    Style="{StaticResource LinkButton}" />
+            </Grid>
+        </Border>
+        <Grid Grid.Row="1">
+            <ListView
+                x:Name="List"
+                AutomationProperties.Name="{x:Bind w:Words.Messages}"
+                ItemsSource="{x:Bind Balloons}"
+                SelectionMode="None">
+                <ListView.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <!-- La discussion tient au bas de l'écran. -->
+                        <ItemsStackPanel ItemsUpdatingScrollMode="KeepLastItemInView" VerticalAlignment="Bottom" />
+                    </ItemsPanelTemplate>
+                </ListView.ItemsPanel>
+                <ListView.ItemContainerTransitions>
+                    <!-- Aucune : le fondu de Windows montrerait chaque message en retard. -->
+                    <TransitionCollection />
+                </ListView.ItemContainerTransitions>
+                <ListView.ItemContainerStyle>
+                    <Style BasedOn="{StaticResource DefaultListViewItemStyle}" TargetType="ListViewItem">
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="Margin" Value="0" />
+                        <Setter Property="MinHeight" Value="0" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="FocusVisualPrimaryBrush" Value="{ThemeResource Action}" />
+                        <Setter Property="FocusVisualSecondaryBrush" Value="{ThemeResource Paper}" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="w:BalloonRow">
+                        <parts:BalloonView Balloon="{x:Bind Value, Mode=OneWay}" Discarded="Discard" />
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+                <ListView.Header>
+                    <StackPanel Margin="0,12,0,0">
+                        <parts:Problem x:Name="Unread" />
+                        <Button
+                            x:Name="Again"
+                            Margin="0,8,0,12"
+                            Click="{x:Bind Retry}"
+                            Content="{x:Bind w:Words.Retry}"
+                            Style="{StaticResource SmallButton}"
+                            Visibility="Collapsed" />
+                        <TextBlock x:Name="Nothing" Margin="0,0,0,12" Text="{x:Bind w:Words.ConversationEmpty}" Visibility="Collapsed" />
+                    </StackPanel>
+                </ListView.Header>
+            </ListView>
+            <Border
+                x:Name="Under"
+                Margin="0,0,0,10"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Background="{ThemeResource Paper}"
+                CornerRadius="4"
+                Visibility="Collapsed">
+                <Button x:Name="Down" Click="{x:Bind Follow}" Style="{StaticResource SmallButton}" />
+            </Border>
+        </Grid>
+        <Border Grid.Row="2" BorderBrush="{ThemeResource Line}" BorderThickness="0,1,0,0">
+            <StackPanel MaxWidth="776" Padding="20,10,20,14">
+                <parts:Problem x:Name="Trouble" Margin="0,0,0,8" />
+                <TextBlock x:Name="Closed" Visibility="Collapsed" />
+                <Grid x:Name="Composer" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid x:Name="Frame" BorderBrush="{ThemeResource Line}" BorderThickness="2" CornerRadius="4">
+                        <TextBox
+                            x:Name="Entry"
+                            MaxHeight="170"
+                            AcceptsReturn="True"
+                            AutomationProperties.Name="{x:Bind w:Words.Write}"
+                            PlaceholderText="{x:Bind w:Words.Write}"
+                            PreviewKeyDown="Press"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            TextChanged="Type"
+                            TextWrapping="Wrap" />
+                    </Grid>
+                    <Button
+                        Grid.Column="1"
+                        VerticalAlignment="Bottom"
+                        Click="{x:Bind Send}"
+                        Content="{x:Bind w:Words.Send}"
+                        Style="{StaticResource PrimaryButton}" />
+                </Grid>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

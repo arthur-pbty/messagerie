@@ -1,0 +1,75 @@
+<UserControl
+    x:Class="Messagerie.Parts.BalloonView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:parts="using:Messagerie.Parts"
+    xmlns:w="using:Messagerie"
+    IsTabStop="False">
+    <StackPanel x:Name="Whole">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="Theirs" />
+                <VisualState x:Name="Mine">
+                    <VisualState.Setters>
+                        <Setter Target="Paper.Background" Value="{ThemeResource Lining}" />
+                        <Setter Target="Said.Foreground" Value="{ThemeResource OnLining}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Waiting">
+                    <VisualState.Setters>
+                        <Setter Target="Paper.Background" Value="{ThemeResource Clear}" />
+                        <Setter Target="Dashes.Visibility" Value="Visible" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Stuck">
+                    <VisualState.Setters>
+                        <Setter Target="Paper.Background" Value="{ThemeResource Clear}" />
+                        <Setter Target="Paper.BorderBrush" Value="{ThemeResource Red}" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Notice">
+                    <VisualState.Setters>
+                        <Setter Target="Paper.Background" Value="{ThemeResource Clear}" />
+                        <Setter Target="Paper.BorderBrush" Value="{ThemeResource Line}" />
+                        <Setter Target="Said.Foreground" Value="{ThemeResource InkSoft}" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <TextBlock
+            x:Name="Day"
+            Margin="0,18,0,12"
+            HorizontalAlignment="Center"
+            AutomationProperties.HeadingLevel="Level2"
+            FontWeight="SemiBold"
+            Style="{StaticResource Soft}" />
+        <Grid
+            x:Name="Paper"
+            Background="{ThemeResource Gum}"
+            BorderBrush="{ThemeResource Clear}"
+            BorderThickness="2"
+            CornerRadius="4">
+            <TextBlock
+                x:Name="Said"
+                Margin="11,5,11,6"
+                Foreground="{ThemeResource Ink}"
+                IsTextSelectionEnabled="True"
+                Style="{StaticResource Body}" />
+            <Rectangle
+                x:Name="Dashes"
+                Margin="-2"
+                RadiusX="4"
+                RadiusY="4"
+                Stroke="{ThemeResource Action}"
+                StrokeDashArray="4 3"
+                StrokeThickness="2"
+                Visibility="Collapsed" />
+        </Grid>
+        <StackPanel x:Name="Under" Margin="0,2,0,0" Orientation="Horizontal" Spacing="6">
+            <TextBlock x:Name="Told" Style="{StaticResource Small}" />
+            <TextBlock x:Name="Read" FontWeight="SemiBold" Style="{StaticResource Small}" Text="{x:Bind w:Words.Read}" />
+        </StackPanel>
+        <TextBlock x:Name="Trouble" Margin="0,2,0,0" Style="{StaticResource ErrorText}" />
+        <Button x:Name="Discarding" Content="{x:Bind w:Words.Discard}" Style="{StaticResource LinkButton}" />
+    </StackPanel>
+</UserControl>

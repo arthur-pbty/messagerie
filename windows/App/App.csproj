@@ -12,6 +12,7 @@
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <UseWinUI>true</UseWinUI>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <!-- Rien à installer à part : l'app apporte .NET et le SDK de Windows. -->
     <WindowsPackageType>None</WindowsPackageType>
@@ -19,15 +20,10 @@
     <SelfContained>true</SelfContained>
     <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Server Condition="'$(Server)' == ''">https://messagerie.arthurp.fr</Server>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Core\Core.csproj" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
-      <_Parameter1>Server</_Parameter1>
-      <_Parameter2>$(Server)</_Parameter2>
-    </AssemblyAttribute>
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(Engine)messagerie_app.dll" Link="messagerie_app.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

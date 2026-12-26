@@ -8,7 +8,7 @@ BINDGEN_CS := v0.12.1+v0.32.2
 export ANDROID_HOME ?= $(HOME)/Android/Sdk
 export ANDROID_NDK_HOME ?= $(ANDROID_HOME)/ndk/30.0.16248370
 
-.PHONY: android android-engine android-publish android-test build dev help relay setup test wasm windows-engine
+.PHONY: android android-engine android-publish android-test build dev help relay setup test wasm windows-engine windows-test
 
 help: ## Affiche cette aide
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -86,6 +86,11 @@ windows-engine: .tools/cargo-xwin-$(CARGO_XWIN) .tools/uniffi-bindgen-cs-$(BINDG
 	cp target/x86_64-pc-windows-msvc/$(PROFILE:dev=debug)/messagerie_app.dll target/windows/engine/
 	.tools/bin/uniffi-bindgen-cs --library --no-format --config crates/app/uniffi.toml \
 		--out-dir target/windows/engine target/windows/engine/messagerie_app.dll
+
+windows-test: windows-engine ## Vérifie l'app Windows : ici, puis sur la machine Windows, qui doit être allumée
+	windows/core.sh
+	windows/run.sh core
+	windows/run.sh screens
 
 android-engine: .tools/cargo-ndk-$(CARGO_NDK)
 	PATH="$(CURDIR)/.tools/bin:$$PATH" cargo ndk $(addprefix --target ,$(ABIS)) --platform 26 \

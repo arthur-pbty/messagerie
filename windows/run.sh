@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Compile et essaie l'app sur la machine Windows, pilotée par SSH.
+#   run.sh app            compile l'app et ses essais à l'écran
+#   run.sh core           les essais de la logique, sous Windows
+#   run.sh screens        les essais à l'écran ; leurs images vont dans target/windows/pictures
+#   run.sh sh 'commande'  une commande PowerShell
+# Pour l'allumer : ssh root@pve0 qm start 210
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+machine=${WINDOWS_MACHINE:-dev@10.10.0.232}
+key=${WINDOWS_KEY:-$HOME/Documents/machine-windows/cle-ssh}
+port=8498
+link=(ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=8 -o LogLevel=ERROR
+	-o ControlMaster=auto -o ControlPersist=60 -o "ControlPath=${XDG_RUNTIME_DIR:-/tmp}/messagerie-windows")
+
+# Le script passe codé : aucun guillemet à protéger.
+powershell() {
+	local script="\$ErrorActionPreference = 'Stop'; \$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; $1"
+	"${link[@]}" "${@:2}" "$machine" "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $(printf %s "$script" | iconv -t UTF-16LE | base64 -w0)"
+}
+
+# Les sources et le moteur. Ce qui est compilé là-bas y reste, pour aller plus vite.
+send() {
+	# Une app d'essai restée ouverte empêcherait de la remplacer.
+	powershell 'Get-Process | Where-Object Path -like C:\messagerie\target\* | Stop-Process -Force
+New-Item -ItemType Directory -Force C:\messagerie\target\windows\engine | Out-Null
+if (Test-Path C:\messagerie\windows) { Remove-Item -Recurse -Force C:\messagerie\windows }'
+	tar -cz windows target/windows/engine/messagerie.cs target/windows/engine/messagerie_app.dll |
+		"${link[@]}" "$machine" 'tar -xzf - -C C:\messagerie'
+}
+
+build() {
+	powershell "Set-Location C:\messagerie\windows; dotnet build $1 --verbosity quiet --nologo; exit \$LASTEXITCODE"
+}
+
+# Des serveurs d'essai neufs, un par port. Ils tournent ici ; la machine les voit à la même adresse.
+# Chacun n'accepte que vingt inscriptions de la même adresse.
+tunnels=()
+serve() {
+	cargo build --quiet --package messagerie-server
+	data=$(mktemp -d)
+	trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$data"' EXIT
+	for port in "$@"; do
+		mkdir "$data/$port"
+		MESSAGERIE_DATA=$data/$port MESSAGERIE_LISTEN=127.0.0.1:$port target/debug/messagerie-server >"target/windows/server-$port.log" 2>&1 &
+		tunnels+=(-R "$port:127.0.0.1:$port")
+	done
+}
+
+case ${1:-} in
+app)
+	send
+	build App
+	build Screens
+	;;
+core)
+	send
+	build Tests
+	serve $port
+	# Une connexion à part : le chemin vers le serveur se ferme avec elle.
+	powershell "\$env:MESSAGERIE_SERVER = 'http://127.0.0.1:$port'
+C:\messagerie\target\windows\bin\Tests\Debug\net10.0\Tests.exe ${*:2}; exit \$LASTEXITCODE" -o ControlPath=none "${tunnels[@]}"
+	;;
+screens)
+	send
+	build App
+	build Screens
+	run='$root\bin\Screens\Debug\net10.0-windows\Screens.exe'
+	ports=($port)
+	parts="@$run ${*:2} >> \$root\screens.txt 2>&1 || set failed=1"
+	if (($# == 1)); then
+		ports=() parts=
+		for test in windows/Screens/*Test.cs; do
+			ports+=($((port + ${#ports[@]})))
+			parts+="@set MESSAGERIE_SERVER=http://127.0.0.1:${ports[-1]}
+@$run -class *.$(basename "$test" .cs) >> \$root\screens.txt 2>&1 || set failed=1
+"
+		done
+	fi
+	serve "${ports[@]}"
+	# À l'écran, il faut être dans la session ouverte : le planificateur de tâches y a accès.
+	# Une série après l'autre : il n'y a qu'un clavier.
+	code=0
+	powershell "\$root = 'C:\messagerie\target\windows'
+Remove-Item \$root\pictures, \$root\screens.txt, \$root\screens.code -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force \$root\pictures | Out-Null
+Set-Content \$root\screens.cmd @\"
+@set MESSAGERIE_SERVER=http://127.0.0.1:$port
+@set MESSAGERIE_APP=\$root\bin\App\Debug\net10.0-windows10.0.26100.0\win-x64\Messagerie.exe
+@set MESSAGERIE_PICTURES=\$root\pictures
+@set failed=0
+$parts
+@echo %failed% > \$root\screens.code
+\"@
+\$action = New-ScheduledTaskAction -Execute conhost.exe -Argument \"--headless cmd.exe /c \$root\screens.cmd\"
+Register-ScheduledTask messagerie-screens -Force -Action \$action -Principal (New-ScheduledTaskPrincipal -UserId \$env:USERNAME -LogonType Interactive) | Out-Null
+Start-ScheduledTask messagerie-screens
+while (-not (Test-Path \$root\screens.code)) { Start-Sleep -Milliseconds 300 }
+Get-Content \$root\screens.txt -Encoding UTF8
+if (Select-String -Quiet 'Total: 0$' \$root\screens.txt) { 'Aucun essai à ce nom.'; exit 1 }
+exit [int](Get-Content \$root\screens.code)" -o ControlPath=none "${tunnels[@]}" || code=$?
+	rm -rf target/windows/pictures
+	"${link[@]}" "$machine" 'tar -cf - -C C:\messagerie\target\windows pictures' | tar -xf - -C target/windows
+	exit $code
+	;;
+sh)
+	powershell "$2"
+	;;
+*)
+	sed -n '2,7s/^# \?//p' windows/run.sh
+	exit 2
+	;;
+esac

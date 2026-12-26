@@ -1,0 +1,40 @@
+<UserControl
+    x:Class="Messagerie.Parts.Portrait"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Width="64"
+    Height="42.7"
+    AutomationProperties.AccessibilityView="Raw"
+    IsTabStop="False">
+    <!-- Windows ne découpe qu'en rectangles : le bas, puis un de travers pour chaque côté du rabat. -->
+    <Canvas>
+        <Canvas.Clip>
+            <RectangleGeometry Rect="0,0,64,42.7" />
+        </Canvas.Clip>
+        <Canvas>
+            <Canvas.Clip>
+                <RectangleGeometry Rect="-100,-176.5,300,200">
+                    <RectangleGeometry.Transform>
+                        <RotateTransform Angle="30.96" CenterX="0" CenterY="23.5" />
+                    </RectangleGeometry.Transform>
+                </RectangleGeometry>
+            </Canvas.Clip>
+            <Canvas>
+                <Canvas.Clip>
+                    <RectangleGeometry Rect="-136,-176.5,300,200">
+                        <RectangleGeometry.Transform>
+                            <RotateTransform Angle="-30.96" CenterX="64" CenterY="23.5" />
+                        </RectangleGeometry.Transform>
+                    </RectangleGeometry>
+                </Canvas.Clip>
+                <Rectangle Width="64" Height="42.7" Fill="{ThemeResource Lining}" />
+                <!-- On ne voit qu'un coin du dessin. -->
+                <Path x:Name="Lines" Stroke="{ThemeResource LiningLines}" StrokeThickness="2.6">
+                    <Path.RenderTransform>
+                        <ScaleTransform ScaleX="0.5333" ScaleY="0.5333" />
+                    </Path.RenderTransform>
+                </Path>
+            </Canvas>
+        </Canvas>
+    </Canvas>
+</UserControl>

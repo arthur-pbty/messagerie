@@ -9,7 +9,17 @@ public sealed record Line(string Id, string Friend, string Name, string? Same, s
     public bool IsUnread => Unread > 0;
 }
 
-public sealed class LineRow(string key, Line line) : Row<Line>(key, line);
+public sealed class LineRow(string key, Line line) : Row<Line>(key, line)
+{
+    /// <summary>Ce que lit le Narrateur.</summary>
+    public override string ToString() => string.Join(", ", new[]
+    {
+        Value.Name, Value.Same, Value.IsUnread ? Words.Unread(Value.Unread) : null, Value.Preview, Value.When,
+    }.Where(one => one != null));
+}
+
+/// <summary>Un appareil du compte.</summary>
+public sealed record DeviceLine(string Id, string Name, string Seen, bool Current, bool Verified);
 
 /// <summary>Un message, dans la discussion.</summary>
 /// <param name="Day">Le jour, au-dessus du premier message de ce jour.</param>
@@ -50,9 +60,19 @@ public sealed record Balloon(Shown Shown, string? Day, bool Last, bool Read)
             return all.Length > 0 ? all : null;
         }
     }
+
+    /// <summary>Ce que lit le Narrateur. À l'écran, seule la place dit de qui il est.</summary>
+    public string Aloud(string friend) => string.Join(", ", new[]
+    {
+        Words.Said(Mine ? Words.Me : friend, Words.Summary(Message)), Trouble ?? Under, Read ? Words.Read : null,
+    }.Where(one => one != null));
 }
 
-public sealed class BalloonRow(string key, Balloon balloon) : Row<Balloon>(key, balloon);
+/// <param name="friend">Le nom de l'ami, pour le Narrateur.</param>
+public sealed class BalloonRow(string key, Balloon balloon, string friend) : Row<Balloon>(key, balloon)
+{
+    public override string ToString() => Value.Aloud(friend);
+}
 
 public static class Rows
 {
@@ -86,6 +106,14 @@ public static class Rows
             typing.Contains(one.Id) ? Words.Typing : one.Last is { } last ? Preview(last) : null,
             one.Unread,
             one.Last?.At is { } at ? Dates.Short(at, now) : null)),
+    ];
+
+    /// <summary>Les appareils du compte.</summary>
+    public static DeviceLine[] Of(IReadOnlyList<Device> devices, long now) =>
+    [
+        .. devices.Select(one => new DeviceLine(
+            one.Id, one.Name ?? Words.AccountUnknownDevice, one.Current ? Words.AccountCurrent : Dates.LastSeen(one.LastSeenAt, now),
+            one.Current, one.Verified)),
     ];
 
     private static string Preview(Message message)
