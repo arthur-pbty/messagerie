@@ -40,6 +40,8 @@ public sealed partial class LoginPage : UserControl, IEntered
 
     private async void Send() => await Form.Submit(engine => engine.Login(Id.Text, Password.Text));
 
+    private void Arrive() => App.Session.Go(new Screen.Arrival());
+
     private void Forgotten() => App.Session.Go(new Screen.Recover());
 }
 

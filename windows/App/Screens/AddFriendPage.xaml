@@ -19,7 +19,7 @@
                     <TextBlock x:Name="Left" Style="{StaticResource Soft}" />
                 </parts:Wrap>
                 <TextBlock Margin="0,24,0,16" Text="{x:Bind w:Words.AddScan}" />
-                <parts:QrCode x:Name="Squares" />
+                <parts:QrCode x:Name="Code" Label="{x:Bind w:Words.AddQr}" />
             </StackPanel>
             <TextBlock Margin="0,36,0,0" Style="{StaticResource SectionText}" Text="{x:Bind w:Words.ReceivedTitle}" />
             <parts:Field x:Name="Received" Entered="{x:Bind Open}" Label="{x:Bind w:Words.Received}" />

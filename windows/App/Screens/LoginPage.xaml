@@ -27,6 +27,11 @@
                 Waiting="{x:Bind w:Words.LoginBusy}" />
             <Button
                 Margin="0,12,0,0"
+                Click="{x:Bind Arrive}"
+                Content="{x:Bind w:Words.ArrivalOpen}"
+                Style="{StaticResource LinkButton}" />
+            <Button
+                Margin="0,12,0,0"
                 Click="{x:Bind Forgotten}"
                 Content="{x:Bind w:Words.LoginForgotten}"
                 Style="{StaticResource LinkButton}" />

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Drawing;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
+using FlaUI.Core.Conditions;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
@@ -76,6 +77,9 @@ internal sealed class Desk : IDisposable
         // Windows ne laisse passer devant que le programme dont on touche les commandes.
         Keyboard.Type(VirtualKeyShort.ALT);
         Window.SetForeground();
+        for (var i = 0; i < 20 && !IsFront; i++) Thread.Sleep(50);
+        // Du bureau, il ne laisse passer personne : on clique sur le haut de la fenêtre.
+        if (!IsFront) Mouse.LeftClick(new Point(Window.BoundingRectangle.Left + 40, Window.BoundingRectangle.Top + 20));
         Until("la fenêtre devant les autres", () => IsFront ? this : null);
     }
 
@@ -115,16 +119,20 @@ internal sealed class Desk : IDisposable
     /// <summary>Ce que Windows ouvre par-dessus tout : les notifications, et ce qui ne tient pas à côté de l'heure.</summary>
     private AutomationElement? Above(string text) => automation.GetDesktop()
         .FindAllChildren(one => one.ByClassName("Windows.UI.Core.CoreWindow").Or(one.ByClassName("TopLevelWindowForOverflowXamlIsland")))
-        .Select(one => one.FindFirstDescendant(below => below.ByName(text))).FirstOrDefault(one => one is { IsOffscreen: false });
+        .SelectMany(one => one.FindAllDescendants(below => below.ByName(text)))
+        // L'info-bulle d'une icône porte le même nom qu'elle.
+        .FirstOrDefault(one => one is { IsOffscreen: false } && one.Parent?.ControlType != ControlType.ToolTip && one.ControlType != ControlType.ToolTip);
 
-    /// <summary>Ce texte, ou ce bouton, dans une notification affichée.</summary>
-    public AutomationElement Toast(string text) => Until($"la notification « {text} »", () =>
+    /// <summary>Le même, une fois arrêté : ce qui s'ouvre là glisse, et un clic tomberait à côté.</summary>
+    private AutomationElement? Still(string text)
     {
-        // Elle entre en glissant.
-        var before = Above(text)?.BoundingRectangle;
+        if (Above(text)?.BoundingRectangle is not { } before) return null;
         Thread.Sleep(200);
         return Above(text) is { } found && found.BoundingRectangle == before ? found : null;
-    });
+    }
+
+    /// <summary>Ce texte, ou ce bouton, dans une notification affichée.</summary>
+    public AutomationElement Toast(string text) => Until($"la notification « {text} »", () => Still(text));
 
     public bool IsToasted(string text) => Above(text) != null;
 
@@ -149,7 +157,7 @@ internal sealed class Desk : IDisposable
     {
         var bar = automation.GetDesktop().FindFirstChild(one => one.ByClassName("Shell_TrayWnd"))!;
         if (bar.FindFirstDescendant(one => one.ByName(Words.AppName).And(one.ByAutomationId("NotifyItemIcon"))) is { IsOffscreen: false } there) return there;
-        if (Above(Words.AppName) is { } found) return found;
+        if (Above(Words.AppName) != null) return Still(Words.AppName);
         bar.FindFirstDescendant(one => one.ByAutomationId("SystemTrayIcon"))?.AsButton().Invoke();
         Thread.Sleep(500);
         return null;
@@ -319,6 +327,77 @@ internal sealed class Desk : IDisposable
     /// <summary>L'app s'est fermée, ou arrêtée.</summary>
     public bool IsOver => process!.HasExited;
 
+    /// <summary>Windows demande à l'app si l'ordinateur peut s'éteindre, comme il le demande à toutes ses fenêtres.</summary>
+    public bool LetsWindowsClose()
+    {
+        var all = new List<nint>();
+        EnumWindows((window, _) =>
+        {
+            GetWindowThreadProcessId(window, out var owner);
+            if (owner == process!.Id) all.Add(window);
+            return true;
+        }, 0);
+        Assert.NotEmpty(all);
+        return all.All(one => SendMessageTimeout(one, 0x11, 0, 0, 0x2, 5000, out var answer) != 0 && answer != 0);
+    }
+
+    private delegate bool Each(nint window, nint data);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool EnumWindows(Each each, nint data);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint window, out uint process);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    private static extern nint SendMessageTimeout(nint window, uint message, nint first, nint second, uint how, uint wait, out nint answer);
+
+    /// <summary>
+    /// L'app s'arrête d'un coup, puis Windows la relance pour ce qui est fait ici. Il la lance
+    /// lui-même : elle ne trouve ses dossiers d'essai que dans les variables de la personne.
+    /// </summary>
+    public void Relaunched(Action touch)
+    {
+        (string, string)[] all = [("MESSAGERIE_DIR", dir), ("MESSAGERIE_SERVER", server)];
+        foreach (var (name, value) in all) Environment.SetEnvironmentVariable(name, value, EnvironmentVariableTarget.User);
+        try
+        {
+            Kill();
+            touch();
+            process = Until("l'app relancée", () => Process.GetProcessesByName("Messagerie").FirstOrDefault(one => one.Id != process!.Id && !one.HasExited));
+            Reopened();
+        }
+        finally
+        {
+            foreach (var (name, _) in all) Environment.SetEnvironmentVariable(name, null, EnvironmentVariableTarget.User);
+        }
+    }
+
+    /// <summary>Touche l'interrupteur de l'app, dans les réglages de notifications de Windows.</summary>
+    public void Silence(bool on)
+    {
+        Process.Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true })?.Dispose();
+        var after = on ? ToggleState.Off : ToggleState.On;
+        Until("l'interrupteur de Windows", () =>
+        {
+            var one = automation.GetDesktop().FindFirstChild(top => top.ByName("Paramètres"))
+                ?.FindAllDescendants(inside => new PropertyCondition(automation.PropertyLibrary.PatternAvailability.IsTogglePatternAvailable, true))
+                .FirstOrDefault(each => each.Properties.Name.ValueOrDefault?.StartsWith(Words.AppName, StringComparison.Ordinal) == true);
+            if (one == null) return null;
+            if (one.Patterns.Toggle.Pattern.ToggleState.Value != after) one.Patterns.Toggle.Pattern.Toggle();
+            return one.Patterns.Toggle.Pattern.ToggleState.Value == after ? this : null;
+        });
+        if (on) return;
+        // Plus rien devant l'app, ni devant celle de l'essai suivant.
+        Until("les Paramètres fermés", () =>
+        {
+            if (automation.GetDesktop().FindFirstChild(top => top.ByName("Paramètres")) is not { } still) return this;
+            still.AsWindow().Close();
+            Thread.Sleep(500);
+            return null;
+        });
+    }
+
     /// <summary>Tous les fichiers de l'app.</summary>
     public IEnumerable<string> Files() => Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories);
 
@@ -479,6 +558,17 @@ internal sealed class Desk : IDisposable
         using var picture = Capture.Rectangle(new(place.Left + (int)(place.Width * across), place.Top + (int)(place.Height * down), 1, 1));
         return picture.Bitmap.GetPixel(0, 0);
     }
+
+    /// <summary>Ce que lit un téléphone qui vise ce QR code.</summary>
+    public string Scan(string name) => Until($"« {name} » lisible", () =>
+    {
+        if (Find(name) is not { } at) return null;
+        using var picture = Capture.Rectangle(at.BoundingRectangle);
+        var (width, height) = (picture.Bitmap.Width, picture.Bitmap.Height);
+        var luma = new byte[width * height];
+        for (var i = 0; i < luma.Length; i++) luma[i] = picture.Bitmap.GetPixel(i % width, i / width).G;
+        return Native.MessagerieMethods.Scan(luma, (uint)width, (uint)height, (uint)width);
+    });
 
     public T Until<T>(string what, Func<T?> found) where T : class
     {

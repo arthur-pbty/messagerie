@@ -16,6 +16,9 @@ public abstract record Screen
 
     public sealed record Recover : Screen;
 
+    /// <summary>Attend d'être connecté depuis un téléphone.</summary>
+    public sealed record Arrival : Screen;
+
     public sealed record Invited : Screen;
 
     public sealed record Conversations : Screen;

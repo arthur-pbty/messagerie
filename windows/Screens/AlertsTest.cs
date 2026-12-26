@@ -73,6 +73,55 @@ public sealed class AlertsTest : IDisposable
     }
 
     [Fact]
+    public async Task ANotificationOpensAnAppThatIsClosed()
+    {
+        using var tom = new Computer();
+        using var desk = await Talk.With(tom, name: "Tom");
+        desk.Click(Words.NotifyTurnOn);
+        desk.Shut();
+        Assert.True(desk.LetsWindowsClose());
+        await tom.Says("tu es là ?");
+        desk.Toast(Words.NewMessage);
+        desk.Relaunched(() => Desk.Point(desk.Toast("Tom")));
+        desk.Until("la discussion", () => desk.Said("tu es là ?") ? desk : null);
+    }
+
+    [Fact]
+    public async Task WindowsMayKeepItSilent()
+    {
+        using var tom = new Computer();
+        using var desk = await Talk.With(tom, name: "Tom");
+        // Un essai arrêté en route l'a peut-être laissé coupé.
+        desk.Silence(false);
+        desk.Front();
+        desk.Click(Words.NotifyTurnOn);
+        desk.Click(Words.Account);
+        desk.See(Words.NotifyOn);
+        desk.Picture("compte-prevenir");
+        desk.Silence(true);
+        try
+        {
+            // Il revient des réglages.
+            desk.Front();
+            desk.See(Words.NotifyBlocked);
+            desk.Button(Words.NotifySettings);
+            desk.Picture("compte-prevenir-coupe");
+            desk.Shut();
+            Desk.Point(desk.Icon());
+            desk.Reopened();
+        }
+        finally
+        {
+            desk.Silence(false);
+        }
+        desk.Front();
+        desk.See(Words.NotifyOn);
+        desk.Click(Words.NotifyTurnOff);
+        desk.See(Words.NotifyHint);
+        desk.Close();
+    }
+
+    [Fact]
     public async Task ACallRingsWindowClosed()
     {
         using var tom = new Computer();
@@ -80,7 +129,14 @@ public sealed class AlertsTest : IDisposable
         var id = tom.Id();
         tom.Do(session => session.Calls.Media = new FakeMedia(session.Calls));
         desk.Click(Words.NotifyTurnOn);
+
+        // Fermer la fenêtre raccroche.
+        desk.Click(Words.CallAudio);
+        tom.Until("ça sonne", session => session.Calls.Now?.Stage == Stage.Ringing);
         desk.Shut();
+        tom.Until("raccroché", session => session.Calls.Now?.Stage != Stage.Ringing);
+        tom.Do(session => session.Calls.Dismiss());
+        tom.Until("la ligne libre", session => session.Calls.Now == null);
 
         // Il renonce : plus rien ne sonne.
         tom.Do(session => session.Calls.Start(id, false));

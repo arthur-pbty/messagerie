@@ -185,7 +185,9 @@ public class MessagesTest
         desk.See(Words.Add);
         desk.Picture("liste-etroite");
         desk.Inside();
-        desk.Lines()[0].Click();
+        // En grandes lettres, la question prend toute la place avant la liste.
+        desk.Click(Words.NotifyLater);
+        desk.Until("la discussion", () => desk.Lines() is [{ IsOffscreen: false } first, ..] ? first : null).Click();
         desk.Click(Words.Card);
         desk.See(Words.FriendCode);
         // On la lit du début, même si son premier champ est plus bas.

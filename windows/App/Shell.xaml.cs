@@ -219,6 +219,7 @@ public sealed partial class Shell : UserControl
             Screen.SignUp => new SignUpPage(),
             Screen.Login => new LoginPage(),
             Screen.Recover => new RecoverPage(),
+            Screen.Arrival => new ArrivalPage(),
             Screen.Invited => new InvitedPage(),
             Screen.Conversations => new ConversationsPage(),
             Screen.AddFriend => new AddFriendPage(),

@@ -72,6 +72,18 @@ public static class Words
     public static string LoginBusy => "Connexion…";
     public static string LoginForgotten => "Mot de passe oublié\u00A0?";
 
+    // Se connecter en montrant un QR code à son téléphone.
+    public static string ArrivalOpen => "Me connecter avec un QR code";
+    public static string ArrivalTitle => "Te connecter avec un QR code";
+    public static string ArrivalFirst => "1. Ouvre Messagerie sur ton téléphone Android déjà connecté.";
+    public static string ArrivalSecond => "2. Dans «\u00A0Mon compte\u00A0», touche «\u00A0Connecter un appareil\u00A0».";
+    public static string ArrivalThird => "3. Vise ce code avec sa caméra.";
+    public static string ArrivalBusy => "Création du code…";
+    public static string ArrivalQr => "QR code de cet ordinateur";
+    public static string ArrivalExpired => "Ce code a expiré.";
+    public static string ArrivalAgain => "Montrer un nouveau code";
+
+
     public static string RecoverTitleForgotten => "Choisir un nouveau mot de passe";
     public static string RecoverTitleChange => "Changer de mot de passe";
     public static string RecoverIntro => "Il te faut le code de secours noté à la création du compte. Il restera valable après. Tes autres appareils seront déconnectés.";
