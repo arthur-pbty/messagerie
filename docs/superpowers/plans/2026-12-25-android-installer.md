@@ -46,4 +46,4 @@ jour.
 - [x] 3. App finale : taille, essai de bout en bout avec R8.
 - [x] 4. Site : proposer l'app ; serveur : `version.txt` ; app : bandeau de mise à jour.
 - [ ] 5. Clé de signature et `assetlinks.json` (accord d'Arthur).
-- [ ] 6. Relecture, décisions, fusion locale.
+- [x] 6. Relecture, décisions, fusion locale.

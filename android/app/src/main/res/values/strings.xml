@@ -410,6 +410,9 @@
     <string name="attach_shoot">Prendre une photo</string>
     <string name="attach_film">Filmer</string>
     <string name="attach_no_app">Ton téléphone n\'a pas d\'app pour cela.</string>
+    <string name="shot_empty">L\'app photo n\'a rien donné. Essaie de nouveau.</string>
+    <string name="shot_unreadable">Messagerie n\'arrive pas à lire ce que tu viens de prendre.</string>
+    <string name="shot_save">L\'enregistrer dans mon téléphone</string>
     <string name="attach_files">Fichier</string>
     <string name="chosen_files">À envoyer</string>
     <string name="preparing">Préparation…</string>

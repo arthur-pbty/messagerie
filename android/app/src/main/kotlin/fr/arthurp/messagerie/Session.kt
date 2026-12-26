@@ -107,6 +107,9 @@ class Session(
     /** Les écrans ouverts, le dernier au-dessus. Le premier dépend du compte. */
     val screens = mutableStateListOf<Screen>(Screen.Welcome)
 
+    /** Les photos et vidéos prises ici et pas encore parties, par discussion. */
+    val originals = File(dir, "shots")
+
     /** Les messages commencés, par discussion. */
     val drafts = mutableMapOf<String, Writing>()
 
@@ -350,11 +353,18 @@ class Session(
         if (stage == Stage.Ready) forgetGone()
     }
 
+    private var lately: List<String>? = null
+
     /** Ferme les écrans des discussions retirées, d'ici ou d'un autre appareil. */
     private fun forgetGone() {
         if (!known && account != null) return
         val open = conversations.map { it.id }
         screens.removeAll { it is Screen.OfFriend && it.id !in open }
+        if (open == lately) return
+        lately = open
+        scope.launch(Dispatchers.IO) {
+            originals.listFiles { one -> one.name !in open }?.forEach { it.deleteRecursively() }
+        }
     }
 
     private fun entered() {
@@ -423,6 +433,8 @@ class Session(
 
     /** L'ajoute à ce qui était commencé avec cet ami. */
     fun give(shared: Shared, id: String) {
+        // Touché deux fois.
+        if (screens.last() !is Screen.Share) return
         notice = null
         openConversation(id)
         val writing = drafts.getOrPut(id) { Writing() }

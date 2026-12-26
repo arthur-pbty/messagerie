@@ -84,7 +84,8 @@ class SharingTest {
         val shot = app.lend(film = false).apply { writeBytes(ByteArray(3)) }
         val ours = FileProvider.getUriForFile(app, "${app.packageName}.shots", shot)
         val hidden = File(app.noBackupFilesDir, "key")
-        for (trap in listOf(ours, Uri.fromFile(hidden), Uri.parse("content://0@${ours.authority}${ours.path}"))) {
+        val disguised = listOf("0@", "0%40").map { Uri.parse("content://$it${ours.authority}${ours.path}") }
+        for (trap in listOf(ours, Uri.fromFile(hidden)) + disguised) {
             phone.share(file(trap))
             phone.sees("Messagerie ne peut pas lire ce que l'autre app lui a donné.")
             phone.seesNamed("Ton message")
@@ -106,6 +107,18 @@ class SharingTest {
         phone.tapText("Tom")
         phone.sees("10 fichiers à la fois, pas plus.")
         assertEquals(10, phone.session.drafts.values.single().chosen.size)
+    }
+
+    @Test
+    fun a_friend_touched_twice_gets_it_once() {
+        phone.with("Tom")
+        phone.share(text("Une fois"))
+        phone.sees("À qui l'envoyer\u00A0?")
+        phone.onMain {
+            val shared = (phone.session.screens.last() as Screen.Share).given!!
+            repeat(2) { phone.session.give(shared, phone.session.conversations.single().id) }
+        }
+        assertEquals("Une fois", written())
     }
 
     @Test

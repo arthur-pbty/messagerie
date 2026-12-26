@@ -7,8 +7,12 @@ une erreur.
 ## Photos, vidéos et partage
 
 - La photo est prise par l'app photo du téléphone, pas par la nôtre : elle est meilleure et
-  la personne la connaît. L'original est effacé dès que la discussion l'a gardé, et ne va pas
-  dans la galerie. *Coût : une photo prise ici ne se retrouve que dans la discussion.*
+  la personne la connaît. Elle ne va pas dans la galerie. *Coût : une photo prise ici ne se
+  retrouve que dans la discussion.*
+- L'original reste dans l'app, à l'abri des autres, jusqu'à ce qu'il parte ou que la
+  personne le retire : si Android ferme l'app, il revient. Trop lourd ou illisible, il
+  attend qu'elle l'enregistre dans son téléphone ou qu'elle le retire. *Coût : jusque-là, il
+  n'est protégé que par le verrouillage du téléphone, pas par notre chiffrement.*
 - « Partager » vers Messagerie demande à quel ami, puis met les fichiers dans sa discussion
   sans les envoyer. *Coût : une touche de plus.*
 - D'une autre app, seules les adresses `content://` qui ne sont pas les nôtres sont lues :
@@ -43,6 +47,10 @@ une erreur.
 
 - Sur le site, une vidéo sur cent partait avec un aperçu tout blanc : le navigateur se dit
   prêt un peu avant d'avoir l'image. Il attend maintenant l'image elle-même.
+
+- La relecture a trouvé huit défauts, tous corrigés : trois importants (une vidéo trop lourde
+  était perdue, une photo prise plus tôt aussi si Android fermait l'app, et des fichiers
+  fabriqués étaient entrés dans Git) et cinq mineurs.
 
 ## Limites connues
 

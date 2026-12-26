@@ -1,9 +1,18 @@
 package fr.arthurp.messagerie
 
+import android.content.ContentProvider
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.database.Cursor
+import android.database.MatrixCursor
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.Uri
+import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.platform.app.InstrumentationRegistry
 import fr.arthurp.messagerie.engine.FileKind
@@ -11,6 +20,7 @@ import fr.arthurp.messagerie.engine.ImageFormat
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.CRC32
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertArrayEquals
@@ -139,6 +149,36 @@ class FilesTest {
             val seen = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
             (1..9).map { seen.getPixel(seen.width * it / 10, seen.height * 45 / 100) }.toSet().size > 3
         }
+    }
+
+    /** L'app qui le prête peut mettre longtemps à répondre : la nôtre se figerait. */
+    @Test
+    fun theNameOfAFileIsAskedAside() {
+        val tom = phone.with("Tom")
+        val note = phone.fileOf("vrai.txt", "bonjour".toByteArray())
+        val froze = AtomicBoolean()
+        val slow = ContentResolver.wrap(object : ContentProvider() {
+            override fun query(uri: Uri, columns: Array<String>?, what: String?, with: Array<String>?, order: String?): Cursor {
+                if (Looper.getMainLooper().isCurrentThread) froze.set(true)
+                return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME)).apply { addRow(arrayOf("note.txt")) }
+            }
+
+            override fun openFile(uri: Uri, mode: String) = ParcelFileDescriptor.open(note, ParcelFileDescriptor.MODE_READ_ONLY)
+            override fun onCreate() = true
+            override fun getType(uri: Uri) = "text/plain"
+            override fun insert(uri: Uri, values: ContentValues?) = null
+            override fun delete(uri: Uri, what: String?, with: Array<String>?) = 0
+            override fun update(uri: Uri, values: ContentValues?, what: String?, with: Array<String>?) = 0
+        })
+        phone.onMain {
+            val _ = phone.session.drafts.values.single().choose(phone.session, slow, listOf(Uri.parse("content://lent/1")), asIs = true)
+        }
+        phone.sees("note.txt")
+        phone.tap("Envoyer")
+        val (file, bytes) = tom.file(0)
+        assertEquals("note.txt", file.name)
+        assertEquals("bonjour", String(bytes))
+        assertFalse(froze.get())
     }
 
     @Test

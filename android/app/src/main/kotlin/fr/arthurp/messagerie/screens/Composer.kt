@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
@@ -36,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -72,10 +74,12 @@ import fr.arthurp.messagerie.engine.Post
 import fr.arthurp.messagerie.engine.What
 import fr.arthurp.messagerie.lend
 import fr.arthurp.messagerie.messageFor
+import fr.arthurp.messagerie.recover
 import fr.arthurp.messagerie.shownName
 import fr.arthurp.messagerie.sizeOf
 import fr.arthurp.messagerie.summary
 import fr.arthurp.messagerie.take
+import fr.arthurp.messagerie.typeOf
 import fr.arthurp.messagerie.ui.Choice
 import fr.arthurp.messagerie.ui.Corner
 import fr.arthurp.messagerie.ui.Icon
@@ -84,15 +88,19 @@ import fr.arthurp.messagerie.ui.Look
 import fr.arthurp.messagerie.ui.Problem
 import fr.arthurp.messagerie.ui.PushButton
 import fr.arthurp.messagerie.ui.Sheet
+import fr.arthurp.messagerie.ui.TextLink
 import fr.arthurp.messagerie.ui.Type
 import fr.arthurp.messagerie.ui.Words
 import fr.arthurp.messagerie.ui.colors
 import fr.arthurp.messagerie.write
 import java.io.File
+import java.io.IOException
 import kotlin.math.max
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Un message déjà envoyé, en train de changer. Ce qui était commencé attend. */
 class Editing(val message: Message, text: String = message.text) {
@@ -136,18 +144,22 @@ fun Composer(
     val pictures = rememberLauncherForActivityResult(PickMultipleVisualMedia(MOST_AT_ONCE)) { choose(it, asIs = false) }
     val anything = rememberLauncherForActivityResult(OpenMultipleDocuments()) { choose(it, asIs = true) }
 
+    LaunchedEffect(writing) { writing.recover(session, context.contentResolver, id) }
     // Android ferme parfois l'app pendant la prise : elle doit retrouver le fichier.
     var shot by rememberSaveable { mutableStateOf<String?>(null) }
     var film by rememberSaveable { mutableStateOf(false) }
     val shoot = rememberLauncherForActivityResult(remember { Shoot() }) { taken ->
         val file = shot?.let(::File) ?: return@rememberLauncherForActivityResult
         shot = null
-        // Certaines apps disent oui sans rien écrire.
         if (taken && file.length() > 0) {
             onStopEditing()
-            writing.take(session, context, file)
+            writing.take(session, context.contentResolver, id, file)
             onFailure(null)
-        } else file.delete()
+        } else {
+            val _ = file.delete()
+            // Certaines apps disent oui sans rien écrire.
+            if (taken) onFailure(resources.getString(R.string.shot_empty))
+        }
     }
 
     fun shoot(allowed: Boolean) {
@@ -228,6 +240,7 @@ fun Composer(
             writing.replyTo = writing.replyTo ?: replyTo
             return told(error)
         }
+        files.forEach(Chosen::sent)
         session.sent(id)
         return null
     }
@@ -388,6 +401,7 @@ private const val LONGEST = 4_000
 /** Les fichiers choisis, l'un à côté de l'autre. */
 @Composable
 private fun Selection(chosen: List<Chosen>, onRemove: (Chosen, code: String?) -> Unit) {
+    for (one in chosen) if (one.original != null) key(one) { one.failure?.let { Unsendable(one, it) { onRemove(one, null) } } }
     chosen.find { it.ready?.unreadable == true }?.let {
         Problem(stringResource(R.string.unreadable_photo, it.name), Modifier.padding(bottom = 8.dp))
     }
@@ -398,7 +412,7 @@ private fun Selection(chosen: List<Chosen>, onRemove: (Chosen, code: String?) ->
     ) {
         for (one in chosen) key(one) {
             // Trop lourd, ou repris par l'app qui l'avait prêté.
-            LaunchedEffect(one.failure) { one.failure?.let { onRemove(one, it) } }
+            LaunchedEffect(one.failure) { if (one.original == null) one.failure?.let { onRemove(one, it) } }
             Row(
                 Modifier.border(1.dp, colors.line, RoundedCornerShape(Corner)).padding(start = 8.dp),
                 Arrangement.spacedBy(6.dp),
@@ -415,7 +429,7 @@ private fun Selection(chosen: List<Chosen>, onRemove: (Chosen, code: String?) ->
                     Column(Modifier.widthIn(max = 180.dp).padding(vertical = 8.dp)) {
                         Words(one.name, style = Type.strong, maxLines = 1)
                         val size = ready?.file?.stored?.size
-                        Words(
+                        if (one.failure == null) Words(
                             if (size == null) stringResource(R.string.preparing) else LocalResources.current.sizeOf(size),
                             style = Type.small, color = colors.inkSoft,
                         )
@@ -424,6 +438,37 @@ private fun Selection(chosen: List<Chosen>, onRemove: (Chosen, code: String?) ->
                 IconButton(Icon.Cross, stringResource(R.string.remove_file, one.name), { onRemove(one, null) })
             }
         }
+    }
+}
+
+/** Pris ici, et qui ne peut pas partir. Il n'existe nulle part ailleurs : à la personne de décider. */
+@Composable
+private fun Unsendable(one: Chosen, code: String, onSaved: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val resolver = LocalContext.current.contentResolver
+    var saving by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(CreateDocument(typeOf(one.name))) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        failed = false
+        saving = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    (resolver.openOutputStream(uri) ?: throw IOException()).use { out -> one.original!!.inputStream().use { it.copyTo(out) } }
+                }
+                onSaved()
+            } catch (_: IOException) {
+                failed = true
+            } catch (_: SecurityException) {
+                failed = true
+            }
+            saving = false
+        }
+    }
+    Column(Modifier.padding(bottom = 8.dp)) {
+        Problem(stringResource(if (failed) R.string.save_failed else if (code == "invalid_file") R.string.shot_unreadable else messageFor(code)))
+        if (saving) Words(stringResource(R.string.saving)) else TextLink(stringResource(R.string.shot_save), { picker.launch(one.name) })
     }
 }
 

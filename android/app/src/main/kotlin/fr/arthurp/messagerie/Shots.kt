@@ -2,6 +2,7 @@ package fr.arthurp.messagerie
 
 import android.app.Activity
 import android.content.ClipData
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -47,14 +48,28 @@ class Shoot : ActivityResultContract<File, Boolean>() {
     override fun parseResult(resultCode: Int, intent: Intent?) = resultCode == Activity.RESULT_OK
 }
 
-/** Ajoute ce qui vient d'être pris. Le moteur en garde une copie chiffrée, et l'original s'efface. */
-fun Writing.take(session: Session, context: Context, shot: File) {
-    val name = if (shot.isFilm) "video.mp4" else "photo.jpg"
-    chosen += Chosen(name, session) {
-        try {
-            prepare(context.contentResolver, Uri.fromFile(shot), name, asIs = false)
-        } finally {
-            val _ = shot.delete()
-        }
-    }
+/**
+ * Ajoute ce qui vient d'être pris. L'original n'existe nulle part ailleurs : il quitte
+ * l'endroit prêté à l'app photo, et reste jusqu'à ce qu'il parte ou que la personne le retire.
+ */
+fun Writing.take(session: Session, resolver: ContentResolver, conversation: String, shot: File) {
+    val place = File(session.originals, conversation)
+    val _ = place.mkdirs()
+    val original = File(place, shot.name).takeIf(shot::renameTo) ?: shot
+    chosen += original.chosen(session, resolver)
 }
+
+/** Reprend ce qui attendait encore quand l'app s'est fermée. */
+fun Writing.recover(session: Session, resolver: ContentResolver, conversation: String) {
+    if (recovered) return
+    recovered = true
+    val waiting = File(session.originals, conversation).listFiles().orEmpty().sorted()
+    // La réponse de l'app photo peut passer devant.
+    val lost = waiting - chosen.mapNotNull { it.original }.toSet()
+    chosen = lost.take(MOST_AT_ONCE - chosen.size).map { it.chosen(session, resolver) } + chosen
+}
+
+private fun File.chosen(session: Session, resolver: ContentResolver) =
+    Chosen(if (isFilm) "video.mp4" else "photo.jpg", session, this) {
+        prepare(resolver, Uri.fromFile(this@chosen), it.name, asIs = false)
+    }

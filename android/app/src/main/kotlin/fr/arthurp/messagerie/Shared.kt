@@ -27,7 +27,10 @@ class Shared(val text: String, val files: List<Uri>) {
         }
 
         /** Prêté par une autre app. Un chemin, ou nos propres fichiers, feraient sortir ce qui doit rester ici. */
-        private fun Uri.isLent(ourselves: String) =
-            scheme == ContentResolver.SCHEME_CONTENT && host?.startsWith(ourselves) == false
+        private fun Uri.isLent(ourselves: String): Boolean {
+            // Android enlève lui aussi ce qui précède « @ » : le numéro d'un profil du téléphone.
+            val lender = authority?.substringAfterLast('@') ?: return false
+            return scheme == ContentResolver.SCHEME_CONTENT && !lender.startsWith(ourselves)
+        }
     }
 }

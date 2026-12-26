@@ -12,8 +12,11 @@ import androidx.compose.runtime.setValue
 class Writing(val text: TextFieldState = TextFieldState()) {
     var replyTo by mutableStateOf<String?>(null)
 
-    /** Les fichiers à envoyer. Fermée, l'app les oublie. */
+    /** Les fichiers à envoyer. Fermée, l'app les oublie, sauf ce qu'elle a pris elle-même. */
     var chosen by mutableStateOf<List<Chosen>>(emptyList())
+
+    /** Ce qui avait été pris avant que l'app se ferme est revenu. */
+    var recovered = false
 
     /** Ses fichiers se préparent, puis partent : pas deux fois, même en changeant d'écran. */
     var leaving by mutableStateOf(false)
