@@ -47,6 +47,7 @@ fn log_out_then_back_in() {
     desk.click(words::ACCOUNT);
     desk.see(words::ACCOUNT_CURRENT);
     desk.picture("compte");
+    desk.reach(words::ACCOUNT_DELETE);
     desk.click(words::ACCOUNT_LOGOUT);
     desk.see(words::ACCOUNT_LOGOUT_TITLE);
     // Entrée garde le compte.

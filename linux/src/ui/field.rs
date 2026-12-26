@@ -71,17 +71,10 @@ impl Field {
         self
     }
 
-    /// Un ID ou un code : en majuscules, et rien n'est proposé.
+    /// Un ID ou un code : montré en majuscules, le moteur accepte les deux, et rien n'est proposé.
     pub fn capitals(self) -> Self {
         self.input.set_input_hints(gtk::InputHints::NO_SPELLCHECK | gtk::InputHints::NO_EMOJI);
-        self.input.connect_changed(|input| {
-            let (written, at) = (input.text(), input.position());
-            let capitals = written.to_uppercase();
-            if capitals != written {
-                input.set_text(&capitals);
-                input.set_position(at);
-            }
-        });
+        self.line.add_css_class("capitals");
         self
     }
 
@@ -92,7 +85,7 @@ impl Field {
     }
 
     /// Ce qui n'allait pas. Le clavier revient ici.
-    fn blame(&self, told: Option<&str>) {
+    pub fn blame(&self, told: Option<&str>) {
         say(&self.trouble, told.unwrap_or_default());
         if told.is_some() {
             self.line.add_css_class("wrong");
@@ -120,10 +113,13 @@ where
     let all = column(0);
     let inputs: Vec<_> = fields.iter().map(|(_, field)| field.input.downgrade()).collect();
     let send: Send = Rc::new(move |texts| Box::pin(send(texts)));
+    let running = session.clone();
     let sent = move || {
         let texts = inputs.iter().filter_map(glib::WeakRef::upgrade);
         let texts = texts.map(|input| input.text().to_string()).collect();
-        glib::spawn_future_local(send(texts));
+        // Fermer l'app attend la réponse.
+        let sending = send(texts);
+        running.run(async move |_| sending.await);
     };
     for (_, field) in &fields {
         all.append(&field.widget);

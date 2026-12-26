@@ -3,6 +3,7 @@
 Un ordre par ligne, en JSON ; une réponse par ligne. Lancé par run.sh."""
 
 import json
+import pathlib
 import subprocess
 import sys
 import time
@@ -92,16 +93,22 @@ def held():
 
 
 def reach(name):
-    until(f"« {name} »", lambda: find(name))
+    """Passe de l'un à l'autre jusqu'à ce qui commence ainsi."""
+    until(f"« {name} »", lambda: begins(name))
+    path = []
 
     def reached():
-        if held() == name:
+        path.append(held())
+        if (path[-1] or "").startswith(name):
             return True
         subprocess.run(["wtype", "-k", "Tab"], check=True)
         time.sleep(0.05)
         return False
 
-    until(f"le clavier sur « {name} »", reached)
+    try:
+        until(f"le clavier sur « {name} »", reached)
+    except AssertionError as error:
+        raise AssertionError(f"{error}. Le clavier est passé par {path[:12]}") from None
 
 
 def write(name, text):
@@ -113,6 +120,43 @@ def write(name, text):
 def able(name):
     node = until(f"« {name} »", lambda: find(name, acting=True))
     return node.get_state_set().contains(Atspi.StateType.SENSITIVE)
+
+
+def begins(start):
+    """La ligne dont le nom commence ainsi, à l'écran."""
+    return next((node for node in shown() if told(node).startswith(start)), None)
+
+
+def place(text):
+    """Où est ce texte dans la fenêtre : gauche, haut, largeur, hauteur."""
+    # Le dernier : la liste de gauche redit parfois la même chose.
+    box = [node for node in shown() if told(node) == text][-1].get_extents(Atspi.CoordType.WINDOW)
+    return [box.x, box.y, box.width, box.height]
+
+
+def size():
+    tree = subprocess.run(["swaymsg", "-t", "get_outputs", "-r"], check=True, capture_output=True)
+    mode = json.loads(tree.stdout)[0]["rect"]
+    return mode["width"], mode["height"]
+
+
+def is_inside(text):
+    if not find(text):
+        return False
+    (x, y, width, height), (all_width, all_height) = place(text), size()
+    return x >= 0 and y >= 0 and x + width <= all_width and y + height <= all_height
+
+
+def value(field):
+    def entry():
+        for node in shown():
+            states = node.get_state_set()
+            if told(node) == field and states.contains(Atspi.StateType.FOCUSABLE):
+                return node
+        return None
+
+    node = until(f"le champ « {field} »", entry)
+    return Atspi.Text.get_text(node, 0, -1)
 
 
 def windows():
@@ -129,6 +173,14 @@ def obey(order):
     global app
     act, given = order["act"], order.get("given", [])
     if act == "launch":
+        # La taille des lettres se règle dans le bureau, pas dans l'app. GTK la reçoit ici
+        # par son fichier : le bureau d'essai n'a pas le portail qui la donne d'habitude.
+        for one in given:
+            if one.startswith("LETTERS="):
+                kept = pathlib.Path.home() / ".config/gtk-4.0/settings.ini"
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                dpi = int(float(one[8:]) * 96 * 1024)
+                kept.write_text(f"[Settings]\ngtk-xft-dpi={dpi}\n")
         app = subprocess.Popen(given, stdout=sys.stderr)
     elif act == "relaunch":
         return subprocess.run(given, stdout=sys.stderr, timeout=LONGEST).returncode
@@ -142,6 +194,8 @@ def obey(order):
         click(given[0])
     elif act == "write":
         write(*given)
+    elif act == "reach":
+        reach(given[0])
     elif act == "tick":
         reach(given[0])
         subprocess.run(["wtype", "-k", "space"], check=True)
@@ -158,6 +212,27 @@ def obey(order):
         subprocess.run(["grim", given[0]], check=True)
     elif act == "windows":
         return windows()
+    elif act == "begins":
+        return told(until(f"une ligne « {given[0]}… »", lambda: begins(given[0])))
+    elif act == "open_line":
+        reach(given[0])
+        subprocess.run(["wtype", "-k", "Return"], check=True)
+    elif act == "inside":
+        until(f"« {given[0]} » en entier dans la fenêtre", lambda: is_inside(given[0]))
+    elif act == "held":
+        return held()
+    elif act == "value":
+        until(f"« {given[1]} » dans le champ", lambda: value(given[0]) == given[1])
+    elif act == "read":
+        return until(f"quelque chose dans « {given[0]} »", lambda: value(given[0]))
+    elif act == "resize":
+        sway = ["swaymsg", f"output HEADLESS-1 resolution {given[0]}"]
+        subprocess.run(sway, check=True, stdout=sys.stderr)
+        time.sleep(0.5)
+    elif act == "sway":
+        subprocess.run(["swaymsg", given[0]], check=True, stdout=sys.stderr)
+        # Le temps que l'app l'apprenne.
+        time.sleep(0.5)
     elif act == "able":
         return able(given[0])
     elif act == "texts":

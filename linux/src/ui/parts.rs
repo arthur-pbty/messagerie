@@ -14,6 +14,18 @@ pub struct View {
     pub enter: Rc<dyn Fn()>,
 }
 
+impl View {
+    /// `what` vivra aussi longtemps que l'écran.
+    pub fn keeping(self, what: impl std::any::Any) -> Self {
+        let (what, enter) = (Rc::new(what), self.enter);
+        let enter = move || {
+            let _kept = &what;
+            enter();
+        };
+        Self { widget: self.widget, enter: Rc::new(enter) }
+    }
+}
+
 pub fn text(said: &str, look: &str) -> gtk::Label {
     let label = gtk::Label::builder()
         .label(said)
@@ -25,32 +37,37 @@ pub fn text(said: &str, look: &str) -> gtk::Label {
     if !look.is_empty() {
         label.add_css_class(look);
     }
+    // Un très long mot est coupé sans tiret : il pourrait passer pour une lettre.
+    let whole = gtk::pango::AttrList::new();
+    whole.insert(gtk::pango::AttrInt::new_insert_hyphens(false));
+    label.set_attributes(Some(&whole));
     label
 }
 
+/// À la souris seulement : la touche Tab ne s'y arrête pas.
+pub fn selectable(label: &gtk::Label) {
+    label.set_selectable(true);
+    label.set_can_focus(false);
+}
+
 pub fn title(said: &str) -> gtk::Label {
-    let label = gtk::Label::builder()
-        .label(said)
-        .wrap(true)
-        .wrap_mode(gtk::pango::WrapMode::WordChar)
-        .xalign(0.)
-        .margin_top(12)
-        .margin_bottom(16)
-        .css_classes(["title"])
-        .accessible_role(gtk::AccessibleRole::Heading)
-        .build();
+    let label = text(said, "title");
+    label.set_margin_top(12);
+    label.set_margin_bottom(16);
+    label.set_accessible_role(gtk::AccessibleRole::Heading);
     label.update_property(&[gtk::accessible::Property::Level(1)]);
     label
 }
 
 pub fn button(said: &str, look: &str, clicked: impl Fn() + 'static) -> gtk::Button {
     let button = gtk::Button::builder().label(said).css_classes([look]).build();
-    if matches!(look, "small" | "small-danger" | "link") {
+    if matches!(look, "small" | "small-primary" | "small-danger" | "link") {
         button.set_halign(gtk::Align::Start);
     }
     // Un long texte, ou de grandes lettres, sur plusieurs lignes.
     if let Some(label) = button.child().and_downcast::<gtk::Label>() {
         label.set_wrap(true);
+        label.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
         label.set_justify(gtk::Justification::Center);
     }
     button.connect_clicked(move |_| clicked());
@@ -63,6 +80,7 @@ pub fn column(spacing: i32) -> gtk::Box {
 
 /// Un écran fait d'une page : son titre, et ce qu'il y a dessous.
 pub struct Sheet {
+    pub title: gtk::Label,
     pub inside: gtk::Box,
     back: Option<gtk::Button>,
     all: gtk::ScrolledWindow,
@@ -73,7 +91,8 @@ impl Sheet {
         let page = column(0);
         page.add_css_class("sheet");
         let inside = column(0);
-        page.append(&title(name));
+        let title = title(name);
+        page.append(&title);
         page.append(&inside);
         let middle = adw::Clamp::builder().maximum_size(472).tightening_threshold(472).child(&page);
         let all = gtk::ScrolledWindow::builder()
@@ -81,20 +100,13 @@ impl Sheet {
             .vexpand(true)
             .child(&middle.build())
             .build();
-        Self { inside, back: None, all }
+        Self { title, inside, back: None, all }
     }
 
     /// Avec une flèche pour revenir.
     pub fn back(name: &str, session: &Shared) -> Self {
         let mut sheet = Self::new(name);
-        let session = session.clone();
-        let back = gtk::Button::builder()
-            .icon_name("go-previous-symbolic")
-            .css_classes(["bare", "arrow"])
-            .halign(gtk::Align::Start)
-            .build();
-        back.update_property(&[gtk::accessible::Property::Label(words::BACK)]);
-        back.connect_clicked(move |_| session.back());
+        let back = arrow(session);
         if let Some(page) = sheet.inside.parent().and_downcast::<gtk::Box>() {
             page.prepend(&back);
         }
@@ -118,6 +130,10 @@ impl Sheet {
         let inside = self.inside.downgrade();
         let enter = move || {
             if let Some(inside) = inside.upgrade() {
+                // Déjà dedans, il passerait au suivant.
+                if let Some(root) = inside.root() {
+                    root.set_focus(gtk::Widget::NONE);
+                }
                 inside.child_focus(gtk::DirectionType::TabForward);
             }
         };
@@ -151,6 +167,42 @@ pub fn late(widget: &impl IsA<gtk::Widget>) {
             widget.set_opacity(1.);
         }
     });
+}
+
+/// Montre ou cache ce qui ne vaut d'être lu que si cela dure.
+pub fn appear(widget: &impl IsA<gtk::Widget>, on: bool) {
+    if widget.is_visible() != on {
+        widget.set_visible(on);
+        if on {
+            late(widget);
+        }
+    }
+}
+
+/// Les heures affichées vieillissent.
+pub fn minutely<T: 'static>(owner: &Rc<T>, act: impl Fn(&Rc<T>) + 'static) {
+    let owner = Rc::downgrade(owner);
+    glib::timeout_add_seconds_local(60, move || match owner.upgrade() {
+        Some(owner) => {
+            act(&owner);
+            glib::ControlFlow::Continue
+        }
+        None => glib::ControlFlow::Break,
+    });
+}
+
+/// La flèche pour revenir.
+pub fn arrow(session: &Shared) -> gtk::Button {
+    let session = session.clone();
+    let back = gtk::Button::builder()
+        .icon_name("go-previous-symbolic")
+        .css_classes(["bare", "arrow"])
+        .halign(gtk::Align::Start)
+        .valign(gtk::Align::Start)
+        .build();
+    back.update_property(&[gtk::accessible::Property::Label(words::BACK)]);
+    back.connect_clicked(move |_| session.back());
+    back
 }
 
 /// Un bandeau en haut de l'écran, avec un lien ou non.

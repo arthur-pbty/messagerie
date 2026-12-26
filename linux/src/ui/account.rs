@@ -7,7 +7,7 @@ use gtk::{gdk, glib};
 
 use super::{
     field::{Field, fill},
-    parts::{Shared, Sheet, View, button, column, problem, say, sentence, text},
+    parts::{self, Shared, Sheet, View, button, column, problem, say, sentence, text},
     question::{self, Answer},
 };
 use crate::{
@@ -140,9 +140,7 @@ pub fn account(session: &Shared) -> Option<View> {
     mine.append(&text(words::YOUR_ID, "section"));
     let line = gtk::Box::builder().spacing(14).margin_top(6).margin_bottom(6).build();
     let id = text(&account.id, "strong");
-    id.set_selectable(true);
-    // Sinon la page s'ouvre avec l'ID choisi.
-    id.set_focusable(false);
+    parts::selectable(&id);
     line.append(&id);
     line.append(&copying(words::COPY, account.id.clone(), false));
     mine.append(&line);
@@ -174,7 +172,14 @@ pub fn account(session: &Shared) -> Option<View> {
             }
         });
         let said = words::account_logout_reminder(&account.id);
-        question::ask(&from, words::ACCOUNT_LOGOUT_TITLE, &said, words::ACCOUNT_STAY, [leave]);
+        question::ask(
+            &asking,
+            &from,
+            words::ACCOUNT_LOGOUT_TITLE,
+            &said,
+            words::ACCOUNT_STAY,
+            [leave],
+        );
     }));
     let going = session.clone();
     let delete = move || going.go(Screen::DeleteAccount);

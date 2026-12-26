@@ -1,6 +1,7 @@
 //! Un ordinateur neuf avec l'app, contre un serveur d'essai.
 
 use std::{
+    mem::ManuallyDrop,
     path::Path,
     rc::Rc,
     sync::LazyLock,
@@ -24,7 +25,8 @@ static SERVERS: LazyLock<Runtime> = LazyLock::new(|| Runtime::new().unwrap());
 
 /// Comme l'app : tout se passe sur le fil de l'écran, dans l'ordre.
 pub fn on_screen<R>(work: impl Future<Output = R>) -> R {
-    let context = glib::MainContext::new();
+    // Jamais jetée, comme celle de l'app : le moteur peut encore y répondre après l'essai.
+    let context = ManuallyDrop::new(glib::MainContext::new());
     context.with_thread_default(|| context.block_on(work)).unwrap()
 }
 

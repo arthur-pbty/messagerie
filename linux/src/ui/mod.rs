@@ -1,8 +1,12 @@
 //! Les écrans.
 
 mod account;
+mod balloon;
+mod conversation;
+mod drawing;
 mod envelope;
 mod field;
+mod friends;
 mod parts;
 mod question;
 mod screens;
@@ -41,6 +45,8 @@ fn start(app: &adw::Application) -> Shell {
     let network = gio::NetworkMonitor::default();
     let told = session.clone();
     network.connect_network_changed(move |_, _| told.network_changed());
+    // Même derrière une autre fenêtre, les messages arrivent.
+    session.set_active(true);
     session.open();
     Shell::new(app, &session)
 }

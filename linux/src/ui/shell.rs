@@ -10,13 +10,15 @@ use adw::prelude::*;
 use gtk::glib;
 
 use super::{
-    account,
+    account, conversation,
     envelope::Envelope,
+    friends,
     parts::{self, Banner, Shared, View, button, column, text},
     screens,
 };
 use crate::{
     lining,
+    live::Live,
     session::{Received, Screen, Stage},
     words,
 };
@@ -48,6 +50,8 @@ struct Inside {
     banners: gtk::ScrolledWindow,
     unsaved: Banner,
     doubt: Banner,
+    /// La liste reste à côté de ce qui est ouvert.
+    beside: Live<bool>,
     /// Les écrans ouverts, même recouverts : en revenant, on retrouve ce qu'on y a écrit.
     open: RefCell<Vec<(Page, View)>>,
     shown: RefCell<Option<Page>>,
@@ -115,6 +119,7 @@ impl Shell {
             banners,
             unsaved,
             doubt,
+            beside: Live::default(),
             open: RefCell::default(),
             shown: RefCell::default(),
             pending: Cell::default(),
@@ -139,6 +144,7 @@ impl Inside {
         session.invitation.watch(self, |shell, _| shell.later());
         session.conversations.watch(self, |shell, _| shell.later());
         session.accepting.watch(self, |shell, _| shell.later());
+        session.notice.watch(self, |shell, _| shell.later());
         session.busy.watch(self, |shell, _| shell.later());
 
         let shell = Rc::downgrade(self);
@@ -153,7 +159,7 @@ impl Inside {
             }
         });
         let session = self.session.clone();
-        self.window.connect_is_active_notify(move |window| session.set_active(window.is_active()));
+        self.window.connect_is_active_notify(move |window| session.watched.set(window.is_active()));
 
         let keys = gtk::ShortcutController::new();
         for key in ["Escape", "<Alt>Left"] {
@@ -220,6 +226,7 @@ impl Inside {
         let beside =
             first.is_none() && width >= WIDE && (is_list || screen.conversation().is_some());
 
+        self.beside.set(beside);
         let list = Page::Screen(Screen::Conversations);
         let main = first.clone().unwrap_or_else(|| Page::Screen(screen.clone()));
         let list_shown = beside.then(|| self.view(&list)).flatten();
@@ -255,6 +262,7 @@ impl Inside {
         let calm = first.is_none() && matches!(screen, Screen::Conversations | Screen::Account);
         let doubt = calm && account.as_ref().is_some_and(|one| one.recovery_in_doubt);
         self.doubt.show(doubt.then_some(words::RECOVERY_IN_DOUBT));
+        self.banners.set_visible(session.notice.get().is_some() || unsaved || doubt);
 
         if self.shown.replace(Some(main.clone())).as_ref() != Some(&main)
             && let Some((_, enter)) = main_shown.or(list_shown)
@@ -288,8 +296,13 @@ impl Inside {
             Page::Screen(Screen::Account) => account::account(session)?,
             Page::Screen(Screen::RenewCode) => account::renew_code(session),
             Page::Screen(Screen::DeleteAccount) => account::delete_account(session),
-            Page::Screen(Screen::Conversations) => screens::conversations(session),
-            _ => return None,
+            Page::Screen(Screen::Conversations) => friends::conversations(session, &self.beside),
+            Page::Screen(Screen::AddFriend) => friends::add(session),
+            Page::Screen(Screen::Invited) => friends::invited(session),
+            Page::Screen(Screen::Friend(id)) => friends::card(session, id)?,
+            Page::Screen(Screen::Conversation(id)) => {
+                conversation::conversation(session, id, &self.beside)?
+            }
         })
     }
 

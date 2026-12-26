@@ -21,6 +21,7 @@ pub struct Desk {
     screen: Child,
     orders: Option<ChildStdin>,
     answers: BufReader<ChildStdout>,
+    settings: Vec<String>,
     /// Ce que l'app garde.
     pub dir: TempDir,
 }
@@ -31,6 +32,11 @@ impl Desk {
     }
 
     pub fn with(dir: TempDir, server: &str) -> Self {
+        Self::set(dir, server, &[])
+    }
+
+    /// `settings` : ce que la personne a choisi pour son bureau.
+    pub fn set(dir: TempDir, server: &str, settings: &[&str]) -> Self {
         let here = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut screen = Command::new(here.join("run.sh"))
             .args(["1000x700", "python3"])
@@ -42,7 +48,8 @@ impl Desk {
             .unwrap();
         let orders = screen.stdin.take();
         let answers = BufReader::new(screen.stdout.take().unwrap());
-        let mut desk = Self { screen, orders, answers, dir };
+        let settings = settings.iter().map(ToString::to_string).collect();
+        let mut desk = Self { screen, orders, answers, settings, dir };
         let command = desk.command();
         desk.ask("launch", &command);
         desk
@@ -50,7 +57,9 @@ impl Desk {
 
     fn command(&self) -> Vec<String> {
         let data = format!("XDG_DATA_HOME={}", self.dir.path().display());
-        ["env", &data, APP].map(str::to_owned).to_vec()
+        let settings = self.settings.iter().map(String::as_str);
+        let all = ["env", &data].into_iter().chain(settings).chain([APP]);
+        all.map(str::to_owned).collect()
     }
 
     /// Là où l'app range ses données.
@@ -98,13 +107,31 @@ impl Desk {
         self.ask("tick", &[choice]);
     }
 
+    pub fn held(&mut self) -> String {
+        self.ask("held", &[""; 0]).as_str().unwrap_or_default().to_owned()
+    }
+
+    /// Y va avec la touche Tab.
+    pub fn reach(&mut self, what: &str) {
+        self.ask("reach", &[what]);
+    }
+
     /// Le nom d'une touche, comme `Return` ou `Escape`.
     pub fn press(&mut self, key: &str) {
         self.ask("press", &["-k", key]);
     }
 
+    pub fn press_back_tab(&mut self) {
+        self.ask("press", &["-M", "shift", "-k", "Tab", "-m", "shift"]);
+    }
+
     pub fn type_in(&mut self, text: &str) {
         self.ask("press", &[text]);
+    }
+
+    /// Passe à la ligne sans envoyer.
+    pub fn new_line(&mut self) {
+        self.ask("press", &["-M", "shift", "-k", "Return", "-m", "shift"]);
     }
 
     pub fn select_all(&mut self) {
@@ -121,6 +148,44 @@ impl Desk {
 
     pub fn texts(&mut self) -> Vec<String> {
         serde_json::from_value(self.ask("texts", &[""; 0])).unwrap()
+    }
+
+    /// Le nom entier de la première ligne qui commence ainsi.
+    pub fn begins(&mut self, start: &str) -> String {
+        self.ask("begins", &[start]).as_str().unwrap().to_owned()
+    }
+
+    /// Ouvre la ligne qui commence ainsi, dans la liste.
+    pub fn open_line(&mut self, start: &str) {
+        self.ask("open_line", &[start]);
+    }
+
+    /// Attend que ce texte soit en entier dans la fenêtre.
+    pub fn inside(&mut self, text: &str) {
+        self.ask("inside", &[text]);
+    }
+
+    /// Attend que ce champ contienne ceci.
+    pub fn holds(&mut self, field: &str, text: &str) {
+        self.ask("value", &[field, text]);
+    }
+
+    /// Attend que ce champ contienne quelque chose.
+    pub fn read(&mut self, field: &str) -> String {
+        self.ask("read", &[field]).as_str().unwrap().to_owned()
+    }
+
+    pub fn resize(&mut self, width: i32, height: i32) {
+        self.ask("resize", &[format!("{width}x{height}")]);
+    }
+
+    /// Un autre bureau devant : l'app n'est plus regardée.
+    pub fn look_away(&mut self) {
+        self.ask("sway", &["workspace 2"]);
+    }
+
+    pub fn look_back(&mut self) {
+        self.ask("sway", &["workspace 1"]);
     }
 
     pub fn copied(&mut self) -> String {

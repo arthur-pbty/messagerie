@@ -10,6 +10,10 @@ label { line-height: 19.1pt; }
 label.strong { font-weight: 600; }
 label.soft { font-size: 12pt; line-height: 18pt; color: var(--soft); }
 label.small { font-size: 10.9pt; line-height: 16.1pt; color: var(--soft); font-feature-settings: "tnum"; }
+label.preview { color: var(--soft); }
+label.digits { font-size: 14.25pt; font-weight: 700; font-feature-settings: "tnum"; }
+label.count { background: var(--marker); color: var(--on-marker); font-weight: 600; padding: 0 7px; }
+label.bar { font-size: 16.1pt; font-weight: 700; line-height: 20.25pt; }
 label.section { font-size: 14.25pt; font-weight: 700; line-height: 18.75pt; }
 label.title { font-size: 26.25pt; font-weight: 700; line-height: 29.25pt; }
 label.problem { font-weight: 600; color: var(--red); }
@@ -56,6 +60,9 @@ button.small:focus-visible, button.link:focus-visible {
   outline-offset: 2px;
 }
 
+button.small-primary { background: var(--action); color: var(--on-action); border: 1.5px solid var(--action); border-radius: 4px; box-shadow: none; padding: 5px 13px; font-weight: 600; min-height: 0; }
+button.small-primary:hover { background: color-mix(in srgb, var(--on-action) 12%, var(--action)); }
+button.small-primary:focus-visible { outline: 3px solid var(--action); outline-offset: 2px; }
 button.small-danger { color: var(--red); background: none; border: 1.5px solid currentColor; border-radius: 4px; padding: 5px 13px; font-weight: 600; min-height: 0; }
 button.bare { background: none; color: var(--action); border: none; box-shadow: none; border-radius: 4px; padding: 0 13px; font-weight: 400; }
 button.arrow { padding: 0; min-width: 44px; min-height: 44px; margin-left: -10px; }
@@ -65,6 +72,7 @@ button.small-danger:focus-visible, button.bare:focus-visible { outline: 3px soli
 
 .field { border: 2px solid var(--line); border-radius: 4px; }
 .field entry { background: none; color: var(--ink); padding: 9px 12px; min-height: 26px; outline: none; border: none; box-shadow: none; }
+.field.capitals entry { text-transform: uppercase; }
 .field:focus-within { border-color: var(--action); box-shadow: 0 0 0 1px var(--action); }
 .field.fixed { background: var(--gum); border-color: transparent; box-shadow: none; }
 .field.wrong { border-color: var(--red); }
@@ -77,6 +85,37 @@ checkbutton check { color: var(--on-action); border: 2px solid var(--line); back
 checkbutton check:checked { background: var(--action); border-color: var(--action); }
 checkbutton > label, checkbutton > check { margin-right: 6px; }
 checkbutton:focus-visible { outline: 3px solid var(--action); outline-offset: 2px; border-radius: 4px; }
+
+/* La liste des discussions. Le fond d'une ligne dépasse un peu de son texte. */
+.list { padding: 4px 8px 40px; }
+.list > wrap-box, .list > label, .list > button { margin-left: 12px; margin-right: 12px; }
+.lines { background: none; color: var(--ink); }
+.lines row { padding: 0 12px; border-radius: 4px; background: none; outline: none; }
+.lines row > box { padding: 13px 0; border-bottom: 1px solid var(--line); }
+.lines row:hover { background: color-mix(in srgb, var(--action) 8%, transparent); }
+.lines row.current { background: var(--gum); box-shadow: inset 0 0 0 2px var(--edge); }
+.lines row:focus-visible { box-shadow: inset 0 0 0 3px var(--action); }
+
+.head { border-bottom: 1px solid var(--line); }
+.head > * > box { padding: 4px 20px 6px; }
+.foot { border-top: 1px solid var(--line); }
+.foot > * > box { padding: 10px 20px 14px; }
+.messages { padding: 12px 20px 0; }
+.message { border-radius: 4px; outline: none; }
+.message:focus-visible { box-shadow: 0 0 0 3px var(--action); }
+.balloon { background: var(--gum); border: 2px solid var(--edge); border-radius: 4px; padding: 5px 11px 6px; }
+.balloon.mine { background: var(--lining); border-color: var(--lining); color: #FFFFFF; }
+.balloon.mine label link { color: #FFFFFF; }
+.balloon.waiting { background: none; border: 2px dashed var(--action); }
+.balloon.stuck { background: none; border-color: var(--red); }
+.balloon.notice { background: none; border-color: var(--line); color: var(--soft); }
+label link { color: var(--action); text-decoration: underline; }
+label.day { font-size: 12pt; font-weight: 600; color: var(--soft); }
+label.read { font-size: 10.9pt; font-weight: 600; color: var(--soft); }
+.down { background: var(--paper); border-radius: 4px; }
+.field textview, .field textview text { background: none; color: var(--ink); }
+.field scrollbar slider { min-height: 16px; }
+.field .hint { color: var(--soft); }
 
 .side { border-right: 1px solid var(--line); }
 

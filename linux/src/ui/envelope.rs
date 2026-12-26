@@ -17,10 +17,13 @@ const GROWING: u32 = 350;
 mod imp {
     use std::cell::{Cell, RefCell};
 
-    use gtk::{gdk, glib, graphene, gsk};
+    use gtk::{glib, graphene, gsk};
 
     use super::BAR;
-    use crate::{lining, ui::theme};
+    use crate::{
+        lining,
+        ui::theme::{self, rgba},
+    };
     use adw::subclass::prelude::*;
     use gtk::prelude::*;
 
@@ -94,10 +97,6 @@ mod imp {
             self.drawn.replace(Some(((width, height), path.clone())));
             path
         }
-    }
-
-    fn rgba(color: &str) -> gdk::RGBA {
-        gdk::RGBA::parse(color).unwrap_or(gdk::RGBA::BLACK)
     }
 }
 

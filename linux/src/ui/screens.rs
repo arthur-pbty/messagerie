@@ -37,13 +37,13 @@ pub fn unavailable(session: &Shared, trouble: Trouble) -> View {
         let (session, from) = (session.clone(), sheet.inside.downgrade());
         buttons.append(&button(words::START_OVER, "danger", move || {
             let Some(from) = from.upgrade() else { return };
-            let session = session.clone();
+            let (session, asking) = (session.clone(), session.clone());
             let erase = Answer::new(words::START_OVER_ACTION, "danger", move || {
                 let session = session.clone();
                 async move { session.start_over().await }
             });
             let (name, said) = (words::START_OVER_TITLE, words::START_OVER_TEXT);
-            question::ask(&from, name, said, words::CANCEL, [erase]);
+            question::ask(&asking, &from, name, said, words::CANCEL, [erase]);
         }));
     }
     sheet.inside.append(&buttons);
@@ -53,8 +53,15 @@ pub fn unavailable(session: &Shared, trouble: Trouble) -> View {
 pub fn welcome(session: &Shared) -> View {
     let sheet = Sheet::new(words::WELCOME_TITLE);
     sheet.inside.append(&text(words::WELCOME_INTRO, ""));
+    let ways = ways(session);
+    ways.set_margin_top(32);
+    sheet.inside.append(&ways);
+    sheet.view()
+}
+
+/// Créer un compte, ou ouvrir le sien.
+pub fn ways(session: &Shared) -> gtk::Box {
     let buttons = column(12);
-    buttons.set_margin_top(32);
     let ways = [
         (words::WELCOME_SIGN_UP, "primary", Screen::SignUp),
         (words::WELCOME_LOGIN, "plain", Screen::Login),
@@ -63,14 +70,5 @@ pub fn welcome(session: &Shared) -> View {
         let session = session.clone();
         buttons.append(&button(name, look, move || session.go(screen.clone())));
     }
-    sheet.inside.append(&buttons);
-    sheet.view()
-}
-
-pub fn conversations(session: &Shared) -> View {
-    let sheet = Sheet::new(words::CONVERSATIONS);
-    let going = session.clone();
-    sheet.inside.append(&button(words::ACCOUNT, "link", move || going.go(Screen::Account)));
-    sheet.inside.append(&text(words::CONVERSATIONS_EMPTY, ""));
-    sheet.view()
+    buttons
 }

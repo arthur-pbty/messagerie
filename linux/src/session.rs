@@ -146,6 +146,8 @@ pub struct Session {
     told: RefCell<HashMap<String, Instant>>,
     engine: RefCell<Option<Arc<Engine>>>,
     active: Cell<bool>,
+    /// La fenêtre est devant : ce qu'elle montre est lu.
+    pub watched: Live<bool>,
     departing: Cell<bool>,
     /// Un lien ouvert avant que l'app soit prête.
     linked: RefCell<Option<String>>,
@@ -196,6 +198,7 @@ impl Session {
             told: RefCell::default(),
             engine: RefCell::default(),
             active: Cell::default(),
+            watched: Live::default(),
             departing: Cell::default(),
             linked: RefCell::default(),
         })

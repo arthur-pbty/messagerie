@@ -3,9 +3,8 @@
 use std::{cell::Cell, pin::Pin, rc::Rc};
 
 use adw::prelude::*;
-use gtk::glib;
 
-use super::parts::{button, column, problem, say, sentence, text, title};
+use super::parts::{Shared, button, column, problem, say, sentence, text, title};
 
 type Work = Box<dyn Fn() -> Pin<Box<dyn Future<Output = Result<(), String>>>>>;
 
@@ -27,6 +26,7 @@ impl Answer {
 
 /// Demande avant d'agir. `cancel` est le premier, et il a le clavier : Entrée ne supprime rien.
 pub fn ask(
+    session: &Shared,
     from: &impl IsA<gtk::Widget>,
     name: &str,
     said: &str,
@@ -55,7 +55,7 @@ pub fn ask(
     let busy = Rc::new(Cell::new(false));
     for answer in answers {
         let (asked, trouble, busy) = (dialog.downgrade(), trouble.clone(), busy.clone());
-        let work = answer.work;
+        let (work, session) = (answer.work, session.clone());
         let one = button(&answer.name, answer.look, move || {
             let Some(dialog) = asked.upgrade() else { return };
             if busy.replace(true) {
@@ -64,7 +64,8 @@ pub fn ask(
             say(&trouble, "");
             dialog.set_can_close(false);
             let (trouble, busy, work) = (trouble.clone(), busy.clone(), work());
-            glib::spawn_future_local(async move {
+            // Fermer l'app attend la réponse.
+            session.run(async move |_| {
                 let done = work.await;
                 busy.set(false);
                 dialog.set_can_close(true);

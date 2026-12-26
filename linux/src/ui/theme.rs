@@ -66,6 +66,10 @@ pub fn colors() -> Colors {
     Colors { paper, ink, soft: ink, line: ink, gum: paper, ..normal }
 }
 
+pub fn rgba(color: &str) -> gdk::RGBA {
+    gdk::RGBA::parse(color).unwrap_or(gdk::RGBA::BLACK)
+}
+
 thread_local! {
     static SHOWN: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
 }
@@ -103,7 +107,10 @@ fn paint() {
         ("line", c.line),
         ("action", c.action),
         ("on-action", c.on_action),
+        ("lining", c.lining),
         ("gum", c.gum),
+        // Le bord des bulles ne se voit qu'en contraste élevé.
+        ("edge", if c.gum == c.paper { c.ink } else { c.gum }),
         ("marker", c.marker),
         ("on-marker", c.on_marker),
         ("red", c.red),
