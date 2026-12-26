@@ -83,12 +83,36 @@ def click(text):
     until(f"le bouton « {text} »", done)
 
 
+def held():
+    """Ce qui a le clavier."""
+    for node in shown():
+        if node.get_state_set().contains(Atspi.StateType.FOCUSED):
+            return told(node)
+    return None
+
+
+def reach(name):
+    until(f"« {name} »", lambda: find(name))
+
+    def reached():
+        if held() == name:
+            return True
+        subprocess.run(["wtype", "-k", "Tab"], check=True)
+        time.sleep(0.05)
+        return False
+
+    until(f"le clavier sur « {name} »", reached)
+
+
 def write(name, text):
-    node = until(f"le champ « {name} »", lambda: next(
-        (one for one in shown() if told(one) == name and one.get_editable_text_iface()), None))
-    node.get_component_iface().grab_focus()
-    until(f"le clavier dans « {name} »", lambda: node.get_state_set().contains(Atspi.StateType.FOCUSED))
-    subprocess.run(["wtype", text], check=True)
+    reach(name)
+    if text:
+        subprocess.run(["wtype", text], check=True)
+
+
+def able(name):
+    node = until(f"« {name} »", lambda: find(name, acting=True))
+    return node.get_state_set().contains(Atspi.StateType.SENSITIVE)
 
 
 def windows():
@@ -118,21 +142,34 @@ def obey(order):
         click(given[0])
     elif act == "write":
         write(*given)
+    elif act == "tick":
+        reach(given[0])
+        subprocess.run(["wtype", "-k", "space"], check=True)
     elif act == "press":
         subprocess.run(["wtype", *given], check=True)
     elif act == "focused":
-        until(f"le clavier sur « {given[0]} »", lambda: any(
-            told(one) == given[0] and one.get_state_set().contains(Atspi.StateType.FOCUSED)
-            for one in shown()))
+        try:
+            until(f"le clavier sur « {given[0]} »", lambda: held() == given[0])
+        except AssertionError as error:
+            raise AssertionError(f"{error}. Le clavier est sur « {held()} »") from None
     elif act == "picture":
         # Le temps que les mouvements finissent.
         time.sleep(0.6)
         subprocess.run(["grim", given[0]], check=True)
     elif act == "windows":
         return windows()
+    elif act == "able":
+        return able(given[0])
+    elif act == "texts":
+        return [one for one in map(told, shown()) if one]
+    elif act == "copied":
+        return subprocess.run(["wl-paste", "-n"], capture_output=True, text=True).stdout
     elif act == "close":
-        app.terminate()
+        subprocess.run(["swaymsg", "[title=.*] kill"], check=True, stdout=sys.stderr)
         return app.wait(LONGEST)
+    elif act == "kill":
+        app.kill()
+        app.wait()
     else:
         raise AssertionError(f"ordre inconnu : {act}")
     return None

@@ -66,3 +66,11 @@ pub fn welcome(session: &Shared) -> View {
     sheet.inside.append(&buttons);
     sheet.view()
 }
+
+pub fn conversations(session: &Shared) -> View {
+    let sheet = Sheet::new(words::CONVERSATIONS);
+    let going = session.clone();
+    sheet.inside.append(&button(words::ACCOUNT, "link", move || going.go(Screen::Account)));
+    sheet.inside.append(&text(words::CONVERSATIONS_EMPTY, ""));
+    sheet.view()
+}

@@ -45,7 +45,7 @@ pub fn title(said: &str) -> gtk::Label {
 
 pub fn button(said: &str, look: &str, clicked: impl Fn() + 'static) -> gtk::Button {
     let button = gtk::Button::builder().label(said).css_classes([look]).build();
-    if matches!(look, "small" | "link") {
+    if matches!(look, "small" | "small-danger" | "link") {
         button.set_halign(gtk::Align::Start);
     }
     // Un long texte, ou de grandes lettres, sur plusieurs lignes.
@@ -64,6 +64,7 @@ pub fn column(spacing: i32) -> gtk::Box {
 /// Un écran fait d'une page : son titre, et ce qu'il y a dessous.
 pub struct Sheet {
     pub inside: gtk::Box,
+    back: Option<gtk::Button>,
     all: gtk::ScrolledWindow,
 }
 
@@ -80,7 +81,36 @@ impl Sheet {
             .vexpand(true)
             .child(&middle.build())
             .build();
-        Self { inside, all }
+        Self { inside, back: None, all }
+    }
+
+    /// Avec une flèche pour revenir.
+    pub fn back(name: &str, session: &Shared) -> Self {
+        let mut sheet = Self::new(name);
+        let session = session.clone();
+        let back = gtk::Button::builder()
+            .icon_name("go-previous-symbolic")
+            .css_classes(["bare", "arrow"])
+            .halign(gtk::Align::Start)
+            .build();
+        back.update_property(&[gtk::accessible::Property::Label(words::BACK)]);
+        back.connect_clicked(move |_| session.back());
+        if let Some(page) = sheet.inside.parent().and_downcast::<gtk::Box>() {
+            page.prepend(&back);
+        }
+        sheet.back = Some(back);
+        sheet
+    }
+
+    /// Une page à lire, pas à remplir : le clavier part de la flèche, et la page du haut.
+    pub fn reads(self) -> View {
+        let back = self.back.map(|back| back.downgrade());
+        let enter = move || {
+            if let Some(back) = back.as_ref().and_then(glib::WeakRef::upgrade) {
+                back.grab_focus();
+            }
+        };
+        View { widget: self.all.upcast(), enter: Rc::new(enter) }
     }
 
     /// Le clavier va au premier champ ou bouton.

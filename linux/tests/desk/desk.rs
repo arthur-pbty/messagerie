@@ -7,8 +7,11 @@ use std::{
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
 };
 
+use messagerie_linux::words;
 use serde_json::{Value, json};
 use tempfile::TempDir;
+
+use crate::support::PASSWORD;
 
 const APP: &str = env!("CARGO_BIN_EXE_messagerie");
 /// Personne n'y répond.
@@ -84,6 +87,73 @@ impl Desk {
 
     pub fn focused(&mut self, text: &str) {
         self.ask("focused", &[text]);
+    }
+
+    /// Écrit à la suite de ce qui est déjà dans ce champ.
+    pub fn write(&mut self, field: &str, text: &str) {
+        self.ask("write", &[field, text]);
+    }
+
+    pub fn tick(&mut self, choice: &str) {
+        self.ask("tick", &[choice]);
+    }
+
+    /// Le nom d'une touche, comme `Return` ou `Escape`.
+    pub fn press(&mut self, key: &str) {
+        self.ask("press", &["-k", key]);
+    }
+
+    pub fn type_in(&mut self, text: &str) {
+        self.ask("press", &[text]);
+    }
+
+    pub fn select_all(&mut self) {
+        self.ask("press", &["-M", "ctrl", "a", "-m", "ctrl"]);
+    }
+
+    pub fn gone(&mut self, text: &str) {
+        self.ask("gone", &[text]);
+    }
+
+    pub fn is_able(&mut self, button: &str) -> bool {
+        self.ask("able", &[button]) == true
+    }
+
+    pub fn texts(&mut self) -> Vec<String> {
+        serde_json::from_value(self.ask("texts", &[""; 0])).unwrap()
+    }
+
+    pub fn copied(&mut self) -> String {
+        self.ask("copied", &[""; 0]).as_str().unwrap().to_owned()
+    }
+
+    /// Ferme la fenêtre, et attend que l'app ait fini.
+    pub fn close(&mut self) {
+        assert_eq!(self.ask("close", &[""; 0]), 0);
+    }
+
+    pub fn kill(&mut self) {
+        self.ask("kill", &[""; 0]);
+    }
+
+    pub fn open(&mut self) {
+        let command = self.command();
+        self.ask("launch", &command);
+    }
+
+    /// Crée un compte et note son code. Rend son ID.
+    pub fn sign_up(&mut self, name: &str) -> String {
+        self.click(words::WELCOME_SIGN_UP);
+        self.write(words::SIGN_UP_NAME, name);
+        self.write(words::PASSWORD, PASSWORD);
+        self.press("Return");
+        self.see(words::SAVE_CODE_TITLE);
+        let texts = self.texts();
+        let id = texts.iter().find(|one| one.len() == 9 && one.as_bytes()[4] == b'-').unwrap();
+        self.tick(words::SAVE_CODE_CONFIRM);
+        self.click(words::NEXT);
+        self.see(words::CONVERSATIONS);
+        id.clone()
     }
 
     /// Lance l'app une deuxième fois. Rend la main quand ce programme-là s'arrête.

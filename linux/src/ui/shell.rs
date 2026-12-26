@@ -10,6 +10,7 @@ use adw::prelude::*;
 use gtk::glib;
 
 use super::{
+    account,
     envelope::Envelope,
     parts::{self, Banner, Shared, View, button, column, text},
     screens,
@@ -280,6 +281,14 @@ impl Inside {
             Page::Stage(Stage::Opening | Stage::Ready) => screens::opening(),
             Page::Stage(Stage::Failed(trouble)) => screens::unavailable(session, *trouble),
             Page::Screen(Screen::Welcome) => screens::welcome(session),
+            Page::Code(code) => account::save_code(session, code),
+            Page::Screen(Screen::SignUp) => account::sign_up(session),
+            Page::Screen(Screen::Login) => account::login(session),
+            Page::Screen(Screen::Recover) => account::recover(session),
+            Page::Screen(Screen::Account) => account::account(session)?,
+            Page::Screen(Screen::RenewCode) => account::renew_code(session),
+            Page::Screen(Screen::DeleteAccount) => account::delete_account(session),
+            Page::Screen(Screen::Conversations) => screens::conversations(session),
             _ => return None,
         })
     }

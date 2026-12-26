@@ -56,6 +56,28 @@ button.small:focus-visible, button.link:focus-visible {
   outline-offset: 2px;
 }
 
+button.small-danger { color: var(--red); background: none; border: 1.5px solid currentColor; border-radius: 4px; padding: 5px 13px; font-weight: 600; min-height: 0; }
+button.bare { background: none; color: var(--action); border: none; box-shadow: none; border-radius: 4px; padding: 0 13px; font-weight: 400; }
+button.arrow { padding: 0; min-width: 44px; min-height: 44px; margin-left: -10px; }
+button.small-danger:hover, button.bare:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+button.small-danger:active, button.bare:active { background: color-mix(in srgb, currentColor 24%, transparent); }
+button.small-danger:focus-visible, button.bare:focus-visible { outline: 3px solid var(--action); outline-offset: 0; }
+
+.field { border: 2px solid var(--line); border-radius: 4px; }
+.field entry { background: none; color: var(--ink); padding: 9px 12px; min-height: 26px; outline: none; border: none; box-shadow: none; }
+.field:focus-within { border-color: var(--action); box-shadow: 0 0 0 1px var(--action); }
+.field.fixed { background: var(--gum); border-color: transparent; box-shadow: none; }
+.field.wrong { border-color: var(--red); }
+.field.wrong:focus-within { box-shadow: 0 0 0 1px var(--red); }
+
+label.marked { background: var(--marker); color: var(--on-marker); padding: 2px 7px; font-size: 19.5pt; line-height: 25.5pt; font-weight: 600; }
+
+checkbutton { color: var(--ink); }
+checkbutton check { color: var(--on-action); border: 2px solid var(--line); background: none; box-shadow: none; }
+checkbutton check:checked { background: var(--action); border-color: var(--action); }
+checkbutton > label, checkbutton > check { margin-right: 6px; }
+checkbutton:focus-visible { outline: 3px solid var(--action); outline-offset: 2px; border-radius: 4px; }
+
 .side { border-right: 1px solid var(--line); }
 
 dialog sheet, .question { background: var(--paper); color: var(--ink); }
