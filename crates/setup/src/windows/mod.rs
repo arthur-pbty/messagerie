@@ -153,7 +153,7 @@ fn install(place: &Place, own: &Path, agreed: bool) {
         "Installation de Messagerie…"
     };
     loop {
-        let done = dialog::progress(title, |progress| put(place, own, &mut pack, progress));
+        let done = dialog::progress(title, |progress| put(place, own, &mut pack, agreed, progress));
         match done {
             Ok(()) => break,
             Err(Trouble::Stopped) => return,
@@ -215,7 +215,13 @@ fn wanted(pack: &Pack, there: Option<u32>) -> bool {
     Ask { title, text: &text, yes, no: "Annuler", check: None }.ask().0
 }
 
-fn put(place: &Place, own: &Path, pack: &mut Pack, progress: &Progress) -> Result<(), Trouble> {
+fn put(
+    place: &Place,
+    own: &Path,
+    pack: &mut Pack,
+    agreed: bool,
+    progress: &Progress,
+) -> Result<(), Trouble> {
     pack.check()?;
     recover(&place.app, &place.old)?;
     clear(&place.new)?;
@@ -237,12 +243,26 @@ fn put(place: &Place, own: &Path, pack: &mut Pack, progress: &Progress) -> Resul
     }
     unfolded?;
     system::register(&place.app, &place.app.join(APP), &place.app.join(REMOVER), pack)?;
-    system::shortcut(&place.shortcut, &place.app.join(APP))?;
+    // Une mise à jour ne remet pas un raccourci que la personne a enlevé.
+    if !agreed {
+        system::shortcut(&place.shortcut, &place.app.join(APP))?;
+    }
     Ok(())
 }
 
 fn clear(dir: &Path) -> io::Result<()> {
     if dir.exists() { fs::remove_dir_all(dir) } else { Ok(()) }
+}
+
+/// Un fichier reste parfois tenu un instant après la fermeture d'un programme.
+fn clear_soon(dir: &Path) -> io::Result<()> {
+    let start = Instant::now();
+    loop {
+        match clear(dir) {
+            Err(_) if start.elapsed() < LONGEST_SWAP => sleep(Duration::from_millis(200)),
+            done => return done,
+        }
+    }
 }
 
 /// Demande à l'app de se fermer, et attend qu'elle ait fini ce qu'elle envoyait.
@@ -307,18 +327,18 @@ fn remove(place: &Place, own: &Path) {
 fn take_away(place: &Place, erase: bool) -> Result<(), Trouble> {
     close(place)?;
     // Ses notifications, et son ouverture avec Windows.
-    let _ = Command::new(place.app.join(APP)).arg("--oublier").status();
-    let start = Instant::now();
-    while let Err(error) = clear(&place.app) {
-        if start.elapsed() > LONGEST_SWAP {
-            return Err(error.into());
+    if let Ok(mut app) = Command::new(place.app.join(APP)).arg("--oublier").spawn() {
+        let start = Instant::now();
+        while start.elapsed() < LONGEST_SWAP && matches!(app.try_wait(), Ok(None)) {
+            sleep(Duration::from_millis(50));
         }
-        sleep(Duration::from_millis(200));
+        let _ = app.kill();
     }
+    clear_soon(&place.app)?;
     let _ = clear(&place.old);
     let _ = fs::remove_file(&place.shortcut);
     if erase {
-        clear(&place.data)?;
+        clear_soon(&place.data)?;
     }
     // En dernier : tant qu'il reste quelque chose, on peut recommencer.
     system::unregister();

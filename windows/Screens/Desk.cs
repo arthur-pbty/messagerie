@@ -428,7 +428,15 @@ internal sealed class Desk : IDisposable
     /// <summary>Ouvre le menu de ce message, d'un clic droit.</summary>
     public void Menu(string text)
     {
-        var at = Until($"« {text} » dans la discussion", () => Message(text) is { IsOffscreen: false } found ? found : null).BoundingRectangle;
+        // La liste glisse quand un message arrive : cliquer trop tôt ouvrirait le menu d'un autre.
+        System.Drawing.Rectangle at = default;
+        Until($"« {text} » posé dans la discussion", () =>
+        {
+            var before = at;
+            at = Message(text) is { IsOffscreen: false } found ? found.BoundingRectangle : default;
+            Thread.Sleep(150);
+            return at != default && at == before ? this : null;
+        });
         Mouse.RightClick(new(at.Left + at.Width / 2, at.Top + at.Height / 2));
         See(Words.Delete);
     }

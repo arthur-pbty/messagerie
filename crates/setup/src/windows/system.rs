@@ -7,6 +7,8 @@ use std::{
     os::windows::ffi::OsStringExt,
     path::{Path, PathBuf},
     process,
+    thread::sleep,
+    time::Duration,
 };
 
 use messagerie_setup::Pack;
@@ -71,8 +73,19 @@ pub fn local() -> io::Result<PathBuf> {
     folder(&FOLDERID_LocalAppData)
 }
 
-/// Tant que ce qui est rendu existe, un autre installateur n'obtient rien.
+/// Tant que ce qui est rendu existe, un autre installateur n'obtient rien. Attend un peu : celui
+/// qui a lancé celui-ci finit de se fermer.
 pub fn alone(name: &str) -> Option<Owned> {
+    for _ in 0..30 {
+        if let Some(alone) = try_alone(name) {
+            return Some(alone);
+        }
+        sleep(Duration::from_millis(100));
+    }
+    None
+}
+
+fn try_alone(name: &str) -> Option<Owned> {
     // SAFETY : `GetLastError` suit l'appel dont il parle.
     unsafe {
         let one = CreateMutexW(None, true, &HSTRING::from(name)).ok()?;

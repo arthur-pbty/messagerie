@@ -19,7 +19,7 @@ internal sealed class Dialogs : IDisposable
 
     public AutomationElement See(string text) => Until($"« {text} »", () => Find(text));
 
-    public bool IsShown => Window != null;
+    public void Gone() => Until("sa fermeture", () => Window == null ? this : null);
 
     public void Click(string button) => Until($"le bouton {button}", () => Window
         ?.FindFirstDescendant(one => one.ByName(button).And(one.ByControlType(ControlType.Button)))).AsButton().Invoke();
