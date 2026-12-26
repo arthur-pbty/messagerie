@@ -7,7 +7,7 @@ namespace Messagerie.Tests;
 /// <summary>Deux amis, chacun devant son ordinateur. Un serveur accepte peu de comptes de la même adresse.</summary>
 public sealed class Pair : IAsyncLifetime
 {
-    private static readonly string Server = Environment.GetEnvironmentVariable("MESSAGERIE_SERVER_FOR_CALLS") ?? Computer.Server;
+    internal static readonly string Server = Environment.GetEnvironmentVariable("MESSAGERIE_SERVER_FOR_CALLS") ?? Computer.Server;
 
     internal Computer Lea { get; } = new(Server);
 

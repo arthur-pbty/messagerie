@@ -213,6 +213,18 @@ public static class Words
 
     public static string Vanishing(string duration) => $"Messages effacés {duration} après lecture";
 
+    public static string Notify => "Notifications";
+    public static string NotifyOffer => "Être prévenu quand un ami t'écrit ou t'appelle, même si la fenêtre est fermée\u00A0?";
+    public static string NotifyHint => "Même si la fenêtre est fermée\u00A0: l'app s'ouvre avec Windows et reste à côté de l'heure. Une notification dit qui t'écrit, jamais quoi.";
+    public static string NotifyOn => "Cet ordinateur te prévient des messages et des appels, même si la fenêtre est fermée. L'app reste alors à côté de l'heure\u00A0: un clic droit sur son icône permet de la quitter.";
+    public static string NotifyBlocked => "Windows bloque les notifications de l'app. Pour en recevoir, autorise-les dans ses réglages.";
+    public static string NotifyTurnOn => "Me prévenir sur cet ordinateur";
+    public static string NotifyLater => "Plus tard";
+    public static string NotifyTurnOff => "Ne plus me prévenir";
+    public static string NotifySettings => "Ouvrir les réglages";
+    public static string Open => "Ouvrir";
+    public static string Quit => "Quitter";
+
     public static string Privacy => "Confidentialité";
     public static string Presence => "Montrer quand je lis et quand j'écris";
     public static string PresenceHint => "Si tu le désactives, tu ne verras plus non plus quand tes amis lisent et écrivent.";
