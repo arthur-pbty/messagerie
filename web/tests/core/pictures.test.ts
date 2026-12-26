@@ -171,5 +171,9 @@ test('a video keeps its content and shows its first image', async () => {
     details: { kind: 'video', width: 320, height: 240 },
   });
   expect(prepared.blob.size).toBe(film.size);
-  expect(await colorAt(new Blob([preview(prepared)]), 12, 9)).toSatisfy(isRed);
+  // Un aperçu sur cent était blanc.
+  for (let time = 0; time < 100; time++) {
+    const again = await client.prepare(film);
+    expect(await colorAt(new Blob([preview(again)]), 12, 9)).toSatisfy(isRed);
+  }
 });

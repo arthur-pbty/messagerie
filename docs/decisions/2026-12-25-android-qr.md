@@ -72,8 +72,10 @@ messages peut être demandée deux fois quand un message arrive.*
 
 ## Pas expliqué
 
-Sur une trentaine de séries d'essais du noyau côté site, `pictures.test.ts` a échoué trois
-fois, toujours juste après une reconstruction : deux fois l'onglet ne s'est pas ouvert en 30
-secondes, une fois l'aperçu d'une vidéo était blanc. Impossible à reproduire ensuite, avec
-des repères ou sans. *Coût si c'est l'app et non l'essai : une page à recharger, ou une vidéo
-sans aperçu.*
+Sur une trentaine de séries d'essais du noyau côté site, `pictures.test.ts` a échoué deux
+fois parce que l'onglet ne s'était pas ouvert en 30 secondes, toujours juste après une
+reconstruction. Impossible à reproduire ensuite. *Coût si c'est l'app et non l'essai : une
+page à recharger.*
+
+L'aperçu blanc d'une vidéo, noté ici d'abord, était un vrai défaut du site : une vidéo sur
+cent. Corrigé dans le morceau 12.

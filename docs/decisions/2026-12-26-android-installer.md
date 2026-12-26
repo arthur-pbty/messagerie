@@ -39,6 +39,11 @@ une erreur.
   d'installer des apps. *Coût : la personne doit ouvrir le fichier.*
 - Le bandeau attend que le code de secours soit noté. *Coût : rien.*
 
+## Trouvé en chemin
+
+- Sur le site, une vidéo sur cent partait avec un aperçu tout blanc : le navigateur se dit
+  prêt un peu avant d'avoir l'image. Il attend maintenant l'image elle-même.
+
 ## Limites connues
 
 - Une app ne peut pas vérifier que la mise à jour vient bien de nous, mais Android si : il

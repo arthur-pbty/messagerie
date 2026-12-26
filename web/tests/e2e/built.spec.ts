@@ -103,7 +103,8 @@ async function evening(page: Page, otherPage: Page, thirdPage: Page): Promise<st
   await expect(messages(thirdPage).last()).toContainText('ordonnance.pdf');
 
   await button(thirdPage, 'Message vocal').click();
-  await expect(thirdPage.getByRole('timer')).toHaveText('0:01');
+  // Plus court, il pourrait finir entre deux regards.
+  await expect(thirdPage.getByRole('timer')).toHaveText('0:02');
   await button(thirdPage, 'Envoyer').click();
   await messages(page).getByRole('button', { name: 'Écouter' }).click();
   await expect(messages(page).getByRole('button', { name: 'Pause' })).toBeVisible();

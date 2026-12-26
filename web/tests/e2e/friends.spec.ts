@@ -147,7 +147,9 @@ test('reloading during sign-up keeps the invitation', async ({ page, otherPage }
   await otherPage.reload();
   // Le compte est créé, mais le réseau coupe juste avant l'ajout.
   await otherPage.route('**/accept', (route) => route.abort());
+  const cut = otherPage.waitForEvent('requestfailed', (request) => request.url().endsWith('/accept'));
   await fillSignUp(otherPage, 'Zoé');
+  await cut;
   await otherPage.unroute('**/accept');
   await otherPage.reload();
   await confirmCode(otherPage);

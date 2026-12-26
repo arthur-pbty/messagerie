@@ -10,6 +10,7 @@ const PREVIEW_SIDE = 24;
 const PREVIEW_QUALITY = 0.6;
 /** Certains téléphones ne montrent rien d'une vidéo avant qu'on la lance. */
 const LONGEST_FILM_MILLISECONDS = 5_000;
+const LONGEST_IMAGE_MILLISECONDS = 1_000;
 
 type Source = ImageBitmap | HTMLVideoElement;
 type Size = { width: number; height: number };
@@ -55,6 +56,7 @@ export async function film(file: File): Promise<Prepared | null> {
   video.muted = true;
   video.playsInline = true;
   video.preload = 'auto';
+  const visible = firstImage(video);
   video.src = URL.createObjectURL(file);
   try {
     await new Promise<void>((resolve, reject) => {
@@ -64,6 +66,7 @@ export async function film(file: File): Promise<Prepared | null> {
     });
     const size = { width: video.videoWidth, height: video.videoHeight };
     if (!size.width || !size.height) return null;
+    await visible;
     const details: Details = { kind: 'video', ...size, preview: await previewOf(video, size) };
     return { blob: file, name: file.name, details };
   } catch {
@@ -73,6 +76,17 @@ export async function film(file: File): Promise<Prepared | null> {
     video.removeAttribute('src');
     video.load();
   }
+}
+
+/**
+ * `loadeddata` arrive parfois juste avant l'image : l'aperçu serait blanc. À demander avant de
+ * charger la vidéo. Dans un onglet caché, l'image peut ne jamais être annoncée.
+ */
+function firstImage(video: HTMLVideoElement): Promise<void> {
+  return new Promise((resolve) => {
+    video.requestVideoFrameCallback?.(() => resolve());
+    video.addEventListener('loadeddata', () => setTimeout(resolve, LONGEST_IMAGE_MILLISECONDS));
+  });
 }
 
 /** L'image d'un aperçu, à mettre dans `src`. Vide si elle est piégée ou abîmée. */
