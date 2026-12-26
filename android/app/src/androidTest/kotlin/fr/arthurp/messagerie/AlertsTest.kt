@@ -110,6 +110,8 @@ class AlertsTest {
         tom.does { setTimer(it, 3_600u) }
         tom.send("Secret")
         phone.away("la notification") { "Secret" in texts() }
+        // La durée réglée par l'ami s'y ajoute un peu après, sans bruit.
+        Thread.sleep(3_000)
         val first = shown(Notification.CATEGORY_MESSAGE)!!
         assertEquals(0, first.notification.timeoutAfter)
         phone.reborn {}
@@ -165,35 +167,30 @@ class AlertsTest {
         val model = phone.session.conversations.single()
         val zero = model.last!!
         phone.onMain { phone.session.close() }
-        phone.onMain {
-            val notices = Notices(app)
-            fun says(unread: Int, last: Message?, vararg arrived: Message) {
-                val one = model.copy(id = "essai", unread = unread.toUInt(), last = last)
-                notices.heard(
-                    News(null, false, listOf(one), arrived.map { Told("essai", it) }, emptyList(), emptyList(), emptyList(), emptyList(), true),
-                    telling = true,
-                )
+        lateinit var notices: Notices
+        phone.onMain { notices = Notices(app) }
+        fun says(unread: Int, last: Message?, arrived: Message?, vararg shown: String) {
+            val one = model.copy(id = "essai", unread = unread.toUInt(), last = last)
+            val told = listOfNotNull(arrived).map { Told("essai", it) }
+            phone.onMain {
+                notices.heard(News(null, false, listOf(one), told, emptyList(), emptyList(), emptyList(), emptyList(), true), telling = true)
             }
-            val (un, deux, trois) = listOf("Un", "Deux", "Trois").mapIndexed { rank, text ->
-                zero.copy(id = text, seq = 10L + rank, text = text)
-            }
-            says(0, null)
-            assertEquals(emptyList<String>(), texts())
-            says(0, un, un)
-            assertEquals(emptyList<String>(), texts())
-            says(1, un)
-            assertEquals(listOf("Un"), texts())
-            says(1, deux, deux)
-            assertEquals(listOf("Deux"), texts())
-            says(2, deux)
-            assertEquals(listOf("Un", "Deux"), texts())
-            assertEquals(2, notices.rung)
-            // Les deux premiers viennent d'être lus sur un autre appareil.
-            says(1, trois, trois)
-            assertEquals(listOf("Trois"), texts())
-            says(0, trois)
-            assertEquals(emptyList<String>(), texts())
+            // Android ne la montre pas tout de suite, et n'en accepte que cinq par seconde.
+            Thread.sleep(500)
+            assertEquals(shown.toList(), texts())
         }
+        val (un, deux, trois) = listOf("Un", "Deux", "Trois").mapIndexed { rank, text ->
+            zero.copy(id = text, seq = 10L + rank, text = text)
+        }
+        says(0, null, null)
+        says(0, un, un)
+        says(1, un, null, "Un")
+        says(1, deux, deux, "Deux")
+        says(2, deux, null, "Un", "Deux")
+        assertEquals(2, notices.rung)
+        // Les deux premiers viennent d'être lus sur un autre appareil.
+        says(1, trois, trois, "Trois")
+        says(0, trois, null)
     }
 
     @Test
