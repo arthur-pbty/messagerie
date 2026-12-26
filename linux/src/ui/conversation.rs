@@ -18,8 +18,9 @@ use crate::{
     discussion::Discussion,
     live::Live,
     rows::{self, Balloon},
-    session::{Screen, Writing},
+    session::Screen,
     words,
+    writing::Writing,
 };
 
 const WIDEST: i32 = 776;
@@ -304,7 +305,12 @@ impl Page {
 
     fn show(self: &Rc<Self>) {
         let Some(now) = self.now() else { return };
-        let balloons = rows::balloons(&self.discussion.messages.get(), &now, dates::now());
+        let balloons = rows::balloons(
+            &self.discussion.messages.get(),
+            &now,
+            dates::now(),
+            &rows::Around::default(),
+        );
         let empty = balloons.is_empty();
         let newest = balloons.last().cloned();
         let is_new = self.settle(balloons);
@@ -730,7 +736,9 @@ impl Composer {
             let draft = Draft { text: text.clone(), file: None, reply_to: None, at: None };
             let id = composer.id.clone();
             let sent = session.ask(async |engine| engine.send(id, draft).await);
-            if let Err(Failure::Refused { code }) = composer.discussion.send(&text, sent).await {
+            if let Err(Failure::Refused { code }) =
+                composer.discussion.send(&text, None, sent).await
+            {
                 composer.writing.give_back(&text);
                 say(&composer.trouble, &sentence(&code));
             }

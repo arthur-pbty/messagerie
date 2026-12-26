@@ -49,7 +49,7 @@ fn month(at: &DateTime) -> (&'static str, &'static str) {
     MONTHS[at.month() as usize - 1]
 }
 
-fn capitalized(text: &str) -> String {
+pub fn capitalized(text: &str) -> String {
     let mut letters = text.chars();
     letters.next().into_iter().flat_map(char::to_uppercase).chain(letters).collect()
 }
@@ -89,6 +89,23 @@ pub fn short(at: i64, now: i64) -> String {
         _ if year == today.year() => format!("{date} {}", month(&then).1),
         _ => format!("{date:02}/{:02}/{year}", then.month()),
     }
+}
+
+/// « demain à 8:00 », « le lundi 28 décembre à 8:00 »
+pub fn moment(at: i64, now: i64) -> String {
+    let (then, today) = (here(at), here(now));
+    let day = match midnights(&then) - midnights(&today) {
+        -1 => words::YESTERDAY.to_owned(),
+        0 => "aujourd'hui".to_owned(),
+        1 => "demain".to_owned(),
+        _ => {
+            let (date, year) = (then.day_of_month(), then.year());
+            let year = if year == today.year() { String::new() } else { format!(" {year}") };
+            format!("le {} {date} {}{year}", weekday(&then), month(&then).0)
+        }
+    };
+    // L'heure ne va jamais seule à la ligne.
+    format!("{day} à\u{A0}{}:{:02}", then.hour(), then.minute())
 }
 
 /// « 45 s », « 12 min », « 1 h 05 »

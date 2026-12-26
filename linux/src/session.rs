@@ -12,16 +12,18 @@ use std::{
 use async_channel::Sender;
 use gtk::glib;
 use messagerie_app::{
-    Account, CallAct, CallNow, Conversation, Engine, Failure, Invited, Listener, News, Opened,
-    Outgoing, Page, Posted,
+    Account, CallAct, CallNow, Content, Contents, Conversation, Engine, Failure, File, Invited,
+    Listener, Message, News, Opened, Outgoing, Page, Posted,
 };
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{Mutex, RwLock, Semaphore};
 
 use crate::{
     discussion::{Answer, Discussion, Pages},
     live::Live,
+    shelved::Shelved,
     vault::{Refusal, Vault},
     words,
+    writing::Writing,
 };
 
 /// Le temps qu'on montre « Écrit… » sans nouveau signe de l'ami.
@@ -93,19 +95,21 @@ pub enum Received {
     },
 }
 
-/// Un message commencé.
-#[derive(Default)]
-pub struct Writing {
-    pub text: Live<String>,
+/// Une discussion ouverte, à prévenir de ce qui arrive.
+pub trait Ear {
+    fn heard(&self, news: &News);
+
+    /// Un fichier est parti.
+    fn posted(&self, posted: &Posted);
 }
 
-impl Writing {
-    /// Un message qui n'est pas parti rend son texte, devant la suite.
-    pub fn give_back(&self, written: &str) {
-        let since = self.text.get();
-        let whole =
-            if since.is_empty() { written.to_owned() } else { format!("{written}\n{since}") };
-        self.text.set(whole);
+impl Ear for Discussion {
+    fn heard(&self, news: &News) {
+        self.heard(news);
+    }
+
+    fn posted(&self, posted: &Posted) {
+        self.posted(posted);
     }
 }
 
@@ -141,8 +145,16 @@ pub struct Session {
     drafting: Mutex<()>,
     /// Tenu par ce que la fermeture ne doit pas couper.
     saving: Arc<RwLock<()>>,
-    /// Les discussions ouvertes, à prévenir de ce qui arrive.
-    ears: RefCell<Vec<Weak<Discussion>>>,
+    /// Une grande photo prend beaucoup de mémoire, le temps de l'alléger.
+    pub(crate) preparing: Semaphore,
+    /// Ce qui attend l'envoi d'un fichier, dans toutes les discussions.
+    pub sending: Live<Rc<Vec<Outgoing>>>,
+    /// De 0 à 1, par fichier en route.
+    progress: RefCell<HashMap<String, f32>>,
+    /// Les fichiers des discussions ouvertes, par message. Avant d'être envoyé, un message
+    /// en a un autre.
+    shelves: RefCell<HashMap<(String, bool), Rc<Shelved>>>,
+    ears: RefCell<Vec<Weak<dyn Ear>>>,
     /// Le dernier signe de chaque ami, pour ne pas effacer le suivant.
     signs: RefCell<HashMap<String, usize>>,
     told: RefCell<HashMap<String, Instant>>,
@@ -156,17 +168,27 @@ pub struct Session {
 }
 
 /// Répond tout de suite au moteur. L'écran, lui, écoute dans l'ordre.
-struct Listening(Sender<News>);
+struct Listening(Sender<Heard>);
+
+enum Heard {
+    News(News),
+    Leaving(Vec<Outgoing>, Option<Posted>),
+    Progress(String, f32),
+}
 
 impl Listener for Listening {
     fn news(&self, news: News) {
         // Fermée, l'app n'écoute plus.
-        let _ = self.0.try_send(news);
+        let _ = self.0.try_send(Heard::News(news));
     }
 
-    fn leaving(&self, _: Vec<Outgoing>, _: Option<Posted>) {}
+    fn leaving(&self, leaving: Vec<Outgoing>, posted: Option<Posted>) {
+        let _ = self.0.try_send(Heard::Leaving(leaving, posted));
+    }
 
-    fn progress(&self, _: String, _: f32) {}
+    fn progress(&self, file: String, done: f32) {
+        let _ = self.0.try_send(Heard::Progress(file, done));
+    }
 
     fn call(&self, _: Option<CallNow>) {}
 
@@ -196,6 +218,10 @@ impl Session {
             planned: Cell::default(),
             drafting: Mutex::default(),
             saving: Arc::default(),
+            preparing: Semaphore::new(2),
+            sending: Live::default(),
+            progress: RefCell::default(),
+            shelves: RefCell::default(),
             ears: RefCell::default(),
             signs: RefCell::default(),
             told: RefCell::default(),
@@ -262,12 +288,16 @@ impl Session {
     }
 
     /// Entend le moteur jusqu'à ce qu'il se ferme.
-    fn listen(self: &Rc<Self>, news: async_channel::Receiver<News>) {
+    fn listen(self: &Rc<Self>, news: async_channel::Receiver<Heard>) {
         let session = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             while let Ok(news) = news.recv().await {
                 let Some(session) = session.upgrade() else { break };
-                session.heard(&news);
+                match news {
+                    Heard::News(news) => session.heard(&news),
+                    Heard::Leaving(leaving, posted) => session.left(leaving, posted.as_ref()),
+                    Heard::Progress(file, done) => session.advanced(&file, done),
+                }
             }
         });
     }
@@ -311,10 +341,71 @@ impl Session {
     pub fn discuss(self: &Rc<Self>, id: &str) -> Rc<Discussion> {
         let pages = Kept { session: Rc::downgrade(self), id: id.to_owned() };
         let discussion = Discussion::new(id, pages);
+        self.listens(&discussion);
+        discussion
+    }
+
+    /// Prévient `ear` de ce qui arrive, tant qu'il existe.
+    pub fn listens<E: Ear + 'static>(&self, ear: &Rc<E>) {
+        let ear: Weak<E> = Rc::downgrade(ear);
         let mut ears = self.ears.borrow_mut();
         ears.retain(|one| one.strong_count() > 0);
-        ears.push(Rc::downgrade(&discussion));
-        discussion
+        ears.push(ear);
+    }
+
+    fn ears(&self) -> Vec<Rc<dyn Ear>> {
+        self.ears.borrow().iter().filter_map(Weak::upgrade).collect()
+    }
+
+    fn left(&self, leaving: Vec<Outgoing>, posted: Option<&Posted>) {
+        // D'abord : le message qui prend la place d'un envoi ne doit ni se voir deux fois, ni
+        // disparaître un instant.
+        let is_new = self.sending.replace(Rc::new(leaving));
+        if let Some(posted) = posted {
+            self.ears().iter().for_each(|one| one.posted(posted));
+        }
+        if is_new {
+            self.sending.tell();
+        }
+    }
+
+    fn advanced(&self, file: &str, done: f32) {
+        if done < 1. {
+            self.progress.borrow_mut().insert(file.to_owned(), done);
+        } else {
+            self.progress.borrow_mut().remove(file);
+        }
+        for one in self.shelves(|one| one.file.id == file) {
+            one.done.set(done);
+        }
+    }
+
+    /// Où en est l'envoi ou la réception de ce fichier, de 0 à 1.
+    pub fn progress_of(&self, file: &str) -> f32 {
+        self.progress.borrow().get(file).copied().unwrap_or_default()
+    }
+
+    fn shelves(&self, which: impl Fn(&Shelved) -> bool) -> Vec<Rc<Shelved>> {
+        self.shelves.borrow().values().filter(|one| which(one)).cloned().collect()
+    }
+
+    /// Le fichier de ce message, le même pour tous les écrans. `None` : il n'en a pas.
+    pub fn shelf(self: &Rc<Self>, conversation: &str, message: &Message) -> Option<Rc<Shelved>> {
+        let Content::File { file } = &message.content else { return None };
+        let mut shelves = self.shelves.borrow_mut();
+        let key = (message.id.clone(), message.seq.is_some());
+        let new = || Shelved::new(self, conversation, message, file.clone());
+        Some(shelves.entry(key).or_insert_with(new).clone())
+    }
+
+    /// Cette discussion se ferme.
+    pub fn unshelve(&self, conversation: &str) {
+        self.shelves.borrow_mut().retain(|_, one| one.conversation != conversation);
+    }
+
+    /// De quoi lire un fichier de cet ordinateur. `None` : il n'est pas ici.
+    pub fn contents(&self, file: &File) -> Option<Arc<Contents>> {
+        self.engine.borrow().as_ref()?.contents(file.clone())
     }
 
     fn heard(self: &Rc<Self>, news: &News) {
@@ -326,7 +417,14 @@ impl Session {
         self.known.set(news.known);
         let before = self.conversations.get();
         self.conversations.set(Rc::new(news.conversations.clone()));
+        let is_back = !self.online.get() && news.online;
         self.online.set(news.online);
+        if is_back {
+            // Une photo qui n'a pas pu arriver faute de réseau revient avec lui.
+            for one in self.shelves(|one| one.is_light() && one.failure.get().is_some()) {
+                glib::spawn_future_local(async move { one.load().await });
+            }
+        }
         for id in &news.typing {
             self.show_typing(id);
         }
@@ -348,8 +446,7 @@ impl Session {
                 _ => {}
             }
         }
-        let ears: Vec<_> = self.ears.borrow().iter().filter_map(Weak::upgrade).collect();
-        ears.iter().for_each(|one| one.heard(news));
+        self.ears().iter().for_each(|one| one.heard(news));
         if is_ready {
             self.forget_gone();
         }
@@ -363,7 +460,11 @@ impl Session {
         let all = self.conversations.get();
         let is_here = |id: &str| all.iter().any(|one| one.id == id);
         self.remove_screens(|screen| screen.conversation().is_some_and(|id| !is_here(id)));
-        self.drafts.borrow_mut().retain(|id, _| is_here(id));
+        let gone: Vec<_> = self.drafts.borrow_mut().extract_if(|id, _| !is_here(id)).collect();
+        // Leurs fichiers ne partiront pas.
+        for (_, writing) in gone {
+            writing.chosen.get().iter().for_each(|one| one.forget());
+        }
     }
 
     fn remove_screens(&self, which: impl Fn(&Screen) -> bool) {
@@ -443,7 +544,7 @@ impl Session {
     }
 
     fn started(self: &Rc<Self>, id: &str, text: String) -> Rc<Writing> {
-        let writing = Rc::new(Writing { text: Live::new(text) });
+        let writing = Rc::new(Writing { text: Live::new(text), ..Writing::default() });
         let of = id.to_owned();
         writing.text.watch(self, move |session, _| {
             session.unsaved.borrow_mut().insert(of.clone());
@@ -483,6 +584,12 @@ impl Session {
             work(session).await;
             drop(held);
         });
+    }
+
+    /// La fermeture de l'app attendra la fin de ce travail, une fois commencé.
+    pub async fn unbroken<T>(&self, work: impl Future<Output = T>) -> T {
+        let _held = self.saving.try_read();
+        work.await
     }
 
     /// Demande quelque chose au moteur.
@@ -671,10 +778,10 @@ struct Kept {
 }
 
 impl Kept {
-    fn page(
+    fn page<T: 'static>(
         &self,
-        work: impl AsyncFnOnce(Arc<Engine>, String) -> Result<Page, Failure> + 'static,
-    ) -> Answer<Page> {
+        work: impl AsyncFnOnce(Arc<Engine>, String) -> Result<T, Failure> + 'static,
+    ) -> Answer<T> {
         let (session, id) = (self.session.upgrade(), self.id.clone());
         Box::pin(async move {
             let closed = || Failure::Refused { code: "server".to_owned() };
@@ -690,5 +797,9 @@ impl Pages for Kept {
 
     fn kept(&self) -> Answer<Page> {
         self.page(async |engine, id| engine.kept(id).await)
+    }
+
+    fn find(&self, messages: Vec<String>) -> Answer<Vec<Message>> {
+        self.page(async move |engine, id| engine.find(id, messages).await)
     }
 }

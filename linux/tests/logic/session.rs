@@ -163,7 +163,7 @@ fn they_write_to_each_other() {
         discussion.load();
         let send =
             lea.session.ask(async |engine| engine.send(id.clone(), draft("Coucou 🙂")).await);
-        discussion.send("Coucou 🙂", send).await.unwrap();
+        discussion.send("Coucou 🙂", None, send).await.unwrap();
         tom.until("le message", |session| {
             let all = session.conversations.get();
             all[0].unread == 1 && all[0].last.as_ref().is_some_and(|last| last.text == "Coucou 🙂")

@@ -2,16 +2,22 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     pin::Pin,
-    rc::Rc,
+    rc::{Rc, Weak},
 };
 
 use gtk::glib;
-use messagerie_app::{Content, Failure, Message, News, Page, Reaction, State, ToldChange, What};
-use tokio::sync::Mutex;
+use messagerie_app::{
+    Content, Failure, Message, News, Page, Posted, Reaction, State, Told, ToldChange, What,
+};
+use tokio::sync::{Mutex, Notify};
 
-use crate::{live::Live, rows::Shown};
+use crate::{
+    live::Live,
+    rows::{Quote, Shown},
+    words,
+};
 
 /// Une relecture reprend tout ce qui était à l'écran, et jusqu'à autant de nouveaux.
 const PAGE_LENGTH: usize = 50;
@@ -25,6 +31,9 @@ pub trait Pages {
 
     /// Ce que l'appareil a gardé, à montrer en attendant `ask`.
     fn kept(&self) -> Answer<Page>;
+
+    /// Ceux de ces messages qui existent encore.
+    fn find(&self, messages: Vec<String>) -> Answer<Vec<Message>>;
 }
 
 #[derive(Clone, Copy, Default)]
@@ -38,6 +47,7 @@ enum Reading {
 
 /// Sur le fil de l'écran.
 pub struct Discussion {
+    me: Weak<Self>,
     id: String,
     pages: Box<dyn Pages>,
     /// Dans l'ordre, ceux qui attendent en dernier.
@@ -53,8 +63,21 @@ pub struct Discussion {
     /// Écrits à l'instant, pas encore enregistrés par le moteur.
     sending: RefCell<Vec<Shown>>,
     written: Cell<usize>,
+    /// Décidés à l'instant, pas encore enregistrés par le moteur.
+    acting: RefCell<Vec<(usize, ToldChange)>>,
+    /// Cités, mais pas à l'écran. `None` : introuvable.
+    quotes: RefCell<HashMap<String, Option<Message>>>,
+    /// Les messages sont les mêmes, mais pas ceux qu'ils citent.
+    requoted: Cell<bool>,
+    /// Déjà demandés.
+    wanted: RefCell<HashSet<String>>,
+    /// Celui auquel la personne est en train de répondre.
+    answered: RefCell<Option<String>>,
     /// Une lecture à la fois : la seconde part de ce que la première a trouvé.
     reading: Mutex<()>,
+    /// Demandées, pas encore finies.
+    ongoing: Cell<usize>,
+    settled: Notify,
     /// La dernière, à refaire si elle a échoué.
     last: Cell<Reading>,
     /// Ce qui est arrivé pendant cette lecture.
@@ -63,7 +86,8 @@ pub struct Discussion {
 
 impl Discussion {
     pub fn new(id: &str, pages: impl Pages + 'static) -> Rc<Self> {
-        Rc::new(Self {
+        Rc::new_cyclic(|me| Self {
+            me: me.clone(),
             id: id.to_owned(),
             pages: Box::new(pages),
             messages: Live::default(),
@@ -74,30 +98,57 @@ impl Discussion {
             keys: RefCell::default(),
             sending: RefCell::default(),
             written: Cell::default(),
+            acting: RefCell::default(),
+            quotes: RefCell::default(),
+            requoted: Cell::default(),
+            wanted: RefCell::default(),
+            answered: RefCell::default(),
             reading: Mutex::default(),
+            ongoing: Cell::default(),
+            settled: Notify::new(),
             last: Cell::default(),
             meanwhile: RefCell::default(),
         })
     }
 
     /// Relit tout ce qui était à l'écran.
-    pub fn load(self: &Rc<Self>) {
+    pub fn load(&self) {
         self.launch(Reading::Again);
     }
 
-    pub fn older(self: &Rc<Self>) {
+    pub fn older(&self) {
         if !self.loading.get() {
             self.launch(Reading::Older);
         }
     }
 
-    pub fn retry(self: &Rc<Self>) {
+    pub fn retry(&self) {
         self.launch(self.last.get());
     }
 
-    fn launch(self: &Rc<Self>, what: Reading) {
-        let discussion = self.clone();
-        glib::spawn_future_local(async move { discussion.read(what).await });
+    fn launch(&self, what: Reading) {
+        let Some(discussion) = self.me.upgrade() else { return };
+        self.ongoing.set(self.ongoing.get() + 1);
+        glib::spawn_future_local(async move {
+            discussion.read(what).await;
+            discussion.ongoing.set(discussion.ongoing.get() - 1);
+            discussion.settled.notify_waiters();
+        });
+    }
+
+    /// Lit les pages d'avant jusqu'à ce message. `false` s'il n'y est pas.
+    pub async fn reach(&self, message: &str) -> bool {
+        while self.ongoing.get() > 0 {
+            self.settled.notified().await;
+        }
+        while !self.known.borrow().iter().any(|one| one.id == message) {
+            let first = self.oldest();
+            self.read(Reading::Older).await;
+            if self.oldest() == first {
+                return false;
+            }
+        }
+        true
     }
 
     async fn read(&self, what: Reading) {
@@ -145,6 +196,7 @@ impl Discussion {
             page = before;
         }
         self.known.take();
+        self.quotes.take();
         Ok(page)
     }
 
@@ -152,7 +204,7 @@ impl Discussion {
         self.messages.get().first().and_then(|one| one.message.seq)
     }
 
-    pub fn heard(self: &Rc<Self>, news: &News) {
+    pub fn heard(&self, news: &News) {
         if self.loading.get() {
             self.meanwhile.borrow_mut().push(news.clone());
         }
@@ -163,13 +215,61 @@ impl Discussion {
         }
     }
 
+    /// Un fichier est parti : son message prend la place de l'envoi.
+    pub fn posted(&self, posted: &Posted) {
+        // Programmé, il n'est pas encore dans la discussion.
+        if posted.conversation != self.id || posted.message.at.is_some() {
+            return;
+        }
+        let Posted { outgoing, message, .. } = posted;
+        self.keys.borrow_mut().insert(message.id.clone(), outgoing.clone());
+        let news = News {
+            account: None,
+            known: true,
+            conversations: Vec::new(),
+            messages: vec![Told { conversation: self.id.clone(), message: message.clone() }],
+            changes: Vec::new(),
+            reload: Vec::new(),
+            missed: Vec::new(),
+            typing: Vec::new(),
+            online: true,
+        };
+        self.heard(&news);
+    }
+
+    /// Montre ce changement tout de suite, et le défait s'il n'a pas pu être enregistré.
+    pub async fn change(
+        &self,
+        message: &str,
+        what: What,
+        save: impl Future<Output = Result<(), Failure>>,
+    ) -> Result<(), Failure> {
+        let (conversation, message) = (self.id.clone(), message.to_owned());
+        let change = ToldChange { conversation, message, from_me: true, what };
+        let mine = self.next();
+        self.acting.borrow_mut().push((mine, change.clone()));
+        self.refresh();
+        let saved = save.await;
+        if saved.is_ok() {
+            self.apply(&change);
+        }
+        self.acting.borrow_mut().retain(|(one, _)| *one != mine);
+        self.refresh();
+        saved
+    }
+
+    fn next(&self) -> usize {
+        self.written.replace(self.written.get() + 1)
+    }
+
     /// Montre le message tout de suite, même si le moteur est occupé.
     pub async fn send(
         &self,
         text: &str,
+        reply_to: Option<String>,
         sent: impl Future<Output = Result<Message, Failure>>,
     ) -> Result<(), Failure> {
-        let key = format!("written-{}", self.written.replace(self.written.get() + 1));
+        let key = format!("written-{}", self.next());
         let message = Message {
             id: key.clone(),
             seq: None,
@@ -179,11 +279,11 @@ impl Discussion {
             content: Content::Text,
             lasts: None,
             edited: false,
-            reply_to: None,
+            reply_to,
             reactions: Vec::new(),
             state: State::Pending,
         };
-        let shown = Shown { message, key: key.clone(), unsaved: true };
+        let shown = Shown { unsaved: true, ..Shown::from(message) };
         self.sending.borrow_mut().push(shown);
         self.refresh();
         let sent = sent.await;
@@ -218,31 +318,99 @@ impl Discussion {
             self.keep(told.message.clone());
         }
         for change in news.changes.iter().filter(|change| change.conversation == self.id) {
-            let mut known = self.known.borrow_mut();
-            if let Some(message) = known.iter_mut().find(|one| one.id == change.message) {
-                apply(message, change);
+            self.apply(change);
+        }
+    }
+
+    fn apply(&self, change: &ToldChange) {
+        self.known.borrow_mut().iter_mut().for_each(|one| apply(one, change));
+        if let Some(Some(quote)) = self.quotes.borrow_mut().get_mut(&change.message) {
+            apply(quote, change);
+            self.requoted.set(true);
+        }
+    }
+
+    /// Le message cité. `None` : pas trouvé, ou pas encore.
+    pub fn quoted(&self, message: &str) -> Option<Message> {
+        let all = self.messages.get();
+        let here = all.iter().map(|one| &one.message).find(|one| one.id == message).cloned();
+        here.or_else(|| self.quotes.borrow().get(message).cloned().flatten())
+    }
+
+    /// Ce qu'on montre du message cité.
+    pub fn quote(&self, message: &str, friend: &str) -> Quote {
+        let id = message.to_owned();
+        if let Some(said) = self.quoted(message) {
+            let author = if said.from_me { words::ME } else { friend };
+            return Quote { id, author: Some(author.to_owned()), said: words::summary(&said) };
+        }
+        let is_lost = self.quotes.borrow().contains_key(message);
+        let said = if is_lost { words::LOST_QUOTE } else { "" };
+        Quote { id, author: None, said: said.to_owned() }
+    }
+
+    /// La personne répond à ce message, ou à aucun.
+    pub fn answers(&self, message: Option<&str>) {
+        self.answered.replace(message.map(str::to_owned));
+        self.find_quoted();
+    }
+
+    fn find_quoted(&self) {
+        let is_known = |id: &String| {
+            self.known.borrow().iter().any(|one| one.id == *id)
+                || self.quotes.borrow().contains_key(id)
+                || self.wanted.borrow().contains(id)
+        };
+        let all = self.messages.get();
+        let answered = self.answered.borrow().clone();
+        let cited = all.iter().filter_map(|one| one.message.reply_to.clone()).chain(answered);
+        let mut missing: Vec<String> = Vec::new();
+        for one in cited {
+            if !is_known(&one) && !missing.contains(&one) {
+                missing.push(one);
             }
         }
+        let Some(discussion) = self.me.upgrade().filter(|_| !missing.is_empty()) else { return };
+        self.wanted.borrow_mut().extend(missing.iter().cloned());
+        glib::spawn_future_local(async move {
+            let found = discussion.pages.find(missing.clone()).await;
+            discussion.wanted.borrow_mut().retain(|one| !missing.contains(one));
+            // Sinon, un nouvel essai viendra avec la prochaine nouveauté.
+            if let Ok(found) = found {
+                for one in missing {
+                    let quote = found.iter().find(|message| message.id == one).cloned();
+                    discussion.quotes.borrow_mut().insert(one, quote);
+                }
+                discussion.messages.tell();
+            }
+        });
     }
 
     fn refresh(&self) {
         let mut settled = self.known.borrow().clone();
         settled.sort_by_key(|message| message.seq.unwrap_or(i64::MAX));
+        for (_, change) in self.acting.borrow().iter() {
+            settled.iter_mut().for_each(|one| apply(one, change));
+        }
         let keys = self.keys.borrow();
         let settled = settled.into_iter().map(|message| match keys.get(&message.id) {
-            Some(key) => Shown { key: key.clone(), message, unsaved: false },
+            Some(key) => Shown { key: key.clone(), ..Shown::from(message) },
             None => Shown::from(message),
         });
         let all = settled.chain(self.sending.borrow().iter().cloned()).collect();
         drop(keys);
-        self.messages.set(Rc::new(all));
+        let is_requoted = self.requoted.take();
+        if self.messages.replace(Rc::new(all)) || is_requoted {
+            self.messages.tell();
+        }
+        self.find_quoted();
     }
 }
 
 /// Ce que fait `Change::apply` dans le noyau, pour les messages déjà à l'écran. On ne modifie
 /// et ne supprime que ce qu'on a écrit.
 fn apply(message: &mut Message, change: &ToldChange) {
-    if message.content == Content::Deleted {
+    if message.id != change.message || message.content == Content::Deleted {
         return;
     }
     match &change.what {

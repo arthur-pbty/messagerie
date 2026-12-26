@@ -1,9 +1,30 @@
 //! Le nom d'un fichier reçu. Il vient de l'ami, ou de quelqu'un qui a pris sa place.
 
+/// En octets. Le disque en accepte 255 : il reste la place d'un numéro.
+const LONGEST: usize = 200;
+
+/// Plus longue, une fin comme « .jpeg » n'en est pas une.
+const LONGEST_ENDING: usize = 20;
+
 /// À l'écran. Un caractère invisible peut retourner le texte et cacher la vraie fin du nom.
 pub fn shown(told: &str) -> String {
     let visible = told.chars().filter(|&one| !is_invisible(one));
     visible.map(|one| if breaks(one) { '_' } else { one }).collect()
+}
+
+/// Sur le disque : jamais un chemin, ni un fichier caché.
+pub fn safe(told: &str) -> String {
+    let shown = shown(told);
+    let name = shown.rsplit(['/', '\\']).next().unwrap_or_default();
+    let mut name = name.trim_start_matches([' ', '.']).trim_end().to_owned();
+    if name.len() > LONGEST {
+        let ending = name.rfind('.').map_or("", |at| &name[at..]);
+        let ending = if ending.len() > LONGEST_ENDING { "" } else { ending }.to_owned();
+        name.truncate(name.floor_char_boundary(LONGEST - ending.len()));
+        name.push_str(&ending);
+        name.truncate(name.trim_end().len());
+    }
+    if name.is_empty() { "fichier".to_owned() } else { name }
 }
 
 fn breaks(one: char) -> bool {

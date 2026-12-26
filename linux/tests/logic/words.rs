@@ -112,6 +112,66 @@ fn nothing_hides_in_a_name() {
 }
 
 #[test]
+fn a_file_keeps_a_harmless_name() {
+    let kept = [
+        ("photo.jpg", "photo.jpg"),
+        ("Facture n°3 (été) : « a? ».pdf", "Facture n°3 (été) : « a? ».pdf"),
+        // Il ne sort pas du dossier choisi.
+        ("../../etc/passwd", "passwd"),
+        ("..\\..\\Démarrage\\x.exe", "x.exe"),
+        ("ligne\r\nautre\0.txt", "ligne__autre_.txt"),
+        // Il ne se cache pas non plus.
+        (".bashrc", "bashrc"),
+        ("...", "fichier"),
+        (" .x", "x"),
+        ("\u{200B}.x", "x"),
+        // Sa vraie fin reste visible.
+        ("facture.pdf.desktop", "facture.pdf.desktop"),
+        ("facture\u{202E}fdp.exe", "facturefdp.exe"),
+        ("  x.txt ", "x.txt"),
+        ("", "fichier"),
+        ("..", "fichier"),
+        ("///", "fichier"),
+    ];
+    for (told, name) in kept {
+        assert_eq!(names::safe(told), name, "{told:?}");
+    }
+}
+
+#[test]
+fn a_long_name_keeps_its_ending() {
+    let kept = names::safe(&format!("{}.jpeg", "é".repeat(400)));
+    assert!(kept.len() <= 200 && kept.ends_with("é.jpeg"));
+    // Une fin démesurée n'en est pas une.
+    assert_eq!(names::safe(&format!("a.{}", "b".repeat(400))).len(), 200);
+    // Un émoji ne se coupe pas en deux.
+    let thumbs = names::safe(&format!("a{}.txt", "👍".repeat(200)));
+    assert_eq!(thumbs, format!("a{}.txt", "👍".repeat(48)));
+    // Coupé, il ne finit pas par une espace.
+    let spaced = format!("{} {}", "a".repeat(199), "b".repeat(100));
+    assert_eq!(names::safe(&spaced), "a".repeat(199));
+}
+
+#[test]
+fn moments() {
+    let moment = |then| dates::moment(at(then), at("2026-12-25T12:00"));
+    assert_eq!(moment("2026-12-25T20:00"), "aujourd'hui à\u{A0}20:00");
+    assert_eq!(moment("2026-12-26T08:00"), "demain à\u{A0}8:00");
+    assert_eq!(moment("2026-12-24T08:00"), "hier à\u{A0}8:00");
+    assert_eq!(moment("2026-12-28T08:05"), "le lundi 28 décembre à\u{A0}8:05");
+    assert_eq!(moment("2027-01-01T00:00"), "le vendredi 1 janvier 2027 à\u{A0}0:00");
+}
+
+#[test]
+fn sizes() {
+    assert_eq!(words::size(0), "0\u{A0}octet");
+    assert_eq!(words::size(12), "12\u{A0}octets");
+    assert_eq!(words::size(1_258_291), "1,2\u{A0}Mo");
+    assert_eq!(words::size(1_048_500), "1\u{A0}Mo");
+    assert_eq!(words::size(35 * 1_024), "35\u{A0}Ko");
+}
+
+#[test]
 fn each_id_has_its_own_lining() {
     let tiles = lining::tiles("23ZZ-2222");
     assert_eq!(tiles.len(), lining::ROWS * lining::COLUMNS);

@@ -4,9 +4,12 @@ use std::{
 };
 
 use messagerie_app::{
-    Content, Failure, Message, News, Page, Reaction, State, Told, ToldChange, What,
+    Content, Failure, Message, News, Page, Posted, Reaction, State, Told, ToldChange, What,
 };
-use messagerie_linux::discussion::{Answer, Discussion, Pages};
+use messagerie_linux::{
+    discussion::{Answer, Discussion, Pages},
+    words,
+};
 use tokio::sync::Notify;
 
 use crate::computer::{on_screen, pause};
@@ -79,6 +82,10 @@ struct Book {
     only: RefCell<Option<Vec<Message>>>,
     /// Les pages attendent ce signal.
     held: RefCell<Option<Rc<Notify>>>,
+    /// Les messages cités que l'écran a demandés.
+    wanted: RefCell<Vec<Vec<String>>>,
+    /// Ceux qui existent encore.
+    found: RefCell<Vec<Message>>,
 }
 
 struct Reader(Rc<Book>);
@@ -107,6 +114,12 @@ impl Pages for Reader {
     fn kept(&self) -> Answer<Page> {
         let messages = self.0.kept.borrow().clone();
         Box::pin(async move { Ok(Page { messages, more: false }) })
+    }
+
+    fn find(&self, messages: Vec<String>) -> Answer<Vec<Message>> {
+        self.0.wanted.borrow_mut().push(messages);
+        let found = self.0.found.borrow().clone();
+        Box::pin(async move { Ok(found) })
     }
 }
 
@@ -223,7 +236,7 @@ fn a_sent_message_keeps_its_place() {
         one.load();
         settled().await;
         let saved = Notify::new();
-        let sending = one.send(" Salut ", async {
+        let sending = one.send(" Salut ", None, async {
             saved.notified().await;
             Ok(pending("x"))
         });
@@ -252,7 +265,7 @@ fn a_message_that_does_not_leave_goes_away() {
         one.load();
         settled().await;
         let refused = async { Err(Failure::Refused { code: "storage".into() }) };
-        assert!(one.send("Salut", refused).await.is_err());
+        assert!(one.send("Salut", None, refused).await.is_err());
         assert_eq!(texts(&one), ["m1"]);
     });
 }
@@ -289,5 +302,107 @@ fn a_refused_message_is_forgotten() {
         settled().await;
         one.forget("x");
         assert_eq!(texts(&one), ["m1"]);
+    });
+}
+
+#[test]
+fn a_change_shows_at_once_and_comes_back_if_refused() {
+    on_screen(async {
+        let (one, _) = open(only([mine(1)]));
+        one.load();
+        settled().await;
+        let gate = Notify::new();
+        let edited = What::Edited { text: "mieux".into() };
+        let save = async {
+            gate.notified().await;
+            Ok(())
+        };
+        let look = async {
+            settled().await;
+            assert_eq!(texts(&one), ["mieux"]);
+            gate.notify_one();
+        };
+        let (done, ()) = tokio::join!(one.change("id1", edited, save), look);
+        done.unwrap();
+        assert_eq!(texts(&one), ["mieux"]);
+
+        let save = async {
+            gate.notified().await;
+            Err(Failure::Refused { code: "network".into() })
+        };
+        let look = async {
+            settled().await;
+            assert_eq!(one.messages.get()[0].message.content, Content::Deleted);
+            gate.notify_one();
+        };
+        let (done, ()) = tokio::join!(one.change("id1", What::Deleted, save), look);
+        assert!(done.is_err());
+        assert_eq!(texts(&one), ["mieux"]);
+    });
+}
+
+#[test]
+fn a_quote_is_found_or_lost() {
+    on_screen(async {
+        let answer = |seq, to: &str| Message { reply_to: Some(to.into()), ..message(seq) };
+        let (one, book) = open(Book {
+            found: RefCell::new(vec![Message { text: "vieux".into(), ..mine(1) }]),
+            ..only([answer(60, "id1"), answer(61, "perdu"), answer(62, "id60")])
+        });
+        let shown = Rc::new(Cell::new(0));
+        one.messages.watch(&shown, |shown, _| shown.set(shown.get() + 1));
+        one.load();
+        settled().await;
+        assert_eq!(*book.wanted.borrow(), [["id1", "perdu"]]);
+        // Trouvé après les messages : l'écran doit l'apprendre.
+        assert_eq!(shown.get(), 2);
+        assert_eq!(one.quote("id1", "Léa").author.as_deref(), Some("Toi"));
+        assert_eq!(one.quote("id1", "Léa").said, "vieux");
+        assert_eq!(one.quote("perdu", "Léa").said, words::LOST_QUOTE);
+        assert_eq!(one.quote("inconnu", "Léa").said, "");
+        assert_eq!(one.quote("id60", "Léa").author.as_deref(), Some("Léa"));
+        assert_eq!(one.quote("id60", "Léa").said, "m60");
+        one.heard(&changed("id1", true, What::Deleted));
+        assert_eq!(one.quoted("id1").unwrap().content, Content::Deleted);
+        // Celui auquel la personne est en train de répondre se cherche aussi.
+        one.answers(Some("id2"));
+        settled().await;
+        assert_eq!(book.wanted.borrow().last().unwrap(), &["id2"]);
+    });
+}
+
+#[test]
+fn follows_a_quote_through_older_pages() {
+    on_screen(async {
+        let (one, _) = open(of(170));
+        one.load();
+        assert!(one.reach("id30").await);
+        assert_eq!(texts(&one)[0], "m21");
+        assert!(!one.reach("ailleurs").await);
+        assert_eq!(texts(&one)[0], "m1");
+    });
+}
+
+#[test]
+fn a_sent_file_keeps_its_place() {
+    on_screen(async {
+        let (one, _) = open(only([message(1)]));
+        one.load();
+        settled().await;
+        let sent = Message { text: "photo".into(), ..pending("x") };
+        let posted = |outgoing: &str, conversation: &str, message| Posted {
+            outgoing: outgoing.into(),
+            conversation: conversation.into(),
+            message,
+        };
+        one.posted(&posted("outgoing/1", "ailleurs", sent.clone()));
+        let later = Message { id: "programmé".into(), at: Some(9_999), ..sent.clone() };
+        one.posted(&posted("outgoing/2", "d", later));
+        assert_eq!(texts(&one), ["m1"]);
+        one.posted(&posted("outgoing/1", "d", sent));
+        assert_eq!(one.messages.get()[1].key, "outgoing/1");
+        one.heard(&told([Message { id: "x".into(), text: "photo".into(), ..mine(2) }]));
+        assert_eq!(one.messages.get().len(), 2);
+        assert_eq!(one.messages.get()[1].key, "outgoing/1");
     });
 }

@@ -30,10 +30,22 @@ impl<T: Clone + PartialEq + 'static> Live<T> {
 
     /// Prévient ceux qui suivent, si quelque chose change.
     pub fn set(&self, value: T) {
-        if *self.value.borrow() == value {
-            return;
+        if self.replace(value) {
+            self.tell();
         }
-        self.value.replace(value);
+    }
+
+    /// Sans prévenir : `tell` doit suivre. `false` : rien n'a changé.
+    pub fn replace(&self, value: T) -> bool {
+        let is_new = *self.value.borrow() != value;
+        if is_new {
+            self.value.replace(value);
+        }
+        is_new
+    }
+
+    /// Prévient ceux qui suivent.
+    pub fn tell(&self) {
         // L'un d'eux peut la changer encore : chacun reçoit la plus récente.
         let watchers = self.watchers.borrow().clone();
         for one in watchers {

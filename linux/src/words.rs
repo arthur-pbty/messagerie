@@ -122,6 +122,90 @@ pub const TODAY: &str = "Aujourd'hui";
 pub const YESTERDAY_TITLE: &str = "Hier";
 pub const YESTERDAY: &str = "hier";
 
+pub const ACTIONS: &str = "Actions";
+pub const OTHER_EMOJI: &str = "Autre emoji";
+pub const EMOJI: &str = "Un emoji de ton clavier";
+pub const NOT_EMOJI: &str = "Il faut un emoji, et un seul.";
+pub const REPLY: &str = "Répondre";
+pub const EDIT: &str = "Modifier";
+pub const DELETE: &str = "Supprimer";
+pub const DELETE_MESSAGE_TITLE: &str = "Supprimer ce message\u{A0}?";
+pub const FOR_ME: &str = "Pour moi";
+pub const FOR_ALL: &str = "Pour tous";
+pub const STOP_REPLYING: &str = "Ne plus répondre";
+pub const EDITING: &str = "Modifier ton message";
+pub const STOP_EDITING: &str = "Ne plus modifier";
+pub const LOST_QUOTE: &str = "Message d'avant";
+pub const SCHEDULE: &str = "Programmer";
+pub const SCHEDULE_MESSAGE: &str = "Message";
+pub const SCHEDULE_DAY: &str = "Jour";
+pub const SCHEDULE_TIME: &str = "Heure";
+pub const SCHEDULE_NO_MESSAGE: &str = "Écris d'abord ton message.";
+pub const PAST: &str = "Choisis une heure à venir.";
+pub const TOO_FAR: &str = "Un an à l'avance, c'est le maximum.";
+pub const SCHEDULE_TOO_MANY: &str = "Tu peux programmer 100 messages à la fois, pas plus.";
+pub const SCHEDULED: &str = "Messages programmés";
+pub const SCHEDULED_EMPTY: &str = "Aucun message programmé.";
+pub const SEND_NOW: &str = "Envoyer maintenant";
+pub const UNSCHEDULE_TITLE: &str = "Supprimer ce message programmé\u{A0}?";
+pub const UNSCHEDULE_TEXT: &str = "Il ne partira pas.";
+pub const KEEP: &str = "Garder";
+pub const SCHEDULE_PENDING: &str = "Sera programmé au retour du réseau.";
+pub const SCHEDULE_MISSED: &str = "N'est pas parti\u{A0}: vous n'étiez plus amis.";
+pub const SCHEDULE_REFUSED: &str =
+    "N'est pas programmé\u{A0}: tu en as déjà 100, c'est le maximum.";
+pub const SENT: &str = "Envoyé.";
+pub const MESSAGE_REMOVED: &str = "Supprimé.";
+pub const TOO_LATE: &str = "Il vient de partir.";
+pub const REMOVED_ELSEWHERE: &str = "Il a été supprimé depuis un autre appareil.";
+pub const THIS_MORNING: &str = "Ce matin à 8:00";
+pub const TONIGHT: &str = "Ce soir à 20:00";
+pub const TOMORROW: &str = "Demain à 8:00";
+pub const MONDAY: &str = "Lundi à 8:00";
+pub const NEXT_MONDAY: &str = "Lundi prochain à 8:00";
+pub const TIMER: &str = "Messages éphémères";
+pub const NO_TIMER: &str = "Désactivés";
+pub const APPLY: &str = "Appliquer";
+pub const DONE: &str = "C'est fait.";
+pub const PRIVACY: &str = "Confidentialité";
+pub const PRESENCE: &str = "Montrer quand je lis et quand j'écris";
+pub const PRESENCE_HINT: &str =
+    "Si tu le désactives, tu ne verras plus non plus quand tes amis lisent et écrivent.";
+pub const KEEP_MESSAGES: &str = "Garder mes messages";
+pub const KEEP_FOREVER: &str = "Toujours";
+pub const KEEP_HINT: &str = "Compté depuis que tu les as lus ou envoyés. Tes amis gardent les leurs. Un message pas encore lu ne disparaît jamais.";
+pub const SHORTEN_TEXT: &str = "Ceux que tu as lus ou envoyés depuis plus longtemps disparaissent maintenant de tous tes appareils, avec leurs photos. Tu ne pourras pas les retrouver.";
+pub const SHORTEN_ACTION: &str = "Effacer les anciens";
+pub const ATTACH: &str = "Joindre";
+pub const ATTACH_PICTURES: &str = "Photo ou vidéo";
+pub const ATTACH_FILES: &str = "Fichier";
+pub const DROP: &str = "Dépose pour joindre";
+pub const CHOSEN_FILES: &str = "À envoyer";
+pub const PREPARING: &str = "Préparation…";
+pub const FILES_PREPARING: &str = "Tes fichiers se préparent encore. Attends un instant.";
+pub const FILES_CHANGED: &str = "Rien n'est parti. Vérifie tes fichiers, puis recommence.";
+pub const TOO_MANY_FILES: &str = "10 fichiers à la fois, pas plus.";
+pub const FILE_UNREADABLE: &str =
+    "Ce fichier ne peut pas être lu. Il a peut-être été déplacé, ou il est ouvert ailleurs.";
+pub const FOLDER_REFUSED: &str = "Un dossier ne s'envoie pas. Choisis les fichiers qu'il contient.";
+pub const FILE_PROGRESS: &str = "Transfert";
+pub const FILE_OPEN: &str = "Ouvrir la photo";
+pub const FILE_PLAY: &str = "Regarder la vidéo";
+pub const DOWNLOAD: &str = "Télécharger";
+pub const CLOSE: &str = "Fermer";
+pub const SAVE: &str = "Enregistrer";
+pub const SAVE_FAILED: &str =
+    "L'enregistrement n'a pas marché. Il manque peut-être de la place sur ton ordinateur.";
+pub const DAMAGED_FILE: &str = "Ce fichier est arrivé abîmé.";
+pub const BROKEN_IMAGE: &str = "Ton ordinateur ne sait pas montrer cette image.";
+pub const BROKEN_VIDEO: &str = "Ton ordinateur ne sait pas lire cette vidéo.";
+pub const BROKEN_VOICE: &str = "Ton ordinateur ne sait pas lire ce message vocal.";
+pub const SOUND_PLAY: &str = "Écouter";
+pub const SOUND_PAUSE: &str = "Pause";
+pub const SOUND_SEEK: &str = "Avancer";
+pub const VOICE_RECORD: &str = "Message vocal";
+pub const EMOJI_HINT: &str = "Pour ouvrir le choix, appuie sur Ctrl et le point.";
+
 pub const ADD_USE: &str =
     "Envoie ce lien à une seule personne. Il marche une fois, pendant 10 minutes.";
 pub const ADD_BUSY: &str = "Création du lien…";
@@ -194,6 +278,19 @@ pub fn error(code: &str, asked: Asked) -> &'static str {
             "Ce code n'est pas complet, ou un caractère est faux. Il en a 24, sans la lettre O ni le chiffre 0."
         }
         "invalid_message" => "Un message fait de 1 à 4 000 caractères.",
+        "message_gone" => "Ce message n'existe plus.",
+        "file_too_large" => "Ce fichier est trop lourd. Le maximum est de 100 Mo.",
+        "invalid_file" => "Ce fichier a changé pendant l'envoi. Choisis-le de nouveau.",
+        "file_gone" => LOST_FILE,
+        // Dits par l'app elle-même.
+        "file_unreadable" => FILE_UNREADABLE,
+        "files_preparing" => FILES_PREPARING,
+        "files_changed" => FILES_CHANGED,
+        "too_many_files" => TOO_MANY_FILES,
+        "schedule_too_many" => SCHEDULE_TOO_MANY,
+        "storage_full" => {
+            "Tu n'as plus de place. Supprime des photos ou des fichiers pour tous, puis réessaie."
+        }
         "expired_invitation" => {
             "Ce lien ne marche plus\u{A0}: il a déjà servi, ou ses 10 minutes sont passées. Demande un nouveau lien à la personne qui te l'a envoyé."
         }
@@ -270,7 +367,112 @@ pub fn friend_erase_title(name: &str) -> String {
     format!("Supprimer la discussion avec {name}\u{A0}?")
 }
 
-/// Un message en une ligne, pour l'annoncer.
+/// Pourquoi un fichier reçu n'arrive pas.
+pub fn not_received(code: &str) -> &'static str {
+    if code == "invalid_file" { DAMAGED_FILE } else { error(code, Asked::Other) }
+}
+
+/// « 42 % »
+pub fn percent(done: f32) -> String {
+    format!("{}\u{A0}%", (done * 100.) as u8)
+}
+
+pub fn for_me_use(name: &str) -> String {
+    format!("Pour moi\u{A0}: il disparaît de tous tes appareils. {name} garde le sien.")
+}
+
+pub fn for_all_use(name: &str) -> String {
+    format!("Pour tous\u{A0}: il disparaît aussi chez {name}, qui a pu le lire avant.")
+}
+
+/// `None` : à notre propre message.
+pub fn replying(friend: Option<&str>) -> String {
+    friend.map_or_else(|| "Réponse à ton message".to_owned(), |name| format!("Réponse à {name}"))
+}
+
+pub fn in_reply_to(who: &str, what: &str) -> String {
+    format!("En réponse à {}", said(who, what))
+}
+
+/// Qui a mis cet emoji. `friend` : son nom, s'il l'a mis.
+pub fn reacted(emoji: &str, friend: Option<&str>, me: bool) -> String {
+    match friend {
+        Some(name) if me => said(emoji, &format!("{name} et toi")),
+        Some(name) => said(emoji, name),
+        None => said(emoji, "toi"),
+    }
+}
+
+pub fn will_leave(moment: &str) -> String {
+    format!("Partira {moment}")
+}
+
+pub fn schedule_for(moment: &str) -> String {
+    format!("Programmer pour {moment}")
+}
+
+pub fn scheduled_to(name: &str) -> String {
+    format!("Pour {name}")
+}
+
+pub fn scheduled_count(count: u32) -> String {
+    if count < 2 {
+        format!("{count} message programmé")
+    } else {
+        format!("{count} messages programmés")
+    }
+}
+
+pub fn timer_hint(name: &str) -> String {
+    format!(
+        "Les prochains messages disparaîtront pour vous deux\u{A0}: les tiens après ce temps, ceux de {name} quand tu les auras lus depuis ce temps. {name} peut aussi changer ce réglage."
+    )
+}
+
+pub fn vanishing(duration: &str) -> String {
+    format!("Messages effacés {duration} après lecture")
+}
+
+pub fn shorten_title(duration: &str) -> String {
+    format!("Garder tes messages {duration} seulement\u{A0}?")
+}
+
+pub fn storage_use(used: &str, limit: &str) -> String {
+    format!("Tes photos et fichiers prennent {used} sur {limit}.")
+}
+
+pub fn remove_file(name: &str) -> String {
+    format!("Retirer {name}")
+}
+
+pub fn unreadable_photo(name: &str) -> String {
+    format!(
+        "Ton ordinateur ne sait pas lire la photo {name}. Si tu l'envoies, elle partira telle quelle, avec le lieu où elle a été prise."
+    )
+}
+
+pub fn save_named(name: &str, size: &str) -> String {
+    format!("Enregistrer {name}, {size}")
+}
+
+pub fn saved_in(folder: &str) -> String {
+    format!("Enregistré dans «\u{A0}{folder}\u{A0}».")
+}
+
+/// « 1,2 Mo »
+pub fn size(bytes: i64) -> String {
+    const KIB: f64 = 1_024.;
+    let units = [(KIB * KIB * KIB, "Go"), (KIB * KIB, "Mo"), (KIB, "Ko")];
+    // Juste en dessous, on lirait « 1 024 Ko ».
+    let unit = units.into_iter().find(|(size, _)| bytes as f64 >= size * 0.9995);
+    let Some((size, name)) = unit else { return count(bytes, "octet", '\u{A0}') };
+    let value = bytes as f64 / size;
+    let shown = if value < 10. { format!("{value:.1}") } else { format!("{value:.0}") };
+    let shown = shown.trim_end_matches(".0").replace('.', ",");
+    format!("{shown}\u{A0}{name}")
+}
+
+/// Un message en une ligne, pour le citer ou l'annoncer.
 pub fn summary(message: &Message) -> String {
     match &message.content {
         Content::Text => message.text.clone(),
@@ -278,15 +480,13 @@ pub fn summary(message: &Message) -> String {
             let told = match file.kind {
                 FileKind::Image { .. } => "Photo".to_owned(),
                 FileKind::Video { .. } => "Vidéo".to_owned(),
-                FileKind::Voice { .. } => "Message vocal".to_owned(),
+                FileKind::Voice { .. } => VOICE_RECORD.to_owned(),
                 FileKind::Other => names::shown(&file.name),
             };
             if message.text.is_empty() { told } else { said(&told, &message.text) }
         }
         Content::Call { video, outcome } => call(*video, *outcome, message.from_me),
-        Content::Timer { lasts: Some(lasts) } => {
-            said("Messages éphémères", &dates::duration(*lasts))
-        }
+        Content::Timer { lasts: Some(lasts) } => said(TIMER, &dates::duration(*lasts)),
         Content::Timer { lasts: None } => "Messages éphémères désactivés".to_owned(),
         Content::Deleted => "Message supprimé".to_owned(),
         Content::Unreadable => "Ce message est illisible.".to_owned(),

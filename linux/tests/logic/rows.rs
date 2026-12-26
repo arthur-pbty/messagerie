@@ -1,7 +1,8 @@
 use messagerie_app::{
-    Content, Conversation, Device, File, FileKind, Friendship, ImageFormat, Message, Outcome, State,
+    Content, Conversation, Device, File, FileKind, Friendship, ImageFormat, Message, Outcome,
+    Outgoing, Reaction, State,
 };
-use messagerie_linux::rows::{self, Balloon, DeviceLine, Shown};
+use messagerie_linux::rows::{self, Around, Balloon, Deeds, DeviceLine, Mark, Quote, Shown};
 use messagerie_linux::{dates, words};
 
 use crate::at;
@@ -53,7 +54,7 @@ fn with(name: &str) -> Conversation {
 
 fn balloons(messages: impl IntoIterator<Item = Message>, friend_read: Option<i64>) -> Vec<Balloon> {
     let shown: Vec<_> = messages.into_iter().map(Shown::from).collect();
-    rows::balloons(&shown, &Conversation { friend_read, ..with("Léa") }, now())
+    rows::balloons(&shown, &Conversation { friend_read, ..with("Léa") }, now(), &Around::default())
 }
 
 fn balloon(message: Message) -> Balloon {
@@ -95,7 +96,7 @@ fn what_is_written_below() {
     assert_eq!(balloon(unsent(State::Lost)).trouble(), Some(words::LOST_FILE));
 
     let unsaved = Shown { unsaved: true, ..Shown::from(unsent(State::Pending)) };
-    let told = rows::balloons(&[unsaved], &with("Léa"), now())[0].under();
+    let told = rows::balloons(&[unsaved], &with("Léa"), now(), &Around::default())[0].under();
     assert_eq!(told.as_deref(), Some(words::SAVING));
 }
 
@@ -227,8 +228,137 @@ fn what_is_not_text_is_told_in_one_line() {
 fn midnight_passes_on_an_open_discussion() {
     let night = at("2026-12-25T23:59");
     let one = Shown::from(Message { at: Some(night), ..message(1, 0) });
-    let day = |now| rows::balloons(std::slice::from_ref(&one), &with("Léa"), now)[0].day.clone();
+    let day = |now| {
+        rows::balloons(std::slice::from_ref(&one), &with("Léa"), now, &Around::default())[0]
+            .day
+            .clone()
+    };
     assert_eq!(day(night).as_deref(), Some("Aujourd'hui"));
     assert_eq!(day(night + 120).as_deref(), Some("Hier"));
     assert_eq!(dates::time(night), "23:59");
+}
+
+fn photo() -> File {
+    let kind =
+        FileKind::Image { format: ImageFormat::Jpeg, width: 4, height: 3, preview: String::new() };
+    File { id: "f1".into(), key: String::new(), size: 2_048, name: "photo.jpg".into(), kind }
+}
+
+fn leaving(at: Option<i64>, failure: Option<&str>, offline: bool) -> Balloon {
+    let one = Outgoing {
+        id: "o1".into(),
+        conversation: "c1".into(),
+        text: String::new(),
+        file: Some(photo()),
+        reply_to: None,
+        at,
+        failure: failure.map(str::to_owned),
+    };
+    let around = Around { offline, ..Around::default() };
+    rows::balloons(&[Shown::leaving(&one)], &with("Léa"), now(), &around).remove(0)
+}
+
+#[test]
+fn a_file_on_its_way_says_only_what_is_wrong() {
+    let one = leaving(None, None, false);
+    assert_eq!((one.under(), one.trouble(), one.text()), (None, None, String::new()));
+    assert!(!one.waits());
+    let cut = leaving(None, None, true);
+    assert_eq!(cut.under().as_deref(), Some(words::WAITING));
+    assert!(cut.waits());
+    let later = leaving(Some(now() + 20 * 3_600), None, false);
+    assert_eq!(later.under().as_deref(), Some("Partira demain à\u{A0}8:00"));
+    let failed = leaving(None, Some("server"), false);
+    assert_eq!(failed.trouble(), Some(words::error("server", words::Asked::Other)));
+    assert!(failed.can_retry());
+    // Le même fichier serait refusé de nouveau.
+    assert!(!leaving(None, Some("file_too_large"), false).can_retry());
+    assert!(!balloon(unsent(State::Refused)).can_retry());
+}
+
+#[test]
+fn reactions_are_grouped() {
+    let marks = |all: &[(bool, &str)]| {
+        let reactions =
+            all.iter().map(|&(from_me, emoji)| Reaction { from_me, emoji: emoji.into() });
+        balloon(Message { reactions: reactions.collect(), ..message(1, 0) }).marks()
+    };
+    let mark = |emoji: &str, count, mine, told: &str| Mark {
+        emoji: emoji.into(),
+        count,
+        mine,
+        told: told.into(),
+    };
+    assert_eq!(
+        marks(&[(false, "👍"), (true, "👍")]),
+        [mark("👍", 2, true, "👍\u{A0}: Léa et toi")]
+    );
+    assert_eq!(
+        marks(&[(false, "👍"), (true, "😂")]),
+        [mark("👍", 1, false, "👍\u{A0}: Léa"), mark("😂", 1, true, "😂\u{A0}: toi")]
+    );
+}
+
+#[test]
+fn an_answer_shows_what_it_answers() {
+    let reactions = vec![Reaction { from_me: true, emoji: "👍".into() }];
+    let one = Message { reply_to: Some("id1".into()), reactions, ..message(2, 5) };
+    let answer = |quote: &dyn Fn(&str, &str) -> Quote| {
+        let around = Around { quote: Some(quote), ..Around::default() };
+        rows::balloons(&[Shown::from(one.clone())], &with("Léa"), now(), &around).remove(0)
+    };
+    let quote = |author: Option<&str>, said: &str| Quote {
+        id: "id1".into(),
+        author: author.map(str::to_owned),
+        said: said.into(),
+    };
+    let found = answer(&|_, friend| quote(Some(friend), "On mange ?"));
+    assert_eq!(found.quote, Some(quote(Some("Léa"), "On mange ?")));
+    assert_eq!(
+        found.aloud(),
+        "Léa\u{A0}: Salut, En réponse à Léa\u{A0}: On mange ?, 11:55, 👍\u{A0}: toi"
+    );
+    // Introuvable : la voix n'en dit rien.
+    let lost = answer(&|_, _| quote(None, words::LOST_QUOTE));
+    assert!(!lost.aloud().contains(words::LOST_QUOTE));
+}
+
+#[test]
+fn what_can_be_done_with_a_message() {
+    let can = |one: Message, friendship| {
+        let with = Conversation { friendship, ..with("Léa") };
+        rows::balloons(&[Shown::from(one)], &with, now(), &Around::default())[0].deeds()
+    };
+    let friends = |one| can(one, Friendship::Friends);
+    let of = |content| Message { content, text: String::new(), ..mine(1, 0) };
+    let said = Deeds { answer: true, copy: true, delete: true, ..Deeds::default() };
+    assert_eq!(friends(message(1, 0)), said);
+    assert_eq!(friends(mine(1, 0)), Deeds { edit: true, delete_for_all: true, ..said });
+    assert_eq!(can(mine(1, 0), Friendship::Removed), Deeds { answer: false, ..said });
+    let sent = Deeds { save: true, delete_for_all: true, copy: false, ..said };
+    assert_eq!(friends(of(Content::File { file: photo() })), sent);
+    let gone = Deeds { delete: true, ..Deeds::default() };
+    assert_eq!(friends(of(Content::Deleted)), gone);
+    let timer = of(Content::Timer { lasts: Some(60) });
+    assert_eq!(friends(timer), Deeds { delete_for_all: true, ..gone });
+    assert_eq!(friends(unsent(State::Pending)), Deeds::default());
+}
+
+#[test]
+fn a_scheduled_message() {
+    let planned = |state, friends| {
+        let one = Message { at: Some(now() + 20 * 3_600), ..unsent(state) };
+        rows::planned(&[one], now(), friends).remove(0)
+    };
+    let one = planned(State::Scheduled, true);
+    assert_eq!((one.moment.as_str(), one.text.as_str()), ("Demain à\u{A0}8:00", "Salut"));
+    assert_eq!((one.trouble, one.waits, one.can_change), (None, None, true));
+    let pending = planned(State::Pending, true);
+    assert_eq!((pending.waits, pending.can_change), (Some(words::SCHEDULE_PENDING), true));
+    assert_eq!(planned(State::Missed, true).trouble, Some(words::SCHEDULE_MISSED));
+    assert_eq!(planned(State::Refused, true).trouble, Some(words::SCHEDULE_REFUSED));
+    // Rien ne peut plus le faire partir.
+    let lost = planned(State::Lost, true);
+    assert_eq!((lost.trouble, lost.can_change), (Some(words::LOST_FILE), false));
+    assert!(!planned(State::Scheduled, false).can_change);
 }

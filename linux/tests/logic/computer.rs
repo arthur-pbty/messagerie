@@ -35,17 +35,17 @@ pub async fn pause(time: Duration) {
 }
 
 /// Ceux qui ont le même serveur.
-pub struct World(Server);
+pub struct World(Rc<Server>);
 
 impl World {
     pub fn new() -> Self {
-        Self(SERVERS.block_on(Server::start()))
+        Self(Rc::new(SERVERS.block_on(Server::start())))
     }
 
     pub fn computer(&self) -> Computer {
         let dir = TempDir::new().unwrap();
         let session = started(dir.path(), &self.0.url());
-        Computer { server: self.0.url(), dir, session }
+        Computer { server: self.0.clone(), dir, session }
     }
 }
 
@@ -59,7 +59,8 @@ fn started(dir: &Path, server: &str) -> Rc<Session> {
 }
 
 pub struct Computer {
-    server: String,
+    /// Jeté, le serveur perdrait ses fichiers.
+    server: Rc<Server>,
     pub dir: TempDir,
     pub session: Rc<Session>,
 }
@@ -68,7 +69,7 @@ impl Computer {
     /// L'app est tuée, puis relancée.
     pub fn restart(&mut self) {
         self.session.close();
-        self.session = started(self.dir.path(), &self.server);
+        self.session = started(self.dir.path(), &self.server.url());
     }
 
     pub async fn until(&self, what: &str, seen: impl Fn(&Session) -> bool) {
@@ -82,10 +83,10 @@ impl Computer {
                 return found;
             }
             let (stage, screens) = (self.session.stage.get(), self.session.screens.get());
-            let notice = self.session.notice.get();
+            let (notice, sending) = (self.session.notice.get(), self.session.sending.get());
             assert!(
                 Instant::now() < end,
-                "jamais vu : {what}. À la place : {stage:?}, {screens:?}, {notice:?}"
+                "jamais vu : {what}. À la place : {stage:?}, {screens:?}, {notice:?}, {sending:?}"
             );
             pause(Duration::from_millis(10)).await;
         }

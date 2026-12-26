@@ -1,10 +1,14 @@
 //! Ce que font les écrans, sans écran.
 #![allow(clippy::unwrap_used, reason = "un essai qui échoue ici doit le dire")]
 
+mod composer;
 mod computer;
 mod discussion;
+mod files;
 mod form;
 mod live;
+mod moments;
+mod privacy;
 mod rows;
 mod session;
 #[path = "../../../crates/app/tests/support/mod.rs"]
