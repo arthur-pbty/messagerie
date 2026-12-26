@@ -186,6 +186,8 @@ export class Call {
   preview = $state.raw<MediaStream | null>(null);
   /** Nous avons répondu. */
   answered = false;
+  /** Notre réponse est partie chez l'ami. */
+  #accepted = false;
   /** L'appareil au bout de l'appel. */
   other: string | undefined;
 
@@ -267,6 +269,7 @@ export class Call {
     try {
       const sdp = await (await this.#connect()).answer(this.#offer);
       if (this.#over) return;
+      this.#accepted = true;
       await this.#calls.line.signal(this.conversation, this.id, { kind: 'accept', sdp });
       if (this.stage === 'connecting') this.#within(CONNECT_SECONDS, 'failed');
     } catch {
@@ -555,7 +558,9 @@ export class Call {
   /** Termine, et le dit à l'ami s'il est au courant de cet appel. */
   #hangUp(reason: Reason): void {
     if (this.#over) return;
-    if (this.incoming ? this.answered : this.#rang) this.#say({ kind: 'end' });
+    // Avant notre réponse, ça sonne encore chez lui et sur nos autres appareils.
+    if (this.incoming && this.answered && !this.#accepted) this.#say({ kind: 'decline' });
+    else if (this.incoming ? this.answered : this.#rang) this.#say({ kind: 'end' });
     this.#finish(reason);
   }
 

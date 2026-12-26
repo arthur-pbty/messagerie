@@ -282,6 +282,8 @@ struct Call {
     problem: Option<CallProblem>,
     /// Nous avons répondu.
     answered: bool,
+    /// Notre réponse est partie chez l'ami.
+    accepted: bool,
     /// L'appareil au bout de l'appel.
     other: Option<DeviceId>,
     /// Son offre, si c'est lui qui appelle.
@@ -325,6 +327,7 @@ impl Call {
             friend: (true, false),
             problem: None,
             answered: false,
+            accepted: false,
             other,
             offer,
             has_micro: false,
@@ -579,7 +582,10 @@ impl Calls {
             return;
         };
         match (call.incoming, call.since) {
-            (true, None) => self.tell(CallSignal::Accept { sdp }),
+            (true, None) => {
+                call.accepted = true;
+                self.tell(CallSignal::Accept { sdp });
+            }
             (true, Some(_)) => self.rebuilt(Some(sdp)),
             (false, Some(_)) => {
                 if call.stage == Stage::Interrupted {
@@ -909,7 +915,10 @@ impl Calls {
     /// Termine, et le dit à l'ami s'il est au courant de cet appel.
     fn end(&mut self, reason: Reason) {
         let Some(call) = self.active() else { return };
-        if if call.incoming { call.answered } else { call.rang } {
+        if call.incoming && call.answered && !call.accepted {
+            // Pour lui et nos autres appareils, ça sonne encore.
+            self.tell(CallSignal::Decline);
+        } else if if call.incoming { call.answered } else { call.rang } {
             self.tell(CallSignal::End);
         }
         self.finish(reason);
