@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:call": "vite build --config vite.call.config.ts",
     "check": "svelte-check --fail-on-warnings",
     "test:core": "vitest run",
     "test:e2e": "playwright test"

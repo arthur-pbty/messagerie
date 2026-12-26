@@ -26,8 +26,13 @@ export async function openMicrophone(): Promise<MediaStreamTrack> {
 }
 
 /** `null` si elle est refusée, absente ou prise. */
-export async function openCamera(facing: Facing): Promise<MediaStreamTrack | null> {
-  const stream = await opened({ video: { ...VIDEO, facingMode: facing } });
+export const openCamera = (facing: Facing) => openVideo({ facingMode: facing });
+
+/** Celle-ci, et aucune autre. */
+export const openThisCamera = (id: string) => openVideo({ deviceId: { exact: id } });
+
+async function openVideo(which: MediaTrackConstraints): Promise<MediaStreamTrack | null> {
+  const stream = await opened({ video: { ...VIDEO, ...which } });
   return stream?.getVideoTracks()[0] ?? null;
 }
 

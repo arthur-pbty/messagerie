@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { Peer, type PeerState, type Told } from '../../src/lib/peer.ts';
+import { picture, tone } from './tracks.ts';
 
 const SOON = { timeout: 5_000 };
 const links: RTCPeerConnection[] = [];
@@ -45,29 +46,10 @@ class Side {
   }
 }
 
-function tone(): MediaStreamTrack {
-  const [oscillator, output] = [sound.createOscillator(), sound.createMediaStreamDestination()];
-  oscillator.connect(output);
-  oscillator.start();
-  return output.stream.getAudioTracks()[0]!;
-}
-
-function picture(): MediaStreamTrack {
-  const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 240 });
-  const drawing = canvas.getContext('2d')!;
-  const timer = setInterval(() => {
-    if (track.readyState === 'ended') return clearInterval(timer);
-    drawing.fillStyle = `hsl(${performance.now() % 360} 80% 50%)`;
-    drawing.fillRect(0, 0, 320, 240);
-  }, 50);
-  const track = canvas.captureStream(20).getVideoTracks()[0]!;
-  return track;
-}
-
 async function connect(): Promise<[Side, Side]> {
   const [lea, zoe] = [new Side(), new Side()];
-  await lea.peer.setMicro(tone());
-  await zoe.peer.setMicro(tone());
+  await lea.peer.setMicro(tone(sound));
+  await zoe.peer.setMicro(tone(sound));
   await lea.peer.accept(await zoe.peer.answer(await lea.peer.offer()));
   for (const side of [lea, zoe]) await expect.poll(() => side.states.at(-1), SOON).toBe('connected');
   return [lea, zoe];

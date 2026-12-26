@@ -11,7 +11,7 @@ export ANDROID_NDK_HOME ?= $(ANDROID_HOME)/ndk/30.0.16248370
 XWIN = PATH="$(CURDIR)/target/windows/llvm:$(CURDIR)/.tools/bin:$$PATH" XWIN_ARCH=x86_64 AWS_LC_SYS_PREBUILT_NASM=1 \
 	CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static" cargo xwin
 
-.PHONY: android android-engine android-publish android-test build dev help relay setup test wasm windows-engine windows-engine-test windows-test
+.PHONY: android android-engine android-publish android-test build dev help relay setup test wasm windows-call windows-engine windows-engine-test windows-test
 
 help: ## Affiche cette aide
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -88,13 +88,16 @@ windows-engine: .tools/cargo-xwin-$(CARGO_XWIN) .tools/uniffi-bindgen-cs-$(BINDG
 	.tools/bin/uniffi-bindgen-cs --library --no-format --config crates/app/uniffi.toml \
 		--out-dir target/windows/engine target/windows/engine/messagerie_app.dll
 
+windows-call: web/node_modules ## Construit la page qui porte le son et l'image des appels de l'app Windows
+	mise exec -- pnpm --dir web build:call
+
 # Ses essais sans serveur : le disque de Windows n'obéit pas aux mêmes règles.
 windows-engine-test: windows-engine
 	$(XWIN) test --no-run --target x86_64-pc-windows-msvc --package messagerie-app --lib --message-format=json | \
 		jq -r 'select(.executable != null) | .executable' | xargs -I{} cp {} target/windows/engine-tests.exe
 	windows/run.sh engine
 
-windows-test: windows-engine ## Vérifie l'app Windows : ici, puis sur la machine Windows, qui doit être allumée
+windows-test: windows-engine windows-call ## Vérifie l'app Windows : ici, puis sur la machine Windows, qui doit être allumée
 	windows/core.sh
 	$(MAKE) windows-engine-test
 	windows/run.sh core
