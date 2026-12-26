@@ -59,6 +59,7 @@ pub enum Screen {
     Welcome,
     SignUp,
     Login,
+    Arrival,
     Recover,
     Invited,
     Conversations,

@@ -4,6 +4,7 @@
 mod account;
 mod actions;
 mod alerts;
+mod arrival;
 mod comfort;
 mod desk;
 mod files;

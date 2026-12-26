@@ -56,6 +56,16 @@ pub const LOGIN_TITLE: &str = "Se connecter";
 pub const LOGIN_ID_HINT: &str = "8 caractères, comme K7Q4-9MTX.";
 pub const LOGIN_SUBMIT: &str = "Se connecter";
 pub const LOGIN_BUSY: &str = "Connexion…";
+pub const ARRIVAL_OPEN: &str = "Me connecter avec un QR code";
+pub const ARRIVAL_TITLE: &str = "Connexion par QR code";
+pub const ARRIVAL_FIRST: &str = "1. Ouvre Messagerie sur ton téléphone Android.";
+pub const ARRIVAL_SECOND: &str =
+    "2. Dans «\u{A0}Mon compte\u{A0}», touche «\u{A0}Connecter un appareil\u{A0}».";
+pub const ARRIVAL_THIRD: &str = "3. Vise ce code avec sa caméra.";
+pub const ARRIVAL_BUSY: &str = "Création du code…";
+pub const ARRIVAL_QR: &str = "QR code de cet ordinateur";
+pub const ARRIVAL_EXPIRED: &str = "Ce code a expiré.";
+pub const ARRIVAL_AGAIN: &str = "Montrer un nouveau code";
 pub const LOGIN_FORGOTTEN: &str = "Mot de passe oublié\u{A0}?";
 
 pub const RECOVER_TITLE_FORGOTTEN: &str = "Choisir un nouveau mot de passe";

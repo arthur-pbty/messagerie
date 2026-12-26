@@ -425,6 +425,15 @@ impl Desk {
     }
 
     /// Une image à regarder, dans `target/desk`.
+    /// Le QR code à l'écran, comme le voit la caméra d'un téléphone.
+    pub fn scan(&mut self) -> String {
+        self.picture("scan");
+        let seen = Path::new(env!("CARGO_TARGET_TMPDIR")).join("desk/scan.png");
+        let seen = image::open(seen).unwrap().into_luma8();
+        let (width, height) = seen.dimensions();
+        messagerie_app::scan(seen.into_raw(), width, height, width).unwrap()
+    }
+
     pub fn picture(&mut self, name: &str) {
         let all = Path::new(env!("CARGO_TARGET_TMPDIR")).join("desk");
         fs::create_dir_all(&all).unwrap();

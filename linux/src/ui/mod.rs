@@ -2,6 +2,7 @@
 
 mod account;
 mod alerts;
+mod arrival;
 mod balloon;
 mod chosen;
 mod composer;
@@ -12,6 +13,7 @@ mod envelope;
 mod field;
 mod file;
 mod friends;
+mod lasting;
 mod menu;
 mod parts;
 mod picture;

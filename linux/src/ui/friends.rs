@@ -1,10 +1,9 @@
 //! La liste des discussions, et ce qui concerne un ami.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::HashSet,
     rc::{Rc, Weak},
-    time::{Duration, SystemTime},
 };
 
 use adw::prelude::*;
@@ -14,12 +13,13 @@ use messagerie_app::Conversation;
 use super::{
     account::copying,
     alerts::offer,
-    drawing::{Drawing, portrait, qr},
+    drawing::{portrait, qr},
     durations::Durations,
     field::{Field, fill},
+    lasting::Lasting,
     parts::{
         Shared, Sheet, View, appear, button, column, minutely, problem, say, selectable, sentence,
-        text, title,
+        spaced, text, title,
     },
     question::{self, Answer},
     screens::ways,
@@ -285,42 +285,27 @@ impl Row {
 
 struct Adding {
     session: Shared,
-    making: gtk::Label,
-    trouble: gtk::Label,
-    expired: gtk::Label,
-    again: gtk::Button,
-    ready: gtk::Box,
-    left: gtk::Label,
-    until: Cell<Option<SystemTime>>,
+    link: OnceCell<Rc<Lasting>>,
     /// Les amis d'avant ce lien. Avant de les connaître, un ancien passerait pour nouveau.
     known: RefCell<Option<HashSet<String>>>,
 }
 
 pub fn add(session: &Shared) -> View {
     let sheet = Sheet::back(words::ADD, session);
-    let adding = Rc::new_cyclic(|this: &Weak<Adding>| {
-        let this = this.clone();
-        Adding {
-            session: session.clone(),
-            making: text(words::ADD_BUSY, "soft"),
-            trouble: problem(),
-            expired: text(words::ADD_EXPIRED, ""),
-            again: button("", "primary", move || {
-                if let Some(this) = this.upgrade() {
-                    this.make();
-                }
-            }),
-            ready: column(0),
-            left: text("", "soft"),
-            until: Cell::default(),
-            known: RefCell::default(),
-        }
+    let adding = Rc::new(Adding {
+        session: session.clone(),
+        link: OnceCell::new(),
+        known: RefCell::default(),
     });
-    adding.trouble.set_margin_bottom(16);
-    adding.expired.set_margin_bottom(16);
-    for one in adding.parts() {
-        sheet.inside.append(&one);
-    }
+    let again = Rc::downgrade(&adding);
+    let link = adding.link.get_or_init(|| {
+        Lasting::new(words::ADD_BUSY, words::ADD_EXPIRED, words::ADD_AGAIN, move || {
+            if let Some(adding) = again.upgrade() {
+                adding.make();
+            }
+        })
+    });
+    sheet.inside.append(&link.widget);
 
     let title = text(words::RECEIVED_TITLE, "section");
     title.set_margin_top(36);
@@ -341,43 +326,32 @@ pub fn add(session: &Shared) -> View {
     sheet.inside.append(&button(words::RECEIVED_OPEN, "small", open));
 
     session.conversations.watch(&adding, |adding, all| adding.arrive(&all));
-    let counting = Rc::downgrade(&adding);
-    glib::timeout_add_local(Duration::from_secs(1), move || match counting.upgrade() {
-        Some(adding) => {
-            adding.count();
-            glib::ControlFlow::Continue
-        }
-        None => glib::ControlFlow::Break,
-    });
     adding.make();
     sheet.view().keeping((adding, received))
 }
 
+fn offer_link(lasting: &Lasting, link: &str) {
+    let ready = &lasting.ready;
+    ready.append(&text(words::ADD_USE, ""));
+    let field = Field::new(words::ADD_LINK, "");
+    field.fixed(link);
+    ready.append(&field.widget);
+    let line = adw::WrapBox::builder().child_spacing(14).line_spacing(8).build();
+    line.append(&copying(words::ADD_COPY, link.to_owned(), false));
+    lasting.left.set_valign(gtk::Align::Center);
+    line.append(&lasting.left);
+    ready.append(&line);
+    ready.append(&spaced(text(words::ADD_SCAN, ""), 24, 16));
+    ready.append(&qr(words::ADD_QR, messagerie_app::qr(link)));
+}
+
 impl Adding {
-    fn parts(&self) -> [gtk::Widget; 5] {
-        [
-            self.making.clone().upcast(),
-            self.trouble.clone().upcast(),
-            self.expired.clone().upcast(),
-            self.again.clone().upcast(),
-            self.ready.clone().upcast(),
-        ]
-    }
-
-    fn show(&self, shown: &[&gtk::Widget]) {
-        for one in self.parts() {
-            one.set_visible(shown.contains(&&one));
-        }
-    }
-
     fn make(self: &Rc<Self>) {
-        self.until.set(None);
-        say(&self.trouble, "");
-        self.show(&[self.making.upcast_ref()]);
         let (this, session) = (Rc::downgrade(self), self.session.clone());
         glib::spawn_future_local(async move {
             let made = session.attempt(async |engine| engine.invite().await).await;
             let Some(this) = this.upgrade() else { return };
+            let Some(lasting) = this.link.get() else { return };
             match made {
                 Ok(made) => {
                     let friends = session.conversations.get();
@@ -385,53 +359,12 @@ impl Adding {
                         let friends = friends.iter().filter(|one| rows::are_friends(one));
                         friends.map(|one| one.id.clone()).collect()
                     });
-                    let lasts = Duration::from_secs(u64::try_from(made.expires_in).unwrap_or(0));
-                    this.until.set(Some(SystemTime::now() + lasts));
-                    this.offer(&format!("{}/#ami/{}", session.server(), made.secret));
+                    lasting.renewed(made.expires_in);
+                    offer_link(lasting, &format!("{}/#ami/{}", session.server(), made.secret));
                 }
-                Err(code) => {
-                    this.again.set_label(words::RETRY);
-                    this.show(&[this.trouble.upcast_ref(), this.again.upcast_ref()]);
-                    say(&this.trouble, &sentence(&code));
-                }
+                Err(code) => lasting.fail(&code),
             }
         });
-    }
-
-    fn offer(&self, link: &str) {
-        while let Some(old) = self.ready.first_child() {
-            self.ready.remove(&old);
-        }
-        self.ready.append(&text(words::ADD_USE, ""));
-        let field = Field::new(words::ADD_LINK, "");
-        field.fixed(link);
-        self.ready.append(&field.widget);
-        let line = adw::WrapBox::builder().child_spacing(14).line_spacing(8).build();
-        line.append(&copying(words::ADD_COPY, link.to_owned(), false));
-        self.left.set_valign(gtk::Align::Center);
-        line.append(&self.left);
-        self.ready.append(&line);
-        let scan = text(words::ADD_SCAN, "");
-        scan.set_margin_top(24);
-        scan.set_margin_bottom(16);
-        self.ready.append(&scan);
-        let code: Drawing = qr(words::ADD_QR, messagerie_app::qr(link));
-        self.ready.append(&code);
-        self.show(&[self.ready.upcast_ref()]);
-        self.count();
-    }
-
-    fn count(&self) {
-        let Some(until) = self.until.get() else { return };
-        let left = until.duration_since(SystemTime::now()).unwrap_or_default();
-        if !left.is_zero() {
-            let left = i64::try_from(left.as_millis().div_ceil(1000)).unwrap_or(0);
-            self.left.set_label(&dates::remaining(left));
-            return;
-        }
-        self.until.set(None);
-        self.again.set_label(words::ADD_AGAIN);
-        self.show(&[self.expired.upcast_ref(), self.again.upcast_ref()]);
     }
 
     /// Quand le lien sert, un nouvel ami arrive : autant ouvrir sa discussion.

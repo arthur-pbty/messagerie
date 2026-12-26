@@ -10,7 +10,7 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 
 use super::{
-    account, conversation,
+    account, arrival, conversation,
     envelope::Envelope,
     friends,
     parts::{self, Banner, Shared, View, button, column, text},
@@ -459,6 +459,7 @@ impl Inside {
             Page::Code(code) => account::save_code(session, code),
             Page::Screen(Screen::SignUp) => account::sign_up(session),
             Page::Screen(Screen::Login) => account::login(session),
+            Page::Screen(Screen::Arrival) => arrival::arrival(session),
             Page::Screen(Screen::Recover) => account::recover(session),
             Page::Screen(Screen::Account) => account::account(session, &self.alerts)?,
             Page::Screen(Screen::RenewCode) => account::renew_code(session),

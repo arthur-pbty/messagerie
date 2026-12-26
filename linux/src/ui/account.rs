@@ -56,6 +56,9 @@ pub fn login(session: &Shared) -> View {
             form.submit(async |engine| engine.login(id, password).await).await;
         }
     }));
+    let arriving = session.clone();
+    let arrive = button(words::ARRIVAL_OPEN, "link", move || arriving.go(Screen::Arrival));
+    sheet.inside.append(&spaced(arrive, 12, 0));
     let going = session.clone();
     let forgotten = button(words::LOGIN_FORGOTTEN, "link", move || going.go(Screen::Recover));
     forgotten.set_margin_top(12);
