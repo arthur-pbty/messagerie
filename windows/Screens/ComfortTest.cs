@@ -29,6 +29,23 @@ public class ComfortTest
         desk.Inside();
     }
 
+    /// <summary>Les réglages du compte, avec une durée choisie. Une image.</summary>
+    private static void Settings(Desk desk, string name)
+    {
+        desk.Click(Words.Account);
+        desk.Pick("7\u00A0jours");
+        desk.See(Words.Presence).Focus();
+        foreach (var next in new[] { "7\u00A0jours", Words.Apply })
+        {
+            Desk.Press(VirtualKeyShort.TAB);
+            desk.Until($"le clavier sur {next}", () => desk.Focused == next ? desk : null);
+        }
+        desk.OnScreen(Words.Apply);
+        desk.Picture($"{name}-reglages");
+        desk.Inside();
+        desk.Click(Words.Back);
+    }
+
     [Fact]
     public async Task Dark()
     {
@@ -41,6 +58,7 @@ public class ComfortTest
         desk.Until("le papier sombre", () => desk.Captured(across: 0.6, down: 0.4).GetBrightness() < 0.3 ? desk : null);
         desk.Picture("sombre-discussion");
         await Everything(desk, friend, "sombre");
+        Settings(desk, "sombre");
         desk.Click(Words.Card);
         desk.Click(Words.FriendRemove("Paul"));
         desk.See(Words.FriendRemoveTitle("Paul"));
@@ -73,6 +91,8 @@ public class ComfortTest
         desk.See(Words.AccountCurrent);
         desk.Picture("grand-compte");
         desk.Inside();
+        desk.Click(Words.Back);
+        Settings(desk, "grand");
     }
 
     /// <summary>Un thème de contraste : l'app prend ses couleurs, et tout ce qui se lisait se lit encore.</summary>
@@ -93,6 +113,7 @@ public class ComfortTest
         var (send, room) = (desk.Button(Words.Send).BoundingRectangle, desk.Window.BoundingRectangle);
         var (across, down) = ((send.Left + send.Width / 2.0 - 20 - room.Left) / room.Width, (send.Top + send.Height / 2.0 - 10 - room.Top) / room.Height);
         desk.Until("la couleur du bouton", () => desk.Captured(across, down) == Contrast.Link ? desk : null);
+        Settings(desk, "contraste");
         desk.Click(Words.Card);
         desk.Click(Words.FriendRemove("Paul"));
         desk.See(Words.FriendRemoveTitle("Paul"));
